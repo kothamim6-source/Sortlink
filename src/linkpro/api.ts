@@ -1,0 +1,326 @@
+import type {
+  GeneratorMode,
+  LinkProAdConfig,
+  LinkProCode,
+  LinkProLink,
+  LinkProNoticeBanner,
+  LinkProSession,
+  LinkProUser,
+  LinkProWorkspacePayload,
+  NoticeTone,
+  RouteMode,
+} from './types';
+
+const SESSION_KEY = 'linkpro_node_session_v1';
+
+export class LinkProApiError extends Error {
+  status: number;
+  code?: string;
+  email?: string;
+
+  constructor(message: string, status: number, code?: string, email?: string) {
+    super(message);
+    this.name = 'LinkProApiError';
+    this.status = status;
+    this.code = code;
+    this.email = email;
+  }
+}
+
+export function loadSavedSession(): LinkProSession | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<LinkProSession>;
+    if (typeof parsed.email === 'string' && typeof parsed.token === 'string' && parsed.token) {
+      return { email: parsed.email, token: parsed.token };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveSession(session: LinkProSession | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (!session) {
+      window.localStorage.removeItem(SESSION_KEY);
+    } else {
+      window.localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
+  const session = loadSavedSession();
+  const headers = new Headers(init.headers);
+  if (init.body && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+  if (session?.token) {
+    headers.set('Authorization', `Bearer ${session.token}`);
+    headers.set('X-LinkPro-Email', session.email);
+  }
+
+  const res = await fetch(url, { ...init, headers });
+  const text = await res.text();
+  let data: Record<string, unknown> = {};
+  if (text) {
+    try {
+      data = JSON.parse(text) as Record<string, unknown>;
+    } catch {
+      data = { error: text };
+    }
+  }
+
+  if (!res.ok) {
+    const msg =
+      typeof data.error === 'string' && data.error
+        ? data.error
+        : `Request failed (${res.status})`;
+    const code = typeof data.code === 'string' ? data.code : undefined;
+    const email = typeof data.email === 'string' ? data.email : undefined;
+    throw new LinkProApiError(msg, res.status, code, email);
+  }
+
+  return data as T;
+}
+
+export async function loginApi(
+  email: string,
+  password: string
+): Promise<{ token: string; user: LinkProUser }> {
+  return request('/api/linkpro/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ email, password }),
+  });
+}
+
+export async function registerApi(
+  name: string,
+  email: string,
+  password: string
+): Promise<{ token: string; user: LinkProUser }> {
+  return request('/api/linkpro/auth/register', {
+    method: 'POST',
+    body: JSON.stringify({ name, email, password }),
+  });
+}
+
+export async function fetchStateApi(): Promise<LinkProWorkspacePayload> {
+  return request('/api/linkpro/state');
+}
+
+export async function toggleGlobalRotateApi(): Promise<{ rotateEnabled: boolean }> {
+  return request('/api/linkpro/rotate-global', { method: 'POST' });
+}
+
+export async function createLinksApi(payload: {
+  genMode: GeneratorMode;
+  rawDest: string;
+  bulkUrls: string;
+  customSlug: string;
+  campaignTag: string;
+  bulkTag: string;
+  note: string;
+  routeMode: RouteMode;
+  qty: number;
+}): Promise<{ created: LinkProLink[] }> {
+  return request('/api/linkpro/links', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function hitMainLinkApi(linkId: string): Promise<{
+  mainHitUrl: string;
+  sponsorUrl: string;
+  triggerAd: boolean;
+  link: LinkProLink;
+}> {
+  return request(`/api/linkpro/links/${encodeURIComponent(linkId)}/hit`, {
+    method: 'POST',
+  });
+}
+
+export async function toggleItemRotateApi(linkId: string): Promise<{ link: LinkProLink }> {
+  return request(`/api/linkpro/links/${encodeURIComponent(linkId)}/toggle-rotate`, {
+    method: 'POST',
+  });
+}
+
+export async function editLinkApi(
+  linkId: string,
+  updates: {
+    routeMode: RouteMode;
+    rawDest: string;
+    rotateItem: boolean;
+    campaignTag: string;
+    note: string;
+  }
+): Promise<{ link: LinkProLink }> {
+  return request(`/api/linkpro/links/${encodeURIComponent(linkId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(updates),
+  });
+}
+
+export async function deleteLinkApi(linkId: string): Promise<{ ok: boolean }> {
+  return request(`/api/linkpro/links/${encodeURIComponent(linkId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function checkLinkHealthApi(linkId: string): Promise<{
+  checkedCount: number;
+  brokenCount: number;
+  link: LinkProLink;
+}> {
+  return request(`/api/linkpro/links/${encodeURIComponent(linkId)}/check-health`, {
+    method: 'POST',
+  });
+}
+
+export async function redeemCodeApi(code: string): Promise<{
+  daysAdded: number;
+  user: LinkProUser;
+}> {
+  return request('/api/linkpro/redeem', {
+    method: 'POST',
+    body: JSON.stringify({ code }),
+  });
+}
+
+export async function adminUpdateAdConfigApi(payload: {
+  enabled?: boolean;
+  adsterraUrl?: string;
+  clickInterval?: number;
+}): Promise<{ adConfig: LinkProAdConfig }> {
+  return request('/api/linkpro/admin/ad-config', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function adminCreateCodesApi(
+  days: number,
+  qty: number,
+  customPrefix: string
+): Promise<{ count: number; codes: LinkProCode[] }> {
+  return request('/api/linkpro/admin/codes', {
+    method: 'POST',
+    body: JSON.stringify({ days, qty, customPrefix }),
+  });
+}
+
+export async function adminDeleteCodeApi(codeId: string): Promise<{ ok: boolean }> {
+  return request(`/api/linkpro/admin/codes/${encodeURIComponent(codeId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function adminAddUserDaysApi(
+  userId: string,
+  days: number
+): Promise<{ user: LinkProUser; extraDays: number }> {
+  return request(`/api/linkpro/admin/users/${encodeURIComponent(userId)}/days`, {
+    method: 'POST',
+    body: JSON.stringify({ days }),
+  });
+}
+
+export async function adminUpdateUserVipApi(
+  userId: string,
+  daysLeft: number,
+  planName?: string
+): Promise<{ user: LinkProUser }> {
+  return request(`/api/linkpro/admin/users/${encodeURIComponent(userId)}/vip`, {
+    method: 'PATCH',
+    body: JSON.stringify({ daysLeft, planName }),
+  });
+}
+
+export async function adminRevokeUserTokenApi(
+  userId: string
+): Promise<{ user: LinkProUser }> {
+  return request(`/api/linkpro/admin/users/${encodeURIComponent(userId)}/revoke-token`, {
+    method: 'POST',
+  });
+}
+
+export async function adminToggleBanUserApi(
+  userId: string,
+  reason?: string
+): Promise<{ user: LinkProUser }> {
+  return request(`/api/linkpro/admin/users/${encodeURIComponent(userId)}/toggle-ban`, {
+    method: 'POST',
+    body: JSON.stringify({ reason }),
+  });
+}
+
+export async function adminDeleteUserApi(userId: string): Promise<{ ok: boolean }> {
+  return request(`/api/linkpro/admin/users/${encodeURIComponent(userId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function adminUpdateNoticeApi(payload: {
+  enabled: boolean;
+  title: string;
+  message: string;
+  tone: NoticeTone;
+}): Promise<{ noticeBanner: LinkProNoticeBanner }> {
+  return request('/api/linkpro/admin/notice', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function adminDownloadBackupApi(): Promise<string> {
+  const session = loadSavedSession();
+  const headers = new Headers();
+  if (session?.token) {
+    headers.set('Authorization', `Bearer ${session.token}`);
+    headers.set('X-LinkPro-Email', session.email);
+  }
+  const res = await fetch('/api/linkpro/admin/backup', { headers });
+  if (!res.ok) {
+    const errText = await res.text();
+    let msg = `Backup download failed (${res.status})`;
+    try {
+      const parsed = JSON.parse(errText) as { error?: string };
+      if (parsed.error) msg = parsed.error;
+    } catch {
+      if (errText) msg = errText;
+    }
+    throw new LinkProApiError(msg, res.status);
+  }
+  const blob = await res.blob();
+  const cd = res.headers.get('Content-Disposition') || '';
+  const match = cd.match(/filename="([^"]+)"/i);
+  const filename = match?.[1] || `19-20-linkpro-backup-${new Date().toISOString().slice(0, 10)}.json`;
+
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  return filename;
+}
+
+export async function adminRestoreBackupApi(backupData: unknown): Promise<{
+  ok: boolean;
+  counts: { users: number; links: number; codes: number };
+}> {
+  return request('/api/linkpro/admin/restore', {
+    method: 'POST',
+    body: JSON.stringify(backupData),
+  });
+}

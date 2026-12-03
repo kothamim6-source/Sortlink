@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>19-20 LinkPro — VIP Console</title>
+    <meta
+      name="description"
+      content="19-20 LinkPro VIP Console — Working redirect link studio, URL rotation, real-time click stats, VIP plans, and admin control."
+    />
+    <meta name="theme-color" content="#7c3aed" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta property="og:title" content="19-20 LinkPro — VIP Console" />
+    <meta
+      property="og:description"
+      content="Working redirect link studio, URL rotation, real-time click stats, and VIP console."
+    />
+    <meta property="og:type" content="website" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        try {
+          var params = new URLSearchParams(window.location.search);
+          var goParam = params.get('go');
+          var adParam = params.get('ad');
+          if (!goParam) return;
+
+          function decodeB64Url(str) {
+            var b64 = str.replace(/-/g, '+').replace(/_/g, '/');
+            var pad = b64.length % 4;
+            var fixed = pad ? b64 + '='.repeat(4 - pad) : b64;
+            return decodeURIComponent(escape(window.atob(fixed)));
+          }
+
+          var mainTarget = decodeB64Url(goParam);
+          if (
+            !mainTarget ||
+            (!mainTarget.startsWith('http://') && !mainTarget.startsWith('https://'))
+          ) {
+            return;
+          }
+
+          if (adParam) {
+            try {
+              var adTarget = decodeB64Url(adParam);
+              if (
+                adTarget &&
+                (adTarget.startsWith('http://') || adTarget.startsWith('https://'))
+              ) {
+                var a = document.createElement('a');
+                a.href = adTarget;
+                a.target = '_blank';
+                a.rel = 'noopener noreferrer';
+                document.documentElement.appendChild(a);
+                a.click();
+                document.documentElement.removeChild(a);
+              }
+            } catch (e) {}
+          }
+
+          window.location.replace(mainTarget);
+        } catch (err) {}
+      })();
+    </script>
+  </head>
+  <body class="bg-[#f6f8fc] text-[#1e293b] antialiased">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

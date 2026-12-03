@@ -1,0 +1,6 @@
+{
+  "name": "AdMint",
+  "description": "Adsterra link exchange, timed ad viewing for coins, paid auto-play subscriptions, and bKash/Nagad withdrawal platform with full admin management.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

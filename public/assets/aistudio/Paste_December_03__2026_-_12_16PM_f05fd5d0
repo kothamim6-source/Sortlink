@@ -1,0 +1,1708 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE html>
+<html b:css='false' b:defaultwidgetversion='2' b:js='false' b:layoutsVersion='3' xmlns='http://www.w3.org/1999/xhtml' xmlns:b='http://www.google.com/2005/gml/b' xmlns:data='http://www.google.com/2005/gml/data' xmlns:expr='http://www.google.com/2005/gml/expr'>
+<head>
+  <meta charset='utf-8'/>
+  <meta content='width=device-width, initial-scale=1.0' name='viewport'/>
+  <title>19-20 LinkPro &#8212; VIP Console</title>
+  <script>
+  //<![CDATA[
+    // Live Redirect Handler: Runs immediately when someone opens a generated link
+    (function() {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const goParam = params.get('go');
+        const adParam = params.get('ad');
+        if (!goParam) return;
+
+        function decodeB64Url(str) {
+          const b64 = str.replace(/-/g, '+').replace(/_/g, '/');
+          const pad = b64.length % 4;
+          const fixed = pad ? b64 + '='.repeat(4 - pad) : b64;
+          return decodeURIComponent(escape(window.atob(fixed)));
+        }
+
+        const mainTarget = decodeB64Url(goParam);
+        if (!mainTarget || (!mainTarget.startsWith('http://') && !mainTarget.startsWith('https://'))) {
+          return;
+        }
+
+        if (adParam) {
+          try {
+            const adTarget = decodeB64Url(adParam);
+            if (adTarget && (adTarget.startsWith('http://') || adTarget.startsWith('https://'))) {
+              window.open(adTarget, '_blank', 'noopener,noreferrer');
+            }
+          } catch (e) {}
+        }
+
+        window.location.replace(mainTarget);
+      } catch (err) {}
+    })();
+  //]]>
+  </script>
+  <b:skin><![CDATA[
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: #f6f8fc; color: #1e293b; min-height: 100vh; }
+    .hidden { display: none !important; }
+
+    .auth-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px; background: linear-gradient(135deg, #f4f5fb 0%, #f9f6ff 50%, #fff6f2 100%); }
+    .auth-box { width: 100%; max-width: 880px; display: grid; grid-template-columns: 5fr 7fr; background: #ffffff; border-radius: 24px; overflow: hidden; box-shadow: 0 20px 50px rgba(88, 28, 135, 0.08); border: 1px solid #e2e8f0; }
+    .auth-left { background: linear-gradient(135deg, #581c87 0%, #7e22ce 55%, #ea580c 100%); color: #ffffff; padding: 32px; display: flex; flex-direction: column; justify-content: space-between; }
+    .auth-right { padding: 36px 32px; display: flex; flex-direction: column; justify-content: center; }
+
+    .app-layout { display: flex; min-height: 100vh; }
+    .sidebar { width: 260px; background: #ffffff; border-right: 1px solid #e2e8f0; padding: 20px; display: flex; flex-direction: column; justify-content: space-between; position: fixed; top: 0; bottom: 0; left: 0; z-index: 40; transition: transform 0.25s ease; }
+    .main-content { flex: 1; margin-left: 260px; padding: 24px 28px; max-width: 1440px; width: 100%; }
+
+    .brand-row { display: flex; align-items: center; gap: 12px; }
+    .brand-badge { width: 42px; height: 42px; border-radius: 14px; background: linear-gradient(135deg, #7c3aed, #db2777, #f97316); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 900; font-size: 13px; box-shadow: 0 8px 18px rgba(124,58,237,0.22); }
+    .brand-name { font-size: 18px; font-weight: 900; color: #0f172a; }
+    .brand-name span { color: #7c3aed; }
+    .brand-tag { font-size: 10px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: #94a3b8; }
+
+    .nav-item { width: 100%; display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 14px; border: none; background: transparent; color: #475569; font-weight: 700; font-size: 13px; text-align: left; cursor: pointer; margin-bottom: 8px; transition: all 0.2s; }
+    .nav-item:hover { background: #f8fafc; color: #0f172a; }
+    .nav-item.active { background: linear-gradient(90deg, #a855f7, #ec4899, #f97316); color: #ffffff; box-shadow: 0 8px 20px rgba(168,85,247,0.25); }
+    .nav-item.admin-active { background: linear-gradient(90deg, #0f172a, #581c87); color: #ffffff; }
+    .nav-sub { display: block; font-size: 10px; opacity: 0.8; font-weight: 600; }
+
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 22px; }
+    .kpi-card { border-radius: 18px; padding: 20px; color: #ffffff; box-shadow: 0 8px 20px rgba(15,23,42,0.06); }
+    .kpi-purple { background: linear-gradient(135deg, #9333ea, #7e22ce, #6366f1); }
+    .kpi-orange { background: linear-gradient(135deg, #f59e0b, #f97316, #ef4444); }
+    .kpi-green { background: linear-gradient(135deg, #059669, #10b981, #34d399); }
+    .kpi-white { background: #ffffff; color: #0f172a; border: 1px solid #e2e8f0; }
+    .kpi-title { font-size: 12px; font-weight: 700; opacity: 0.9; margin-bottom: 8px; display: flex; justify-content: space-between; }
+    .kpi-num { font-size: 28px; font-weight: 900; line-height: 1.15; }
+    .kpi-sub { font-size: 11px; opacity: 0.85; margin-top: 8px; }
+
+    .card { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 22px; padding: 22px; margin-bottom: 22px; box-shadow: 0 4px 16px rgba(15,23,42,0.03); }
+    .admin-dark-card { background: linear-gradient(135deg, #161026, #21153b, #2e184a); color: #ffffff; border-radius: 22px; padding: 24px; margin-bottom: 22px; border: 1px solid rgba(168,85,247,0.3); box-shadow: 0 14px 30px rgba(22,16,38,0.22); }
+    .admin-dark-card input { background: rgba(255,255,255,0.1); border-color: rgba(255,255,255,0.2); color: #ffffff; }
+    .admin-dark-card label { color: #e9d5ff; }
+
+    .form-row-3 { display: grid; grid-template-columns: 5fr 4fr 3fr; gap: 14px; margin-bottom: 14px; }
+    .form-row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px; }
+    label { display: block; font-size: 12px; font-weight: 700; color: #334155; margin-bottom: 6px; }
+    input, textarea, select { width: 100%; padding: 11px 14px; border: 1px solid #cbd5e1; border-radius: 12px; font-size: 13px; background: #f8fafc; color: #0f172a; outline: none; transition: all 0.2s; }
+    input:focus, textarea:focus, select:focus { border-color: #7c3aed; background: #ffffff; }
+
+    .btn-grad { background: linear-gradient(90deg, #a855f7, #ec4899, #f97316); color: #ffffff; border: none; padding: 12px 20px; border-radius: 12px; font-weight: 800; font-size: 13px; cursor: pointer; box-shadow: 0 6px 16px rgba(168,85,247,0.25); }
+    .btn-grad:hover { opacity: 0.95; }
+    .btn-pill { padding: 8px 16px; border-radius: 999px; border: none; background: #f1f5f9; color: #475569; font-weight: 800; font-size: 12px; cursor: pointer; }
+    .btn-pill.active { background: linear-gradient(90deg, #a855f7, #ec4899); color: #ffffff; }
+    .btn-mini { padding: 6px 10px; border-radius: 8px; border: 1px solid #cbd5e1; background: #ffffff; color: #1e293b; font-weight: 700; font-size: 11px; cursor: pointer; margin-right: 4px; }
+    .btn-mini:hover { background: #f1f5f9; }
+    .btn-purple { background: #7c3aed; color: #ffffff; border-color: #7c3aed; }
+    .btn-orange { background: #fff7ed; color: #c2410c; border-color: #fed7aa; }
+    .btn-red { background: #fef2f2; color: #dc2626; border-color: #fecaca; }
+    .btn-green { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
+    .btn-amber { background: #fffbeb; color: #b45309; border-color: #fde68a; }
+
+    .history-bar { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 16px; padding: 14px 16px; margin-bottom: 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+
+    .table-wrap { overflow-x: auto; border: 1px solid #f1f5f9; border-radius: 16px; }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    th { text-align: left; padding: 12px 14px; background: #f8fafc; color: #64748b; font-size: 10.5px; font-weight: 800; text-transform: uppercase; border-bottom: 1px solid #e2e8f0; }
+    td { padding: 12px 14px; border-bottom: 1px solid #f1f5f9; vertical-align: middle; }
+    .mono-url { font-family: monospace; font-weight: 700; color: #6d28d9; font-size: 12px; word-break: break-all; }
+    .dest-sub { font-family: monospace; font-size: 11px; color: #475569; margin-top: 3px; word-break: break-all; }
+
+    .modal-backdrop { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.6); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 60; }
+    .modal-card { background: #ffffff; border-radius: 22px; max-width: 480px; width: 100%; padding: 24px; box-shadow: 0 24px 60px rgba(0,0,0,0.25); }
+
+    #lp-toast { position: fixed; bottom: 20px; right: 20px; z-index: 90; background: #0f172a; color: #ffffff; padding: 12px 18px; border-radius: 14px; font-size: 12.5px; font-weight: 700; display: none; box-shadow: 0 12px 25px rgba(0,0,0,0.25); }
+
+    .mobile-top { display: none; background: #ffffff; border-bottom: 1px solid #e2e8f0; padding: 12px 16px; align-items: center; justify-content: space-between; position: sticky; top: 0; z-index: 35; }
+    @media (max-width: 960px) {
+      .auth-box { grid-template-columns: 1fr; }
+      .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+      .form-row-3, .form-row-2 { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 860px) {
+      .sidebar { transform: translateX(-100%); }
+      .sidebar.open { transform: translateX(0); }
+      .main-content { margin-left: 0; padding: 16px; }
+      .mobile-top { display: flex; }
+    }
+  ]]></b:skin>
+</head>
+<body>
+
+  <div style='display:none;'><b:section id='main-blogger-sec'/></div>
+
+  <!-- Suspended / Token Revoked Screen -->
+  <div class='auth-wrap hidden' id='suspended-screen'>
+    <div style='max-width:440px; width:100%; background:#fff; border-radius:24px; padding:32px; text-align:center; border:1px solid #fecaca; box-shadow:0 20px 45px rgba(0,0,0,0.12);'>
+      <div style='width:54px; height:54px; border-radius:16px; background:#fee2e2; color:#dc2626; font-weight:900; font-size:20px; display:flex; align-items:center; justify-content:center; margin:0 auto 14px;'>!</div>
+      <span style='background:#fef2f2; color:#dc2626; font-size:10px; font-weight:800; padding:4px 10px; border-radius:999px; border:1px solid #fecaca;'>ACCESS RESTRICTED</span>
+      <h2 id='susp-title' style='font-size:20px; font-weight:900; color:#0f172a; margin:12px 0 6px;'>Account Suspended by 19-20 LinkPro Admin</h2>
+      <p id='susp-reason' style='font-size:12.5px; color:#64748b; line-height:1.5; margin-bottom:14px;'>Your account or active session token was revoked by Admin.</p>
+      <div id='susp-email' style='font-family:monospace; font-size:12px; font-weight:700; background:#f1f5f9; padding:6px 12px; border-radius:8px; display:inline-block; margin-bottom:18px;'/>
+      <button class='btn-grad' onclick='closeSuspended()' style='width:100%;' type='button'>Return to Sign In Screen</button>
+    </div>
+  </div>
+
+  <!-- Auth Screen (No Trial) -->
+  <div class='auth-wrap' id='auth-screen'>
+    <div class='auth-box'>
+      <div class='auth-left'>
+        <div>
+          <div class='brand-row' style='margin-bottom:24px;'>
+            <div class='brand-badge' style='background:rgba(255,255,255,0.2); border:1px solid rgba(255,255,255,0.3);'>19-20</div>
+            <div>
+              <div style='font-size:18px; font-weight:900;'>19-20 <span style='color:#fde047;'>LinkPro</span></div>
+              <div style='font-size:10px; letter-spacing:0.1em; text-transform:uppercase; color:#e9d5ff; font-weight:700;'>VIP CONSOLE</div>
+            </div>
+          </div>
+          <h2 style='font-size:26px; font-weight:900; line-height:1.25; margin-bottom:12px;'>Working Blogspot Link &amp; Redirect Console</h2>
+          <p style='font-size:13px; color:#f3e8ff; line-height:1.6; margin-bottom:20px;'>No external database needed. Generated links open directly and redirect to your Main Destination URL without &quot;Short link not found&quot;.</p>
+          <div style='font-size:12px; color:#f3e8ff; line-height:1.9;'>
+            <div>&#8226; Zero Trial Limits</div>
+            <div>&#8226; Instant Main URL Redirect on Click</div>
+            <div>&#8226; Click Hit &#8594; Main Link + Secret Sponsor Window</div>
+          </div>
+        </div>
+        <div style='border-top:1px solid rgba(255,255,255,0.18); padding-top:14px; margin-top:24px; display:flex; justify-content:space-between; font-size:11.5px; color:#e9d5ff;'>
+          <span>19-20 LinkPro Engine</span>
+          <span style='color:#6ee7b7; font-weight:800;'>&#9679; ONLINE</span>
+        </div>
+      </div>
+
+      <div class='auth-right'>
+        <div style='display:flex; gap:8px; background:#f1f5f9; padding:5px; border-radius:14px; width:fit-content; margin-bottom:20px;'>
+          <button class='btn-pill active' id='auth-tab-login' onclick='switchAuthMode(&quot;login&quot;)' type='button'>Sign In</button>
+          <button class='btn-pill' id='auth-tab-register' onclick='switchAuthMode(&quot;register&quot;)' type='button'>Sign Up (VIP)</button>
+        </div>
+
+        <h3 id='auth-heading' style='font-size:22px; font-weight:900; color:#0f172a; margin-bottom:4px;'>Sign In to 19-20 LinkPro</h3>
+        <p id='auth-sub' style='font-size:13px; color:#64748b; margin-bottom:18px;'>Manage your links, rotation status, and real-time click stats.</p>
+
+        <div class='hidden' id='auth-error' style='background:#fef2f2; border:1px solid #fecaca; color:#b91c1c; padding:10px 14px; border-radius:12px; font-size:12px; font-weight:700; margin-bottom:14px;'/>
+
+        <form onsubmit='handleAuthSubmit(event)'>
+          <div class='hidden' id='name-field-wrap' style='margin-bottom:12px;'>
+            <label>Full Name / Workspace Name</label>
+            <input id='reg-name' placeholder='e.g. Jordan Lee' type='text'/>
+          </div>
+
+          <div style='margin-bottom:12px;'>
+            <label>Email or Username <span style='color:#ef4444;'>*</span></label>
+            <input id='auth-email' placeholder='Enter username or email' required='required' type='text'/>
+          </div>
+
+          <div style='margin-bottom:18px;'>
+            <label>Password <span style='color:#ef4444;'>*</span></label>
+            <input id='auth-password' placeholder='••••••••' required='required' type='password'/>
+          </div>
+
+          <button class='btn-grad' id='auth-submit-btn' style='width:100%; padding:13px;' type='submit'>Sign In to Console</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Logged-In Console -->
+  <div class='hidden' id='app-screen'>
+    <div class='mobile-top'>
+      <div class='brand-row'>
+        <div class='brand-badge' style='width:34px; height:34px; font-size:11px;'>19-20</div>
+        <span class='brand-name' style='font-size:16px;'>19-20 <span>LinkPro</span></span>
+      </div>
+      <button class='btn-mini' onclick='toggleMobileNav()' type='button'>Menu</button>
+    </div>
+
+    <div class='app-layout'>
+      <aside class='sidebar' id='sidebar'>
+        <div>
+          <div class='brand-row' style='margin-bottom:26px;'>
+            <div class='brand-badge'>19-20</div>
+            <div>
+              <div class='brand-name'>19-20 <span>LinkPro</span></div>
+              <div class='brand-tag'>VIP CONSOLE</div>
+            </div>
+          </div>
+
+          <button class='nav-item active' id='menu-generator' onclick='openTab(&quot;generator&quot;)' type='button'>
+            <div>
+              <div>Link Studio</div>
+              <span class='nav-sub'>Rotate Status &#8226; Dropdown</span>
+            </div>
+          </button>
+
+          <button class='nav-item' id='menu-plans' onclick='openTab(&quot;plans&quot;)' type='button'>
+            <div>
+              <div>VIP Plans &amp; Redeem Code</div>
+              <span class='nav-sub' id='menu-plans-sub'>VIP Active</span>
+            </div>
+          </button>
+
+          <button class='nav-item hidden' id='menu-admin' onclick='openTab(&quot;admin&quot;)' type='button'>
+            <div>
+              <div>Admin Panel</div>
+              <span class='nav-sub'>Users, Tokens &amp; Ad Stats</span>
+            </div>
+          </button>
+
+          <div style='margin-top:20px; padding:14px; border-radius:16px; background:linear-gradient(135deg, #f5f3ff, #fff7ed); border:1px solid #e9d5ff;'>
+            <div style='font-size:10.5px; font-weight:800; color:#6b21a8; text-transform:uppercase; margin-bottom:4px;'>Link Rotate Status</div>
+            <div id='sidebar-rotate-status' style='font-size:12.5px; font-weight:800; color:#0f172a;'>ROTATING ON</div>
+            <button class='btn-mini btn-purple' onclick='toggleGlobalRotateStatus()' style='width:100%; text-align:center; margin-top:8px;' type='button'>Toggle Link Rotate</button>
+          </div>
+        </div>
+
+        <div style='border-top:1px solid #f1f5f9; padding-top:14px;'>
+          <div id='side-user-name' style='font-size:12.5px; font-weight:800; color:#0f172a;'>User</div>
+          <div id='side-user-email' style='font-size:11px; color:#64748b; margin-bottom:10px; word-break:break-all;'>email</div>
+          <button class='btn-mini btn-red' onclick='signOut()' style='width:100%; padding:8px;' type='button'>Sign Out</button>
+        </div>
+      </aside>
+
+      <main class='main-content'>
+        <div style='display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin-bottom:22px;'>
+          <div style='display:flex; flex-wrap:wrap; align-items:center; gap:10px;'>
+            <h2 id='top-page-title' style='font-size:24px; font-weight:900; color:#0f172a;'>19-20 LinkPro Console</h2>
+            <span style='background:#f3e8ff; color:#7e22ce; font-size:11.5px; font-weight:800; padding:4px 10px; border-radius:999px;'>19-20 LinkPro</span>
+            <button class='btn-mini btn-green' id='top-rotate-badge' onclick='toggleGlobalRotateStatus()' style='padding:5px 12px; border-radius:999px;' type='button'>&#9679; ROTATE: ON</button>
+          </div>
+          <div style='display:flex; gap:8px; flex-wrap:wrap;'>
+            <span style='background:#fff; border:1px solid #e2e8f0; padding:7px 14px; border-radius:999px; font-size:11.5px; font-weight:700; color:#475569;'>&#9679; Direct Main Hit Enabled</span>
+            <button class='btn-mini' id='top-plan-pill' onclick='openTab(&quot;plans&quot;)' style='padding:7px 14px; border-radius:999px; color:#6d28d9;' type='button'>VIP Active</button>
+          </div>
+        </div>
+
+        <!-- TAB 1: LINK STUDIO -->
+        <div id='view-generator'>
+          <div class='kpi-grid'>
+            <div class='kpi-card kpi-purple'>
+              <div class='kpi-title'><span>Today Clicks</span><span>&#8599;</span></div>
+              <div class='kpi-num' id='kpi-today-clicks'>0</div>
+              <div class='kpi-sub'>Your link clicks today</div>
+            </div>
+            <div class='kpi-card kpi-orange'>
+              <div class='kpi-title'><span>Total Clicks</span><span>&#10022;</span></div>
+              <div class='kpi-num' id='kpi-total-clicks'>0</div>
+              <div class='kpi-sub'>All-time link clicks</div>
+            </div>
+            <div class='kpi-card kpi-green'>
+              <div class='kpi-title'><span>Rotate Status</span><span>🔄</span></div>
+              <div class='kpi-num' id='kpi-rotate-status' style='font-size:20px; line-height:1.4;'>ROTATING ON</div>
+              <div class='kpi-sub' id='kpi-top-geo'>Top Geo: Waiting for traffic...</div>
+            </div>
+            <div class='kpi-card kpi-white'>
+              <div class='kpi-title' style='color:#475569;'><span>Account Status</span><span>👑</span></div>
+              <div id='kpi-plan-status' style='font-size:18px; font-weight:900; color:#0f172a;'>VIP Unlimited</div>
+              <div style='font-size:11px; color:#64748b; margin-top:8px; display:flex; justify-content:space-between;'>
+                <span id='kpi-plan-name'>VIP Access</span>
+                <button onclick='openTab(&quot;plans&quot;)' style='background:none; border:none; color:#7c3aed; font-weight:800; font-size:11px; cursor:pointer;' type='button'>Redeem Code &#8594;</button>
+              </div>
+            </div>
+          </div>
+
+          <form class='card' onsubmit='handleCreateLinks(event)'>
+            <div style='display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px;'>
+              <div style='display:flex; flex-wrap:wrap; align-items:center; gap:8px;'>
+                <button class='btn-pill active' id='mode-single-btn' onclick='setGeneratorMode(&quot;single&quot;)' type='button'>+ Single Link</button>
+                <button class='btn-pill' id='mode-bulk-btn' onclick='setGeneratorMode(&quot;bulk&quot;)' type='button'>Bulk / Rotate URLs</button>
+                <button class='btn-mini btn-green' id='form-rotate-toggle' onclick='toggleGlobalRotateStatus()' style='padding:7px 12px; border-radius:999px;' type='button'>🔄 Link Rotate: ON</button>
+              </div>
+              <div style='display:flex; align-items:center; gap:8px; flex-wrap:wrap;'>
+                <span style='font-size:12px; font-weight:700; color:#64748b;'>Redirect Mode:</span>
+                <select id='route-mode-select' onchange='updateLinkPreview()' style='width:auto; min-width:220px; font-weight:700; background:#ffffff;'>
+                  <option value='live_redirect'>Live Redirect Link (No 404)</option>
+                  <option value='live_redirect_tag'>Live Redirect + Click Tag</option>
+                </select>
+              </div>
+            </div>
+
+            <!-- All Links Dropdown -->
+            <div class='history-bar'>
+              <div style='font-size:12px; font-weight:800; color:#334155; white-space:nowrap;'>All Links Dropdown:</div>
+              <select id='previous-links-dropdown' style='flex:1; min-width:220px; font-weight:700; background:#ffffff;'>
+                <option value=''>-- All generated links appear here --</option>
+              </select>
+              <button class='btn-mini btn-purple' onclick='actionOnSelectedDropdown(&quot;copy&quot;)' type='button'>Copy Link</button>
+              <button class='btn-mini btn-orange' onclick='actionOnSelectedDropdown(&quot;open&quot;)' type='button'>Hit Main Link</button>
+              <button class='btn-mini btn-amber' onclick='actionOnSelectedDropdown(&quot;rotate&quot;)' type='button'>Rotate Status</button>
+              <button class='btn-mini btn-red' onclick='actionOnSelectedDropdown(&quot;delete&quot;)' type='button'>Delete</button>
+            </div>
+
+            <div id='single-input-group'>
+              <div class='form-row-3'>
+                <div>
+                  <label>Main Destination URL (Use | to rotate multiple URLs) <span style='color:#ef4444;'>*</span></label>
+                  <input id='dest-url-input' oninput='updateLinkPreview()' placeholder='https://your-main-site.com/1 | https://your-main-site.com/2' type='text'/>
+                </div>
+                <div>
+                  <label>Custom Code / Tag (Optional)</label>
+                  <input id='custom-slug-input' oninput='updateLinkPreview()' placeholder='e.g. offer-1' style='font-family:monospace;' type='text'/>
+                </div>
+                <div>
+                  <label>Campaign Tag (Optional)</label>
+                  <input id='campaign-tag-input' placeholder='e.g. fb-post' type='text'/>
+                </div>
+              </div>
+
+              <div style='display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; margin-bottom:14px;'>
+                <div style='display:flex; flex-wrap:wrap; align-items:center; gap:6px;'>
+                  <span style='font-size:12px; font-weight:700; color:#475569; margin-right:4px;'>Quantity (1-50):</span>
+                  <button class='btn-mini btn-purple' id='qty-btn-1' onclick='selectQty(1)' type='button'>1x</button>
+                  <button class='btn-mini' id='qty-btn-5' onclick='selectQty(5)' type='button'>5x</button>
+                  <button class='btn-mini' id='qty-btn-10' onclick='selectQty(10)' type='button'>10x</button>
+                  <button class='btn-mini' id='qty-btn-20' onclick='selectQty(20)' type='button'>20x</button>
+                  <input id='qty-number-input' max='50' min='1' oninput='selectQty(this.value)' style='width:68px; padding:6px 8px; text-align:center; font-weight:800;' type='number' value='1'/>
+                </div>
+                <div id='link-preview-text' style='font-size:11.5px; font-weight:700; color:#7c3aed; word-break:break-all;'>Link Preview &#8594; Enter a Main URL above</div>
+              </div>
+            </div>
+
+            <div class='hidden' id='bulk-input-group'>
+              <div class='form-row-2' style='grid-template-columns:8fr 4fr;'>
+                <div>
+                  <label>Paste Multiple Main Destination URLs (One URL per line) <span style='color:#ef4444;'>*</span></label>
+                  <textarea id='bulk-urls-textarea' placeholder='https://example.com/link-1 https://example.com/link-2 https://example.com/link-3' rows='4' style='font-family:monospace;'/>
+                </div>
+                <div>
+                  <label>Batch Campaign Tag</label>
+                  <input id='bulk-tag-input' placeholder='e.g. bulk-rotate' style='margin-bottom:10px;' type='text'/>
+                  <div style='background:#f5f3ff; border:1px solid #e9d5ff; color:#6b21a8; padding:10px 12px; border-radius:12px; font-size:11px;'>Opening any generated link directly redirects to your Main Destination URL without database errors.</div>
+                </div>
+              </div>
+            </div>
+
+            <div style='display:flex; flex-wrap:wrap; gap:12px; align-items:center;'>
+              <input id='link-note-input' placeholder='Optional note (e.g. Campaign note)...' style='flex:1; min-width:220px;' type='text'/>
+              <button class='btn-grad' id='create-links-submit-btn' style='padding:12px 26px;' type='submit'>&#10022; Create Link</button>
+            </div>
+          </form>
+
+          <div class='card'>
+            <div style='display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px;'>
+              <div>
+                <h3 style='font-size:17px; font-weight:900; color:#0f172a;'>Your Generated Links</h3>
+                <p id='links-count-caption' style='font-size:11.5px; color:#64748b;'>Showing 0 of 0 links</p>
+              </div>
+              <div style='display:flex; flex-wrap:wrap; gap:8px; align-items:center;'>
+                <select id='link-filter-select' onchange='renderMyLinksTable()' style='width:auto; font-weight:700;'>
+                  <option value='ALL'>All Links</option>
+                  <option value='ROTATING'>Rotating Only</option>
+                  <option value='HIGH'>10+ Clicks</option>
+                </select>
+                <input id='link-search-input' oninput='renderMyLinksTable()' placeholder='Search link, tag...' style='width:190px;' type='text'/>
+                <button class='btn-mini btn-purple' onclick='exportMyLinks(&quot;txt&quot;)' type='button'>TXT</button>
+                <button class='btn-mini btn-green' onclick='exportMyLinks(&quot;csv&quot;)' type='button'>CSV</button>
+              </div>
+            </div>
+
+            <div class='table-wrap'>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Generated Link &amp; Main Destination</th>
+                    <th>Rotate Status</th>
+                    <th>Campaign Tag</th>
+                    <th>Your Clicks</th>
+                    <th>Status</th>
+                    <th style='text-align:right;'>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id='my-links-tbody'/>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 2: VIP PLANS & REDEEM CODE -->
+        <div class='hidden' id='view-plans'>
+          <div class='card'>
+            <div class='form-row-2' style='grid-template-columns:7fr 5fr; align-items:center; gap:24px;'>
+              <div>
+                <span style='background:#f3e8ff; color:#7e22ce; font-size:11px; font-weight:800; padding:4px 12px; border-radius:999px;'>VIP SUBSCRIPTION &amp; VOUCHER</span>
+                <h3 style='font-size:22px; font-weight:900; color:#0f172a; margin:10px 0 6px;'>Redeem VIP Code or Extend Validity</h3>
+                <p style='font-size:13px; color:#64748b; line-height:1.55; margin-bottom:16px;'>Enter an Admin-issued <strong>Redeem Code</strong> below to activate or extend your 7, 15, or 30 days VIP access.</p>
+                <form onsubmit='handleRedeemVoucher(event)' style='display:flex; gap:10px; flex-wrap:wrap;'>
+                  <input id='redeem-code-input' placeholder='Enter Redeem Code here' required='required' style='flex:1; min-width:220px; font-family:monospace; font-weight:800; text-transform:uppercase;' type='text'/>
+                  <button class='btn-grad' type='submit'>Activate VIP Code</button>
+                </form>
+              </div>
+
+              <div style='background:linear-gradient(135deg,#581c87,#7e22ce,#ea580c); color:#fff; border-radius:20px; padding:22px;'>
+                <div style='font-size:11px; font-weight:800; text-transform:uppercase; color:#e9d5ff; margin-bottom:6px;'>VIP Membership Status</div>
+                <div id='plan-card-title' style='font-size:20px; font-weight:900; margin-bottom:4px;'>VIP Unlimited Access</div>
+                <div id='plan-card-sub' style='font-size:12px; color:#f3e8ff; margin-bottom:14px;'>Active VIP Account</div>
+                <div style='background:rgba(255,255,255,0.12); border-radius:14px; padding:12px; font-size:12px; line-height:1.8;'>
+                  <div style='display:flex; justify-content:space-between;'><span>Link Limit:</span><strong>Unlimited</strong></div>
+                  <div style='display:flex; justify-content:space-between;'><span>Trial Mode:</span><strong>Removed</strong></div>
+                  <div style='display:flex; justify-content:space-between;'><span>Link Rotation:</span><strong style='color:#6ee7b7;'>Active</strong></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class='form-row-3' style='grid-template-columns:repeat(3,1fr);'>
+            <div class='card' style='margin-bottom:0;'>
+              <span style='background:#7c3aed; color:#fff; font-size:10px; font-weight:800; padding:3px 10px; border-radius:999px;'>STARTER</span>
+              <h4 style='font-size:17px; font-weight:900; margin-top:10px;'>7 Days VIP Pass</h4>
+              <div style='font-size:22px; font-weight:900; color:#7c3aed; margin:6px 0 12px;'>$4.99</div>
+              <ul style='list-style:none; font-size:12px; color:#475569; line-height:2;'>
+                <li>&#10003; Unlimited Links (No Trial)</li>
+                <li>&#10003; Working Direct Redirect</li>
+                <li>&#10003; Bulk URL Generator (1x-50x)</li>
+                <li>&#10003; CSV &amp; TXT Export</li>
+              </ul>
+            </div>
+            <div class='card' style='margin-bottom:0;'>
+              <span style='background:#ea580c; color:#fff; font-size:10px; font-weight:800; padding:3px 10px; border-radius:999px;'>MOST POPULAR</span>
+              <h4 style='font-size:17px; font-weight:900; margin-top:10px;'>15 Days VIP Pass</h4>
+              <div style='font-size:22px; font-weight:900; color:#ea580c; margin:6px 0 12px;'>$8.99</div>
+              <ul style='list-style:none; font-size:12px; color:#475569; line-height:2;'>
+                <li>&#10003; Unlimited Links (No Trial)</li>
+                <li>&#10003; Multi-URL Rotate Pool</li>
+                <li>&#10003; Real-Time Click Stats</li>
+                <li>&#10003; All Links Dropdown</li>
+              </ul>
+            </div>
+            <div class='card' style='margin-bottom:0;'>
+              <span style='background:#059669; color:#fff; font-size:10px; font-weight:800; padding:3px 10px; border-radius:999px;'>PRO AGENCY</span>
+              <h4 style='font-size:17px; font-weight:900; margin-top:10px;'>30 Days VIP Pass</h4>
+              <div style='font-size:22px; font-weight:900; color:#059669; margin:6px 0 12px;'>$14.99</div>
+              <ul style='list-style:none; font-size:12px; color:#475569; line-height:2;'>
+                <li>&#10003; Unlimited Links (No Trial)</li>
+                <li>&#10003; Zero Limits + Batch Tools</li>
+                <li>&#10003; Instant Voucher Activation</li>
+                <li>&#10003; Priority Support</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 3: ADMIN PANEL -->
+        <div class='hidden' id='view-admin'>
+          <div class='kpi-grid'>
+            <div class='kpi-card kpi-purple'>
+              <div class='kpi-title'><span>Today Admin Ad Shows</span><span>📅</span></div>
+              <div class='kpi-num' id='adm-today-ad-shows'>0</div>
+              <div class='kpi-sub'>New window ad opens today</div>
+            </div>
+            <div class='kpi-card kpi-orange'>
+              <div class='kpi-title'><span>Lifetime Admin Ad Shows</span><span>🏆</span></div>
+              <div class='kpi-num' id='adm-lifetime-ad-shows'>0</div>
+              <div class='kpi-sub'>Total secret sponsor windows</div>
+            </div>
+            <div class='kpi-card kpi-green'>
+              <div class='kpi-title'><span>Total User Clicks</span><span>🖱</span></div>
+              <div class='kpi-num' id='adm-user-clicks'>0</div>
+              <div class='kpi-sub'>Shown on user dashboards</div>
+            </div>
+            <div class='kpi-card kpi-white'>
+              <div class='kpi-title' style='color:#475569;'><span>Total Users &amp; Codes</span><span>👥</span></div>
+              <div class='kpi-num' id='adm-total-users' style='color:#0f172a;'>0</div>
+              <div class='kpi-sub' id='adm-avail-codes-sub' style='color:#059669; font-weight:700;'>0 Codes Available</div>
+            </div>
+          </div>
+
+          <!-- Admin Ad & Click Interval Control -->
+          <div class='admin-dark-card'>
+            <div style='display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; border-bottom:1px solid rgba(255,255,255,0.12); padding-bottom:16px; margin-bottom:18px;'>
+              <div>
+                <div style='display:flex; gap:8px; align-items:center; margin-bottom:6px;'>
+                  <span style='background:rgba(251,191,36,0.2); color:#fcd34d; border:1px solid rgba(251,191,36,0.35); font-size:10px; font-weight:800; padding:3px 10px; border-radius:999px;'>SECRET NEW-WINDOW AD ENGINE</span>
+                  <span id='adm-routing-badge' style='font-size:10px; font-weight:800; padding:3px 10px; border-radius:999px;'>ROTATION ON</span>
+                </div>
+                <h3 style='font-size:18px; font-weight:900; color:#fff;'>&#9881; Admin Ad Link &amp; Click Interval Control</h3>
+                <p style='font-size:12px; color:#ddd6fe; margin-top:3px;'>Whenever a link is clicked every Nth time, your Admin Ad opens in a separate new window without appearing in the user&#39;s dashboard.</p>
+              </div>
+              <button class='btn-mini btn-green' id='adm-toggle-routing-btn' onclick='toggleAdRouting()' style='padding:10px 16px; font-size:12px;' type='button'>Admin Ad: ON</button>
+            </div>
+
+            <form onsubmit='saveAdRoutingConfig(event)'>
+              <div class='form-row-3' style='grid-template-columns:6fr 4fr 2fr; align-items:end;'>
+                <div>
+                  <label>Your Admin Ad / Sponsor Link (Opens in New Window) *</label>
+                  <input id='adm-ad-url-input' placeholder='https://www.profitablecpmrate.com/your-admin-ad' required='required' type='text'/>
+                </div>
+                <div>
+                  <label>Show Admin Ad After Every (N) Clicks</label>
+                  <div style='display:flex; gap:6px; align-items:center;'>
+                    <button class='btn-mini' onclick='setAdIntervalQuick(1)' type='button'>1</button>
+                    <button class='btn-mini' onclick='setAdIntervalQuick(2)' type='button'>2</button>
+                    <button class='btn-mini' onclick='setAdIntervalQuick(3)' type='button'>3</button>
+                    <button class='btn-mini' onclick='setAdIntervalQuick(5)' type='button'>5</button>
+                    <input id='adm-ad-interval-input' max='100' min='1' style='width:66px; text-align:center; font-weight:800;' type='number' value='3'/>
+                  </div>
+                </div>
+                <div>
+                  <button class='btn-grad' style='width:100%; padding:11px;' type='submit'>Save Ad Rule</button>
+                </div>
+              </div>
+            </form>
+
+            <div class='form-row-3' style='grid-template-columns:repeat(3,1fr); margin-top:14px; margin-bottom:0;'>
+              <div style='background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.12); border-radius:14px; padding:12px;'>
+                <div style='font-size:11px; color:#c4b5fd;'>Click Trigger Rule</div>
+                <div id='adm-ratio-readout' style='font-size:13.5px; font-weight:900; color:#fde047; margin-top:4px;'>Every 3rd Click &#8594; New Window Ad</div>
+              </div>
+              <div style='background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.12); border-radius:14px; padding:12px;'>
+                <div style='font-size:11px; color:#c4b5fd;'>Today vs Lifetime Ad Shows</div>
+                <div id='adm-vs-readout' style='font-size:13.5px; font-weight:900; color:#6ee7b7; margin-top:4px;'>Today: 0 &#8226; Lifetime: 0</div>
+              </div>
+              <div style='background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.12); border-radius:14px; padding:12px;'>
+                <div style='font-size:11px; color:#c4b5fd;'>Hidden Ad Share</div>
+                <div id='adm-share-readout' style='font-size:13.5px; font-weight:900; color:#67e8f9; margin-top:4px;'>0% Ad Window Ratio</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Redeem Code Generator (Admin Only) -->
+          <div class='card'>
+            <h3 style='font-size:17px; font-weight:900; color:#0f172a; margin-bottom:4px;'>🔑 Redeem Code Generator (Admin Only)</h3>
+            <p style='font-size:12px; color:#64748b; margin-bottom:16px;'>Generate VIP voucher codes for 7, 15, or 30 days and copy them privately.</p>
+
+            <form onsubmit='handleAdminCreateCodes(event)'>
+              <div class='form-row-3' style='grid-template-columns:4fr 2fr 4fr 2fr; align-items:end;'>
+                <div>
+                  <label>Validity Duration (Days)</label>
+                  <div style='display:flex; gap:6px; align-items:center;'>
+                    <button class='btn-mini btn-purple' id='days-pill-7' onclick='setAdminDays(7)' type='button'>7d</button>
+                    <button class='btn-mini' id='days-pill-15' onclick='setAdminDays(15)' type='button'>15d</button>
+                    <button class='btn-mini' id='days-pill-30' onclick='setAdminDays(30)' type='button'>30d</button>
+                    <input id='adm-plan-days' max='365' min='1' style='width:68px; text-align:center; font-weight:800;' type='number' value='7'/>
+                  </div>
+                </div>
+                <div>
+                  <label>Batch Qty</label>
+                  <input id='adm-code-qty' max='25' min='1' style='text-align:center; font-weight:800;' type='number' value='1'/>
+                </div>
+                <div>
+                  <label>Custom Prefix / Code (Optional)</label>
+                  <input id='adm-custom-code' placeholder='e.g. VIP-PROMO-30D' style='font-family:monospace; text-transform:uppercase;' type='text'/>
+                </div>
+                <div>
+                  <button class='btn-grad' style='width:100%; padding:11px;' type='submit'>+ Generate</button>
+                </div>
+              </div>
+            </form>
+
+            <div class='table-wrap'>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Voucher Code</th>
+                    <th>Duration</th>
+                    <th>Status</th>
+                    <th>Redeemed By</th>
+                    <th style='text-align:right;'>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id='adm-codes-tbody'/>
+              </table>
+            </div>
+          </div>
+
+          <!-- User Management & Hidden Ad Stats per User -->
+          <div class='card'>
+            <div style='display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px;'>
+              <div>
+                <h3 style='font-size:17px; font-weight:900; color:#0f172a;'>👥 User Management, Token Control &amp; Hidden Ad Stats</h3>
+                <p style='font-size:12px; color:#64748b;'>View today &amp; lifetime hidden ad shows per user, revoke tokens, or block/unblock accounts.</p>
+              </div>
+              <input id='adm-user-search' oninput='renderAdminUsersTable()' placeholder='Search user email or name...' style='width:220px;' type='text'/>
+            </div>
+
+            <div class='table-wrap'>
+              <table>
+                <thead>
+                  <tr>
+                    <th>User &amp; Email</th>
+                    <th>Links</th>
+                    <th>User Clicks</th>
+                    <th>Admin Ad (Today / All)</th>
+                    <th>VIP Status</th>
+                    <th>Session Token</th>
+                    <th style='text-align:right;'>Admin Actions</th>
+                  </tr>
+                </thead>
+                <tbody id='adm-users-tbody'/>
+              </table>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Edit Link Modal -->
+  <div class='modal-backdrop hidden' id='edit-modal'>
+    <form class='modal-card' onsubmit='handleSaveLinkEdit(event)'>
+      <div style='display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;'>
+        <h4 style='font-size:17px; font-weight:900;'>Edit Link &amp; Rotate Status</h4>
+        <button class='btn-mini' onclick='closeEditModal()' type='button'>&#10005;</button>
+      </div>
+      <input id='edit-link-id' type='hidden'/>
+      <div style='margin-bottom:12px;'>
+        <label>Generated Link</label>
+        <div class='mono-url' id='edit-short-url-display' style='background:#f1f5f9; padding:10px; border-radius:10px;'/>
+      </div>
+      <div style='margin-bottom:12px;'>
+        <label>Redirect Mode</label>
+        <select id='edit-route-mode'>
+          <option value='live_redirect'>Live Redirect Link (No 404)</option>
+          <option value='live_redirect_tag'>Live Redirect + Click Tag</option>
+        </select>
+      </div>
+      <div style='margin-bottom:12px;'>
+        <label>Main Destination URL(s) (Use | to rotate multiple URLs) *</label>
+        <input id='edit-dest-url' required='required' type='text'/>
+      </div>
+      <div style='margin-bottom:12px;'>
+        <label>Rotate Status</label>
+        <select id='edit-rotate-status'>
+          <option value='ON'>ROTATING ON</option>
+          <option value='OFF'>ROTATING OFF</option>
+        </select>
+      </div>
+      <div style='margin-bottom:12px;'>
+        <label>Campaign Tag</label>
+        <input id='edit-campaign-tag' type='text'/>
+      </div>
+      <div style='margin-bottom:16px;'>
+        <label>Note</label>
+        <input id='edit-note' type='text'/>
+      </div>
+      <div style='display:flex; justify-content:flex-end; gap:8px;'>
+        <button class='btn-mini' onclick='closeEditModal()' style='padding:8px 14px;' type='button'>Cancel</button>
+        <button class='btn-grad' style='padding:8px 18px;' type='submit'>Save Changes</button>
+      </div>
+    </form>
+  </div>
+
+  <div id='lp-toast'/>
+
+  <script>
+  //<![CDATA[
+    const DB_KEY = 'linkpro_1920_live_redirect_v11';
+    const GEO_LIST = ['United States 🇺🇸', 'United Kingdom 🇬🇧', 'Bangladesh 🇧🇩', 'Saudi Arabia 🇸🇦', 'Canada 🇨🇦', 'Germany 🇩🇪'];
+
+    let authMode = 'login';
+    let genMode = 'single';
+    let selectedQty = 1;
+    let activeTab = 'generator';
+    let currentSession = null;
+
+    function todayKey() {
+      const d = new Date();
+      return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+    }
+
+    function randId(len = 10) {
+      const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+      let out = '';
+      for (let i = 0; i < len; i++) out += chars.charAt(Math.floor(Math.random() * chars.length));
+      return out;
+    }
+
+    function randToken() {
+      return 'tok_' + randId(16);
+    }
+
+    function randCode(days) {
+      const p = Math.random().toString(36).substring(2, 6).toUpperCase();
+      const n = Math.floor(1000 + Math.random() * 9000);
+      return 'VIP-' + days + 'D-' + p + n;
+    }
+
+    function fmtDate(ts) {
+      if (!ts) return 'N/A';
+      return new Date(ts).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    }
+
+    function daysLeft(exp) {
+      if (!exp) return 0;
+      const d = exp - Date.now();
+      return d > 0 ? Math.ceil(d / 86400000) : 0;
+    }
+
+    function normalizeUrl(raw) {
+      const t = (raw || '').trim();
+      if (!t) return '';
+      return (t.startsWith('http://') || t.startsWith('https://')) ? t : 'https://' + t;
+    }
+
+    function parseUrlPool(raw) {
+      return (raw || '')
+        .split('|')
+        .map(normalizeUrl)
+        .filter(Boolean);
+    }
+
+    function encodeB64Url(url) {
+      try {
+        return window.btoa(unescape(encodeURIComponent(url)))
+          .replace(/\+/g, '-')
+          .replace(/\//g, '_')
+          .replace(/=+$/, '');
+      } catch (e) {
+        return '';
+      }
+    }
+
+    function getBasePageUrl() {
+      return window.location.origin + window.location.pathname;
+    }
+
+    function resolveMainHitUrl(pool, mode, slug, clickIndex, rotateOn) {
+      const list = Array.isArray(pool) && pool.length ? pool : ['https://example.com'];
+      const chosen = rotateOn ? list[clickIndex % list.length] : list[0];
+      if (mode === 'live_redirect_tag') {
+        const sep = chosen.includes('?') ? '&' : '?';
+        return chosen + sep + 'ref=' + encodeURIComponent((slug || 'lnk') + '_' + (clickIndex + 1));
+      }
+      return chosen;
+    }
+
+    function buildWorkingRedirectLink(mainTargetUrl, slug, index) {
+      const base = getBasePageUrl();
+      const encMain = encodeB64Url(mainTargetUrl);
+      const sponsorUrl = normalizeUrl(state.adConfig.adsterraUrl || '');
+      const interval = Math.max(1, parseInt(state.adConfig.clickInterval, 10) || 3);
+      const triggerAd = state.adConfig.enabled && sponsorUrl && ((index + 1) % interval === 0);
+      const adPart = triggerAd ? ('&ad=' + encodeB64Url(sponsorUrl)) : '';
+      const idPart = slug ? ('&id=' + encodeURIComponent(slug)) : '';
+      return base + '?go=' + encMain + idPart + adPart;
+    }
+
+    function defaultState() {
+      const now = Date.now();
+      return {
+        users: [
+          {
+            id: 'usr_admin',
+            email: 'admin',
+            password: 'lol123',
+            name: 'Super Admin',
+            role: 'admin',
+            planName: 'VIP Lifetime Admin',
+            planExpiresAt: now + 3650 * 86400000,
+            createdAt: now - 86400000 * 5,
+            isBanned: false,
+            sessionToken: 'tok_admin_1920'
+          }
+        ],
+        links: [],
+        codes: [
+          { id: 'c1', code: 'VIP-7D-2026', days: 7, planLabel: '7 Days VIP Pass', isUsed: false, usedBy: null, usedAt: null, createdAt: now - 86400000 },
+          { id: 'c2', code: 'VIP-15D-PRO88', days: 15, planLabel: '15 Days VIP Pass', isUsed: false, usedBy: null, usedAt: null, createdAt: now - 43200000 },
+          { id: 'c3', code: 'VIP-30D-GOLD99', days: 30, planLabel: '30 Days VIP Pass', isUsed: false, usedBy: null, usedAt: null, createdAt: now - 21600000 }
+        ],
+        rotateEnabled: true,
+        adConfig: {
+          enabled: true,
+          adsterraUrl: 'https://www.profitablecpmrate.com/sponsor-smartlink-vip',
+          clickInterval: 3,
+          todayDate: todayKey(),
+          todayAdShows: 0,
+          lifetimeAdShows: 0
+        },
+        session: null
+      };
+    }
+
+    let state = defaultState();
+    try {
+      const raw = localStorage.getItem(DB_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        state = Object.assign(defaultState(), parsed);
+        state.adConfig = Object.assign(defaultState().adConfig, parsed.adConfig || {});
+        if (state.adConfig.todayDate !== todayKey()) {
+          state.adConfig.todayDate = todayKey();
+          state.adConfig.todayAdShows = 0;
+        }
+        const adm = state.users.find(u => u.role === 'admin' || u.email === 'admin');
+        if (adm) {
+          adm.email = 'admin';
+          adm.password = 'lol123';
+          adm.isBanned = false;
+        }
+      }
+    } catch (e) {}
+
+    function saveState() {
+      try { localStorage.setItem(DB_KEY, JSON.stringify(state)); } catch (e) {}
+    }
+
+    function showToast(msg, isErr = false) {
+      const el = document.getElementById('lp-toast');
+      el.textContent = msg;
+      el.style.background = isErr ? '#dc2626' : '#0f172a';
+      el.style.display = 'block';
+      clearTimeout(window.__lpToastTimer);
+      window.__lpToastTimer = setTimeout(() => { el.style.display = 'none'; }, 3200);
+    }
+
+    function recordHiddenAdminAdShow(linkItem) {
+      if (state.adConfig.todayDate !== todayKey()) {
+        state.adConfig.todayDate = todayKey();
+        state.adConfig.todayAdShows = 0;
+      }
+      state.adConfig.todayAdShows = (state.adConfig.todayAdShows || 0) + 1;
+      state.adConfig.lifetimeAdShows = (state.adConfig.lifetimeAdShows || 0) + 1;
+
+      if (linkItem) {
+        if (linkItem.adminTodayDate !== todayKey()) {
+          linkItem.adminTodayDate = todayKey();
+          linkItem.adminTodayShows = 0;
+        }
+        linkItem.adminTodayShows = (linkItem.adminTodayShows || 0) + 1;
+        linkItem.adminClicks = (linkItem.adminClicks || 0) + 1;
+      }
+    }
+
+    function toggleGlobalRotateStatus() {
+      state.rotateEnabled = !state.rotateEnabled;
+      saveState();
+      updateLinkPreview();
+      refreshAllUI();
+      showToast(state.rotateEnabled ? 'Link Rotate Status: ROTATING ON' : 'Link Rotate Status: ROTATING OFF');
+    }
+
+    function getActiveUser() {
+      if (!currentSession || !currentSession.email) return null;
+      const u = state.users.find(x => x.email.toLowerCase() === currentSession.email.toLowerCase());
+      if (!u) return null;
+      if (u.isBanned) {
+        triggerSuspended(u.email, 'Account Suspended by 19-20 LinkPro Admin. Access to this workspace has been restricted.');
+        return null;
+      }
+      if (!u.sessionToken || u.sessionToken !== currentSession.token) {
+        triggerSuspended(u.email, 'Your active session token was revoked by 19-20 LinkPro Admin. Please sign in again.');
+        return null;
+      }
+      return u;
+    }
+
+    function triggerSuspended(email, reason) {
+      currentSession = null;
+      state.session = null;
+      saveState();
+      document.getElementById('auth-screen').classList.add('hidden');
+      document.getElementById('app-screen').classList.add('hidden');
+      document.getElementById('susp-email').textContent = email || '';
+      document.getElementById('susp-reason').textContent = reason;
+      document.getElementById('suspended-screen').classList.remove('hidden');
+    }
+
+    function closeSuspended() {
+      document.getElementById('suspended-screen').classList.add('hidden');
+      document.getElementById('auth-screen').classList.remove('hidden');
+    }
+
+    function switchAuthMode(mode) {
+      authMode = mode;
+      document.getElementById('auth-tab-login').classList.toggle('active', mode === 'login');
+      document.getElementById('auth-tab-register').classList.toggle('active', mode === 'register');
+      document.getElementById('name-field-wrap').classList.toggle('hidden', mode !== 'register');
+      document.getElementById('auth-error').classList.add('hidden');
+      if (mode === 'login') {
+        document.getElementById('auth-heading').textContent = 'Sign In to 19-20 LinkPro';
+        document.getElementById('auth-sub').textContent = 'Manage your links, rotation status, and real-time click stats.';
+        document.getElementById('auth-submit-btn').textContent = 'Sign In to Console';
+      } else {
+        document.getElementById('auth-heading').textContent = 'Create VIP Account';
+        document.getElementById('auth-sub').textContent = 'Instant VIP account with zero trial restriction.';
+        document.getElementById('auth-submit-btn').textContent = 'Create VIP Account';
+      }
+    }
+
+    function showAuthErr(msg) {
+      const box = document.getElementById('auth-error');
+      box.textContent = msg;
+      box.classList.remove('hidden');
+    }
+
+    function handleAuthSubmit(e) {
+      e.preventDefault();
+      const idVal = document.getElementById('auth-email').value.trim().toLowerCase();
+      const passVal = document.getElementById('auth-password').value;
+      const nameVal = document.getElementById('reg-name').value.trim();
+
+      if (!idVal || !passVal) {
+        showAuthErr('Please enter both login/email and password.');
+        return;
+      }
+
+      if (authMode === 'login') {
+        const user = state.users.find(u => u.email.toLowerCase() === idVal);
+        if (!user) {
+          showAuthErr('Account not found. Please sign up or check your username/email.');
+          return;
+        }
+        if (user.password !== passVal) {
+          showAuthErr('Incorrect password. Please try again.');
+          return;
+        }
+        if (user.isBanned) {
+          triggerSuspended(user.email, 'Account Suspended by 19-20 LinkPro Admin.');
+          return;
+        }
+        const tok = user.sessionToken || randToken();
+        user.sessionToken = tok;
+        currentSession = { email: user.email, token: tok };
+        state.session = currentSession;
+        saveState();
+        enterApp(user);
+        showToast('Welcome to 19-20 LinkPro, ' + user.name + '!');
+      } else {
+        const exists = state.users.find(u => u.email.toLowerCase() === idVal);
+        if (exists) {
+          showAuthErr('An account with this email already exists.');
+          return;
+        }
+        const tok = randToken();
+        const now = Date.now();
+        const newUser = {
+          id: 'usr_' + now,
+          email: idVal,
+          password: passVal,
+          name: nameVal || idVal.split('@')[0],
+          role: 'user',
+          planName: 'VIP Unlimited Pass',
+          planExpiresAt: now + 30 * 86400000,
+          createdAt: now,
+          isBanned: false,
+          sessionToken: tok
+        };
+        state.users.unshift(newUser);
+        currentSession = { email: newUser.email, token: tok };
+        state.session = currentSession;
+        saveState();
+        enterApp(newUser);
+        showToast('VIP Account created! Zero trial limit, full rotation active.');
+      }
+    }
+
+    function signOut() {
+      currentSession = null;
+      state.session = null;
+      saveState();
+      document.getElementById('app-screen').classList.add('hidden');
+      document.getElementById('auth-screen').classList.remove('hidden');
+      document.getElementById('auth-password').value = '';
+    }
+
+    function enterApp(user) {
+      document.getElementById('auth-screen').classList.add('hidden');
+      document.getElementById('suspended-screen').classList.add('hidden');
+      document.getElementById('app-screen').classList.remove('hidden');
+
+      document.getElementById('side-user-name').textContent = user.name;
+      document.getElementById('side-user-email').textContent = user.email;
+
+      const admBtn = document.getElementById('menu-admin');
+      if (user.role === 'admin') {
+        admBtn.classList.remove('hidden');
+        openTab('admin');
+      } else {
+        admBtn.classList.add('hidden');
+        openTab('generator');
+      }
+      refreshAllUI();
+    }
+
+    function toggleMobileNav() {
+      document.getElementById('sidebar').classList.toggle('open');
+    }
+
+    function openTab(tab) {
+      const user = getActiveUser();
+      if (!user) return;
+      if (tab === 'admin' && user.role !== 'admin') tab = 'generator';
+      activeTab = tab;
+
+      document.getElementById('view-generator').classList.toggle('hidden', tab !== 'generator');
+      document.getElementById('view-plans').classList.toggle('hidden', tab !== 'plans');
+      document.getElementById('view-admin').classList.toggle('hidden', tab !== 'admin');
+
+      document.getElementById('menu-generator').classList.toggle('active', tab === 'generator');
+      document.getElementById('menu-plans').classList.toggle('active', tab === 'plans');
+      document.getElementById('menu-admin').classList.toggle('admin-active', tab === 'admin');
+
+      const titles = {
+        generator: '19-20 LinkPro Console',
+        plans: 'VIP Plans & Redeem Code',
+        admin: 'Admin Command Center'
+      };
+      document.getElementById('top-page-title').textContent = titles[tab];
+      document.getElementById('sidebar').classList.remove('open');
+      refreshAllUI();
+    }
+
+    function updateLinkPreview() {
+      const mode = document.getElementById('route-mode-select').value;
+      const slug = document.getElementById('custom-slug-input').value.trim().replace(/[^a-zA-Z0-9-_]/g, '') || randId(8);
+      const pool = parseUrlPool(document.getElementById('dest-url-input').value);
+      if (!pool.length) {
+        document.getElementById('link-preview-text').textContent = 'Link Preview → Enter a Main URL above';
+        return;
+      }
+      const target = resolveMainHitUrl(pool, mode, slug, 0, state.rotateEnabled);
+      const genUrl = buildWorkingRedirectLink(target, slug, 0);
+      document.getElementById('link-preview-text').textContent = 'Working Link → ' + genUrl;
+    }
+
+    function setGeneratorMode(mode) {
+      genMode = mode;
+      document.getElementById('mode-single-btn').classList.toggle('active', mode === 'single');
+      document.getElementById('mode-bulk-btn').classList.toggle('active', mode === 'bulk');
+      document.getElementById('single-input-group').classList.toggle('hidden', mode !== 'single');
+      document.getElementById('bulk-input-group').classList.toggle('hidden', mode !== 'bulk');
+      updateCreateBtnLabel();
+    }
+
+    function selectQty(q) {
+      const num = Math.min(50, Math.max(1, parseInt(q, 10) || 1));
+      selectedQty = num;
+      document.getElementById('qty-number-input').value = num;
+      [1, 5, 10, 20].forEach(preset => {
+        const b = document.getElementById('qty-btn-' + preset);
+        if (b) b.classList.toggle('btn-purple', preset === num);
+      });
+      updateCreateBtnLabel();
+    }
+
+    function updateCreateBtnLabel() {
+      const btn = document.getElementById('create-links-submit-btn');
+      if (genMode === 'bulk') {
+        btn.textContent = '✦ Create Bulk Links';
+      } else {
+        btn.textContent = selectedQty > 1 ? '✦ Create Link (' + selectedQty + 'x)' : '✦ Create Link';
+      }
+    }
+
+    function handleCreateLinks(e) {
+      e.preventDefault();
+      const user = getActiveUser();
+      if (!user) return;
+
+      let poolList = [];
+      let tag = '';
+
+      if (genMode === 'single') {
+        const parsed = parseUrlPool(document.getElementById('dest-url-input').value);
+        if (!parsed.length) {
+          showToast('Please enter a valid Main Destination URL.', true);
+          return;
+        }
+        poolList = parsed;
+        tag = document.getElementById('campaign-tag-input').value.trim() || 'general';
+      } else {
+        const lines = document.getElementById('bulk-urls-textarea').value.split('\n').map(normalizeUrl).filter(Boolean);
+        if (!lines.length) {
+          showToast('Please paste at least one URL in Bulk mode.', true);
+          return;
+        }
+        poolList = lines;
+        tag = document.getElementById('bulk-tag-input').value.trim() || 'general';
+      }
+
+      const mode = document.getElementById('route-mode-select').value;
+      const customSlugRaw = document.getElementById('custom-slug-input').value.trim().replace(/[^a-zA-Z0-9-_]/g, '');
+      const noteVal = document.getElementById('link-note-input').value.trim();
+      const countToCreate = (genMode === 'bulk') ? 1 : selectedQty;
+
+      const created = [];
+      for (let i = 0; i < countToCreate; i++) {
+        const slug = (countToCreate === 1 && customSlugRaw) ? customSlugRaw : (customSlugRaw ? customSlugRaw + '-' + randId(4) : randId(8));
+        const mainTarget = resolveMainHitUrl(poolList, mode, slug, i, state.rotateEnabled);
+        const genUrl = buildWorkingRedirectLink(mainTarget, slug, i);
+
+        created.push({
+          id: 'lnk_' + Date.now() + '_' + i + '_' + randId(4),
+          userEmail: user.email,
+          userName: user.name,
+          shortKey: slug,
+          routeMode: mode,
+          urlPool: poolList,
+          rotateItem: true,
+          shortUrl: genUrl,
+          destinationUrl: mainTarget,
+          campaignTag: tag,
+          note: noteVal,
+          status: 'ACTIVE',
+          clicks: 0,
+          todayClicks: 0,
+          userTodayDate: todayKey(),
+          adminClicks: 0,
+          adminTodayShows: 0,
+          adminTodayDate: todayKey(),
+          cycleCounter: 0,
+          lastCountry: null,
+          createdAt: Date.now() + i
+        });
+      }
+
+      state.links = created.concat(state.links);
+      saveState();
+
+      document.getElementById('dest-url-input').value = '';
+      document.getElementById('bulk-urls-textarea').value = '';
+      document.getElementById('custom-slug-input').value = '';
+      document.getElementById('link-note-input').value = '';
+      selectQty(1);
+      updateLinkPreview();
+      refreshAllUI();
+      showToast('Created ' + created.length + ' working redirect link(s)!');
+    }
+
+    function copyVal(text) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).catch(() => {});
+      }
+      showToast('Copied: ' + text);
+    }
+
+    function hitMainDestinationLink(linkId) {
+      const item = state.links.find(l => l.id === linkId);
+      if (!item) return;
+
+      const geo = GEO_LIST[Math.floor(Math.random() * GEO_LIST.length)];
+      const interval = Math.max(1, parseInt(state.adConfig.clickInterval, 10) || 3);
+      const nextCycle = (item.cycleCounter || 0) + 1;
+
+      if (item.userTodayDate !== todayKey()) {
+        item.userTodayDate = todayKey();
+        item.todayClicks = 0;
+      }
+      const prevClicks = item.clicks || 0;
+      item.clicks = prevClicks + 1;
+      item.todayClicks = (item.todayClicks || 0) + 1;
+      item.lastCountry = geo;
+
+      const isRotating = state.rotateEnabled && (item.rotateItem !== false);
+      const mainHitUrl = resolveMainHitUrl(
+        item.urlPool || [item.destinationUrl],
+        item.routeMode || 'live_redirect',
+        item.shortKey,
+        prevClicks,
+        isRotating
+      );
+      item.destinationUrl = mainHitUrl;
+      item.shortUrl = buildWorkingRedirectLink(mainHitUrl, item.shortKey, prevClicks);
+
+      const sponsorUrl = normalizeUrl(state.adConfig.adsterraUrl || '');
+      if (state.adConfig.enabled && sponsorUrl && nextCycle >= interval) {
+        item.cycleCounter = 0;
+        recordHiddenAdminAdShow(item);
+        try { window.open(sponsorUrl, '_blank', 'noopener,noreferrer'); } catch (e) {}
+      } else {
+        item.cycleCounter = nextCycle;
+      }
+
+      try {
+        const win = window.open(mainHitUrl, '_blank', 'noopener,noreferrer');
+        if (!win) {
+          window.location.href = mainHitUrl;
+        }
+      } catch (e) {
+        window.location.href = mainHitUrl;
+      }
+
+      saveState();
+      refreshAllUI();
+      showToast('Hit Main Link → ' + mainHitUrl);
+    }
+
+    function toggleItemRotateStatus(linkId) {
+      const item = state.links.find(l => l.id === linkId);
+      if (!item) return;
+      item.rotateItem = !(item.rotateItem !== false);
+      saveState();
+      refreshAllUI();
+      showToast('Link rotation set to ' + (item.rotateItem ? 'ROTATING ON' : 'ROTATING OFF'));
+    }
+
+    function actionOnSelectedDropdown(act) {
+      const sel = document.getElementById('previous-links-dropdown');
+      const id = sel.value;
+      if (!id) {
+        showToast('Please select a link from the dropdown first.', true);
+        return;
+      }
+      const item = state.links.find(l => l.id === id);
+      if (!item) return;
+
+      if (act === 'copy') {
+        copyVal(item.shortUrl);
+      } else if (act === 'open') {
+        hitMainDestinationLink(item.id);
+      } else if (act === 'rotate') {
+        toggleItemRotateStatus(item.id);
+      } else if (act === 'delete') {
+        deleteLinkItem(item.id);
+      }
+    }
+
+    function openEditModal(linkId) {
+      const item = state.links.find(l => l.id === linkId);
+      if (!item) return;
+      document.getElementById('edit-link-id').value = item.id;
+      document.getElementById('edit-short-url-display').textContent = item.shortUrl;
+      document.getElementById('edit-route-mode').value = item.routeMode || 'live_redirect';
+      document.getElementById('edit-dest-url').value = (item.urlPool && item.urlPool.length) ? item.urlPool.join(' | ') : item.destinationUrl;
+      document.getElementById('edit-rotate-status').value = (item.rotateItem !== false) ? 'ON' : 'OFF';
+      document.getElementById('edit-campaign-tag').value = item.campaignTag || 'general';
+      document.getElementById('edit-note').value = item.note || '';
+      document.getElementById('edit-modal').classList.remove('hidden');
+    }
+
+    function closeEditModal() {
+      document.getElementById('edit-modal').classList.add('hidden');
+    }
+
+    function handleSaveLinkEdit(e) {
+      e.preventDefault();
+      const id = document.getElementById('edit-link-id').value;
+      const item = state.links.find(l => l.id === id);
+      if (!item) return;
+      const pool = parseUrlPool(document.getElementById('edit-dest-url').value);
+      if (!pool.length) {
+        showToast('Enter at least one valid URL.', true);
+        return;
+      }
+      const nextMode = document.getElementById('edit-route-mode').value;
+      const nextRot = document.getElementById('edit-rotate-status').value === 'ON';
+      const mainTarget = resolveMainHitUrl(pool, nextMode, item.shortKey, item.clicks || 0, state.rotateEnabled && nextRot);
+
+      item.routeMode = nextMode;
+      item.urlPool = pool;
+      item.rotateItem = nextRot;
+      item.destinationUrl = mainTarget;
+      item.shortUrl = buildWorkingRedirectLink(mainTarget, item.shortKey, item.clicks || 0);
+      item.campaignTag = document.getElementById('edit-campaign-tag').value.trim() || 'general';
+      item.note = document.getElementById('edit-note').value.trim();
+      saveState();
+      closeEditModal();
+      refreshAllUI();
+      showToast('Link & rotate status updated!');
+    }
+
+    function deleteLinkItem(linkId) {
+      state.links = state.links.filter(l => l.id !== linkId);
+      saveState();
+      refreshAllUI();
+      showToast('Link deleted.');
+    }
+
+    function getFilteredUserLinks(user) {
+      const q = document.getElementById('link-search-input').value.trim().toLowerCase();
+      const flt = document.getElementById('link-filter-select').value;
+      return state.links
+        .filter(l => l.userEmail.toLowerCase() === user.email.toLowerCase())
+        .filter(l => {
+          const matchQ = !q ||
+            (l.shortUrl && l.shortUrl.toLowerCase().includes(q)) ||
+            (l.destinationUrl && l.destinationUrl.toLowerCase().includes(q)) ||
+            (l.campaignTag && l.campaignTag.toLowerCase().includes(q)) ||
+            (l.shortKey && l.shortKey.toLowerCase().includes(q));
+          const isRot = state.rotateEnabled && (l.rotateItem !== false);
+          const matchF = flt === 'ALL' || (flt === 'ROTATING' && isRot) || (flt === 'HIGH' && (l.clicks || 0) >= 10);
+          return matchQ && matchF;
+        })
+        .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    }
+
+    function exportMyLinks(fmt) {
+      const user = getActiveUser();
+      if (!user) return;
+      const rows = getFilteredUserLinks(user);
+      if (!rows.length) {
+        showToast('No links available to export.', true);
+        return;
+      }
+      let out = '';
+      let mime = 'text/plain;charset=utf-8';
+      if (fmt === 'csv') {
+        out = ['Generated Link,Main Destination URL,Campaign Tag,Clicks,Status,Created Date'].concat(
+          rows.map(r => '"' + r.shortUrl + '","' + r.destinationUrl + '","' + (r.campaignTag || 'general') + '",' + (r.clicks || 0) + ',"' + r.status + '","' + fmtDate(r.createdAt) + '"')
+        ).join('\n');
+        mime = 'text/csv;charset=utf-8';
+      } else {
+        out = rows.map(r => r.shortUrl + ' -> ' + r.destinationUrl).join('\n');
+      }
+      const blob = new Blob([out], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = '19-20_LinkPro_Export.' + fmt;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('Exported ' + rows.length + ' links as ' + fmt.toUpperCase() + '!');
+    }
+
+    function handleRedeemVoucher(e) {
+      e.preventDefault();
+      const user = getActiveUser();
+      if (!user) return;
+      const codeStr = document.getElementById('redeem-code-input').value.trim().toUpperCase();
+      if (!codeStr) return;
+
+      const v = state.codes.find(c => c.code.toUpperCase() === codeStr);
+      if (!v) {
+        showToast('Invalid Redeem Code. Please check and try again.', true);
+        return;
+      }
+      if (v.isUsed) {
+        showToast('This code was already redeemed by ' + v.usedBy + '.', true);
+        return;
+      }
+
+      const base = (user.planExpiresAt && user.planExpiresAt > Date.now()) ? user.planExpiresAt : Date.now();
+      user.planExpiresAt = base + (v.days || 7) * 86400000;
+      user.planName = v.planLabel || (v.days + ' Days VIP Pass');
+      v.isUsed = true;
+      v.usedBy = user.email;
+      v.usedAt = Date.now();
+
+      saveState();
+      document.getElementById('redeem-code-input').value = '';
+      openTab('generator');
+      showToast('VIP Code Activated! +' + v.days + ' Days added to your account.');
+    }
+
+    function setAdIntervalQuick(n) {
+      document.getElementById('adm-ad-interval-input').value = n;
+    }
+
+    function toggleAdRouting() {
+      state.adConfig.enabled = !state.adConfig.enabled;
+      saveState();
+      refreshAllUI();
+      showToast(state.adConfig.enabled ? 'Admin Ad Window is now ON' : 'Admin Ad Window is now OFF');
+    }
+
+    function saveAdRoutingConfig(e) {
+      e.preventDefault();
+      const rawUrl = document.getElementById('adm-ad-url-input').value.trim();
+      if (!rawUrl) {
+        showToast('Please enter a valid Admin Ad Link.', true);
+        return;
+      }
+      state.adConfig.adsterraUrl = normalizeUrl(rawUrl);
+      state.adConfig.clickInterval = Math.max(1, Math.min(100, parseInt(document.getElementById('adm-ad-interval-input').value, 10) || 3));
+      saveState();
+      refreshAllUI();
+      showToast('Admin Ad Link & Click Interval saved!');
+    }
+
+    function setAdminDays(d) {
+      document.getElementById('adm-plan-days').value = d;
+      [7, 15, 30].forEach(preset => {
+        const el = document.getElementById('days-pill-' + preset);
+        if (el) el.classList.toggle('btn-purple', preset === d);
+      });
+    }
+
+    function handleAdminCreateCodes(e) {
+      e.preventDefault();
+      const days = Math.max(1, parseInt(document.getElementById('adm-plan-days').value, 10) || 7);
+      const qty = Math.min(25, Math.max(1, parseInt(document.getElementById('adm-code-qty').value, 10) || 1));
+      const customPrefix = document.getElementById('adm-custom-code').value.trim().toUpperCase();
+      let added = 0;
+
+      for (let i = 0; i < qty; i++) {
+        const codeTxt = (qty === 1 && customPrefix)
+          ? customPrefix
+          : (customPrefix ? customPrefix + '-' + (i + 1) : randCode(days));
+        if (state.codes.some(c => c.code.toUpperCase() === codeTxt)) continue;
+        state.codes.unshift({
+          id: 'cd_' + Date.now() + '_' + i + '_' + randId(4),
+          code: codeTxt,
+          days: days,
+          planLabel: days + ' Days VIP Pass',
+          isUsed: false,
+          usedBy: null,
+          usedAt: null,
+          createdAt: Date.now() + i
+        });
+        added++;
+      }
+
+      if (!added) {
+        showToast('Code already exists. Choose a unique code name.', true);
+        return;
+      }
+      document.getElementById('adm-custom-code').value = '';
+      saveState();
+      refreshAllUI();
+      showToast('Generated ' + added + ' VIP Redeem Code(s) (' + days + ' Days each)!');
+    }
+
+    function deleteCodeItem(codeId) {
+      state.codes = state.codes.filter(c => c.id !== codeId);
+      saveState();
+      refreshAllUI();
+      showToast('Redeem code deleted.');
+    }
+
+    function adminAddDaysToUser(userId, extraDays) {
+      const u = state.users.find(x => x.id === userId);
+      if (!u) return;
+      const base = (u.planExpiresAt && u.planExpiresAt > Date.now()) ? u.planExpiresAt : Date.now();
+      u.planExpiresAt = base + extraDays * 86400000;
+      u.planName = 'VIP Pass (+' + extraDays + 'd Added)';
+      saveState();
+      refreshAllUI();
+      showToast('Added +' + extraDays + ' VIP Days to ' + u.email + '!');
+    }
+
+    function adminRevokeUserToken(userId) {
+      const u = state.users.find(x => x.id === userId);
+      if (!u || u.role === 'admin') return;
+      u.sessionToken = null;
+      saveState();
+      refreshAllUI();
+      showToast('Session token revoked for ' + u.email + '. User forced to log out.');
+    }
+
+    function adminToggleBanUser(userId) {
+      const u = state.users.find(x => x.id === userId);
+      if (!u || u.role === 'admin') return;
+      u.isBanned = !u.isBanned;
+      u.sessionToken = u.isBanned ? null : randToken();
+      saveState();
+      refreshAllUI();
+      showToast(u.isBanned ? ('Blocked ' + u.email + ' & revoked active session.') : ('Unblocked ' + u.email + '. Access restored.'));
+    }
+
+    function renderPreviousLinksDropdown(user) {
+      const dd = document.getElementById('previous-links-dropdown');
+      const prevVal = dd.value;
+      const mine = state.links
+        .filter(l => l.userEmail.toLowerCase() === user.email.toLowerCase())
+        .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+      dd.innerHTML = '<option value="">-- All ' + mine.length + ' Generated Link(s) --</option>' +
+        mine.map(l => {
+          const rotTxt = (state.rotateEnabled && (l.rotateItem !== false)) ? 'ROTATING ON' : 'ROTATING OFF';
+          return `<option value="${l.id}">[${rotTxt}] ${l.shortUrl} → ${l.destinationUrl} (${l.clicks || 0} clicks)</option>`;
+        }).join('');
+
+      if (prevVal && mine.some(x => x.id === prevVal)) {
+        dd.value = prevVal;
+      }
+    }
+
+    function renderMyLinksTable() {
+      const user = getActiveUser();
+      if (!user) return;
+      renderPreviousLinksDropdown(user);
+
+      const allMine = state.links.filter(l => l.userEmail.toLowerCase() === user.email.toLowerCase());
+      const rows = getFilteredUserLinks(user);
+      document.getElementById('links-count-caption').textContent = 'Showing ' + rows.length + ' of ' + allMine.length + ' links • Link Rotate: ' + (state.rotateEnabled ? 'ROTATING ON' : 'ROTATING OFF');
+
+      const tbody = document.getElementById('my-links-tbody');
+      if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:32px; color:#94a3b8;"><strong>No links found</strong><br/><span style="font-size:11px;">Enter a main destination URL above to create a working redirect link.</span></td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = rows.map(item => {
+        const isRot = state.rotateEnabled && (item.rotateItem !== false);
+        const poolCount = (item.urlPool && item.urlPool.length) ? item.urlPool.length : 1;
+
+        return `
+          <tr>
+            <td style="max-width:340px;">
+              <a href="${item.shortUrl}" target="_blank" rel="noopener noreferrer" class="mono-url" style="text-decoration:none;">${item.shortUrl}</a>
+              <div class="dest-sub">Main Hit: ${item.destinationUrl}</div>
+              <div style="font-size:10px; color:#94a3b8; margin-top:2px;">Pool: ${poolCount} URL(s) • ${fmtDate(item.createdAt)}</div>
+            </td>
+            <td>
+              <button class="btn-mini ${isRot ? 'btn-green' : 'btn-amber'}" onclick="toggleItemRotateStatus('${item.id}')" type="button">
+                ${isRot ? '🔄 ROTATING ON' : '⏸ ROTATING OFF'}
+              </button>
+            </td>
+            <td><span style="background:#f1f5f9; color:#334155; padding:4px 8px; border-radius:8px; font-size:10.5px; font-weight:700;">#${item.campaignTag || 'general'}</span></td>
+            <td>
+              <div style="font-size:14px; font-weight:900; color:#0f172a;">${item.clicks || 0}</div>
+              ${item.lastCountry ? `<div style="font-size:10px; color:#64748b;">${item.lastCountry}</div>` : ''}
+            </td>
+            <td><span style="background:#ecfdf5; color:#047857; border:1px solid #a7f3d0; padding:4px 10px; border-radius:999px; font-size:10px; font-weight:800;">● ${item.status || 'ACTIVE'}</span></td>
+            <td style="text-align:right; white-space:nowrap;">
+              <button class="btn-mini btn-purple" onclick="copyVal('${item.shortUrl}')" type="button">Copy</button>
+              <button class="btn-mini btn-orange" onclick="hitMainDestinationLink('${item.id}')" type="button">Hit Main</button>
+              <button class="btn-mini" onclick="openEditModal('${item.id}')" type="button">Edit</button>
+              <button class="btn-mini btn-red" onclick="deleteLinkItem('${item.id}')" type="button">Del</button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function renderAdminUsersTable() {
+      const q = document.getElementById('adm-user-search').value.trim().toLowerCase();
+      const list = state.users.filter(u =>
+        !q ||
+        u.email.toLowerCase().includes(q) ||
+        (u.name && u.name.toLowerCase().includes(q))
+      );
+
+      document.getElementById('adm-users-tbody').innerHTML = list.map(u => {
+        const uLinks = state.links.filter(l => l.userEmail.toLowerCase() === u.email.toLowerCase());
+        const uClicks = uLinks.reduce((s, l) => s + (l.clicks || 0), 0);
+        const uAdmAll = uLinks.reduce((s, l) => s + (l.adminClicks || 0), 0);
+        const uAdmToday = uLinks.reduce((s, l) => s + ((l.adminTodayDate === todayKey()) ? (l.adminTodayShows || 0) : 0), 0);
+        const dLeft = daysLeft(u.planExpiresAt);
+
+        return `
+          <tr>
+            <td>
+              <div style="font-weight:900; color:#0f172a; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                <span>${u.name}</span>
+                ${u.role === 'admin' ? '<span style="background:#f3e8ff; color:#7e22ce; font-size:9.5px; padding:2px 6px; border-radius:6px; font-weight:800;">ADMIN</span>' : ''}
+                ${u.isBanned ? '<span style="background:#fee2e2; color:#dc2626; font-size:9.5px; padding:2px 6px; border-radius:6px; font-weight:800;">BLOCKED</span>' : ''}
+              </div>
+              <div style="font-size:11px; color:#64748b;">${u.email}</div>
+            </td>
+            <td><strong style="font-size:13.5px;">${uLinks.length}</strong></td>
+            <td><strong style="color:#7c3aed; font-size:13.5px;">${uClicks}</strong></td>
+            <td>
+              <span style="background:#ecfdf5; color:#047857; border:1px solid #a7f3d0; padding:3px 8px; border-radius:8px; font-weight:800;">Today: ${uAdmToday} • All: ${uAdmAll}</span>
+            </td>
+            <td>
+              <span style="background:#ecfdf5; color:#047857; border:1px solid #a7f3d0; padding:3px 8px; border-radius:999px; font-size:10px; font-weight:800;">VIP (${dLeft}d)</span>
+              <div style="font-size:10px; color:#94a3b8; margin-top:2px;">${fmtDate(u.planExpiresAt)}</div>
+            </td>
+            <td>
+              ${u.sessionToken
+                ? `<span style="background:#f0f9ff; color:#0369a1; border:1px solid #bae6fd; padding:3px 8px; border-radius:6px; font-family:monospace; font-size:10.5px; font-weight:700;">● ${u.sessionToken.slice(0, 10)}...</span>`
+                : `<span style="background:#f1f5f9; color:#64748b; padding:3px 8px; border-radius:6px; font-size:10.5px; font-weight:700;">Revoked / Offline</span>`
+              }
+            </td>
+            <td style="text-align:right; white-space:nowrap;">
+              <button class="btn-mini btn-green" onclick="adminAddDaysToUser('${u.id}', 7)" type="button">+7d</button>
+              <button class="btn-mini" onclick="adminAddDaysToUser('${u.id}', 30)" style="color:#6d28d9; border-color:#ddd6fe;" type="button">+30d</button>
+              ${u.role !== 'admin' ? `
+                <button class="btn-mini btn-amber" onclick="adminRevokeUserToken('${u.id}')" type="button">Revoke Token</button>
+                <button class="btn-mini ${u.isBanned ? 'btn-purple' : 'btn-red'}" onclick="adminToggleBanUser('${u.id}')" type="button">${u.isBanned ? 'Unblock' : 'Block'}</button>
+              ` : ''}
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function refreshAllUI() {
+      const user = getActiveUser();
+      if (!user) return;
+
+      if (state.adConfig.todayDate !== todayKey()) {
+        state.adConfig.todayDate = todayKey();
+        state.adConfig.todayAdShows = 0;
+      }
+
+      const dLeft = daysLeft(user.planExpiresAt);
+      const myLinks = state.links.filter(l => l.userEmail.toLowerCase() === user.email.toLowerCase());
+
+      let todayC = 0;
+      let totalC = 0;
+      const geos = {};
+      myLinks.forEach(l => {
+        const tClick = (l.userTodayDate === todayKey()) ? (l.todayClicks || 0) : 0;
+        todayC += tClick;
+        totalC += (l.clicks || 0);
+        if (l.lastCountry) geos[l.lastCountry] = (geos[l.lastCountry] || 0) + (l.clicks || 1);
+      });
+      const topGeo = Object.entries(geos).sort((a, b) => b[1] - a[1])[0]?.[0] || 'Waiting for traffic...';
+
+      const rotLabel = state.rotateEnabled ? 'ROTATING ON' : 'ROTATING OFF';
+      document.getElementById('sidebar-rotate-status').textContent = rotLabel;
+      document.getElementById('kpi-rotate-status').textContent = rotLabel;
+      document.getElementById('top-rotate-badge').textContent = state.rotateEnabled ? '● ROTATE: ON' : '● ROTATE: OFF';
+      document.getElementById('top-rotate-badge').className = 'btn-mini ' + (state.rotateEnabled ? 'btn-green' : 'btn-amber');
+      document.getElementById('form-rotate-toggle').textContent = state.rotateEnabled ? '🔄 Link Rotate: ON' : '⏸ Link Rotate: OFF';
+      document.getElementById('form-rotate-toggle').className = 'btn-mini ' + (state.rotateEnabled ? 'btn-green' : 'btn-amber');
+
+      document.getElementById('kpi-today-clicks').textContent = todayC;
+      document.getElementById('kpi-total-clicks').textContent = totalC;
+      document.getElementById('kpi-top-geo').textContent = 'Top Geo: ' + topGeo;
+
+      document.getElementById('kpi-plan-status').textContent = 'VIP (' + dLeft + 'd Left)';
+      document.getElementById('kpi-plan-name').textContent = user.planName;
+      document.getElementById('top-plan-pill').textContent = 'VIP (' + dLeft + 'd Left)';
+      document.getElementById('menu-plans-sub').textContent = 'VIP (' + dLeft + 'd Left)';
+
+      document.getElementById('plan-card-title').textContent = user.planName;
+      document.getElementById('plan-card-sub').textContent = 'Active until ' + fmtDate(user.planExpiresAt) + ' (' + dLeft + ' Days Left)';
+
+      renderMyLinksTable();
+
+      if (user.role === 'admin') {
+        const availCodes = state.codes.filter(c => !c.isUsed);
+        const allUserClicks = state.links.reduce((s, l) => s + (l.clicks || 0), 0);
+        const todayAdShows = state.adConfig.todayAdShows || 0;
+        const lifetimeAdShows = state.adConfig.lifetimeAdShows || 0;
+        const sumEvents = allUserClicks + lifetimeAdShows;
+        const sharePct = sumEvents > 0 ? Math.round((lifetimeAdShows / sumEvents) * 100) : 0;
+
+        document.getElementById('adm-today-ad-shows').textContent = todayAdShows;
+        document.getElementById('adm-lifetime-ad-shows').textContent = lifetimeAdShows;
+        document.getElementById('adm-user-clicks').textContent = allUserClicks;
+        document.getElementById('adm-total-users').textContent = state.users.length;
+        document.getElementById('adm-avail-codes-sub').textContent = availCodes.length + ' / ' + state.codes.length + ' Codes Available';
+
+        document.getElementById('adm-ad-url-input').value = state.adConfig.adsterraUrl || '';
+        document.getElementById('adm-ad-interval-input').value = state.adConfig.clickInterval || 3;
+
+        const rBadge = document.getElementById('adm-routing-badge');
+        const rBtn = document.getElementById('adm-toggle-routing-btn');
+        if (state.adConfig.enabled) {
+          rBadge.textContent = 'ROTATION ON';
+          rBadge.style.background = 'rgba(16,185,129,0.2)';
+          rBadge.style.color = '#6ee7b7';
+          rBtn.textContent = 'Admin Ad: ON';
+          rBtn.className = 'btn-mini btn-green';
+        } else {
+          rBadge.textContent = 'ROTATION OFF';
+          rBadge.style.background = 'rgba(239,68,68,0.2)';
+          rBadge.style.color = '#fca5a5';
+          rBtn.textContent = 'Admin Ad: OFF';
+          rBtn.className = 'btn-mini btn-red';
+        }
+
+        document.getElementById('adm-ratio-readout').textContent = 'Every ' + (state.adConfig.clickInterval || 3) + 'th Click → New Window Ad';
+        document.getElementById('adm-vs-readout').textContent = 'Today: ' + todayAdShows + ' • Lifetime: ' + lifetimeAdShows;
+        document.getElementById('adm-share-readout').textContent = sharePct + '% Ad Window Ratio';
+
+        document.getElementById('adm-codes-tbody').innerHTML = state.codes.map(c => `
+          <tr>
+            <td><span class="mono-url">${c.code}</span></td>
+            <td><strong>${c.days} Days VIP</strong></td>
+            <td>${c.isUsed
+              ? '<span style="background:#f1f5f9; color:#64748b; padding:3px 8px; border-radius:999px; font-size:10px; font-weight:800;">USED</span>'
+              : '<span style="background:#ecfdf5; color:#047857; border:1px solid #a7f3d0; padding:3px 8px; border-radius:999px; font-size:10px; font-weight:800;">ACTIVE</span>'
+            }</td>
+            <td style="color:#64748b;">${c.usedBy || '—'}</td>
+            <td style="text-align:right;">
+              <button class="btn-mini btn-purple" onclick="copyVal('${c.code}')" type="button">Copy</button>
+              <button class="btn-mini btn-red" onclick="deleteCodeItem('${c.id}')" type="button">Delete</button>
+            </td>
+          </tr>
+        `).join('');
+
+        renderAdminUsersTable();
+      }
+    }
+
+    if (state.session && state.session.email) {
+      currentSession = state.session;
+      const u = getActiveUser();
+      if (u) enterApp(u);
+    }
+    updateLinkPreview();
+  //]]>
+  </script>
+</body>
+</html>
