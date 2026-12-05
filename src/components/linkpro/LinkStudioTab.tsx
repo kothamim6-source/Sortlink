@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   daysLeft,
   fmtDate,
+  parseMultiUrls,
   parseUrlPool,
   randId,
   resolveMainHitUrl,
@@ -39,6 +40,7 @@ interface LinkStudioTabProps {
   onCopy: (val: string) => void;
   onHitMain: (linkId: string) => void | Promise<void>;
   onCheckHealth: (linkId: string) => void | Promise<void>;
+  onCheckAllHealth: () => void | Promise<void>;
   onToggleItemRotate: (linkId: string) => void | Promise<void>;
   onEditItem: (link: LinkProLink) => void;
   onDeleteItem: (linkId: string) => void | Promise<void>;
@@ -57,12 +59,13 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
   onCopy,
   onHitMain,
   onCheckHealth,
+  onCheckAllHealth,
   onToggleItemRotate,
   onEditItem,
   onDeleteItem,
   onShowToast,
 }) => {
-  const [genMode, setGenMode] = useState<GeneratorMode>('single');
+  const [genMode, setGenMode] = useState<GeneratorMode>('bulk');
   const [routeMode, setRouteMode] = useState<RouteMode>('live_redirect');
   const [destUrl, setDestUrl] = useState('');
   const [customSlug, setCustomSlug] = useState('');
@@ -76,7 +79,8 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [creating, setCreating] = useState(false);
   const [checkingLinkId, setCheckingLinkId] = useState<string | null>(null);
-  const [fallbackPreviewSlug] = useState(() => randId(8));
+  const [checkingAll, setCheckingAll] = useState(false);
+  const [fallbackPreviewSlug] = useState(() => randId(7));
 
   const myLinks = useMemo(
     () =>
@@ -114,13 +118,17 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
         (l.campaignTag && l.campaignTag.toLowerCase().includes(q)) ||
         (l.shortKey && l.shortKey.toLowerCase().includes(q));
       const isRot = rotateEnabled && l.rotateItem !== false;
+      const hasBroken = Array.isArray(l.brokenUrls) && l.brokenUrls.length > 0;
       const matchF =
         filterMode === 'ALL' ||
         (filterMode === 'ROTATING' && isRot) ||
-        (filterMode === 'HIGH' && (l.clicks || 0) >= 10);
+        (filterMode === 'HIGH' && (l.clicks || 0) >= 10) ||
+        (filterMode === 'BROKEN' && hasBroken);
       return matchQ && matchF;
     });
   }, [myLinks, searchQuery, filterMode, rotateEnabled]);
+
+  const bulkDetectedUrls = useMemo(() => parseMultiUrls(bulkUrls), [bulkUrls]);
 
   const linkPreviewText = useMemo(() => {
     const pool = parseUrlPool(destUrl);
@@ -130,7 +138,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
     const slug = customSlug.trim().replace(/[^a-zA-Z0-9-_]/g, '') || fallbackPreviewSlug;
     const target = resolveMainHitUrl(pool, routeMode, slug, 0, rotateEnabled);
     const origin = typeof window !== 'undefined' ? window.location.origin : '';
-    return `Working Link → ${origin}/r/${slug} (Main: ${target})`;
+    return `Working Link → https://search.app/?link=${origin}/${slug} (Main: ${target})`;
   }, [destUrl, customSlug, fallbackPreviewSlug, routeMode, rotateEnabled]);
 
   const topGeo = analytics.topCountries[0]?.country || stats.topGeo;
@@ -249,10 +257,20 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
     }
   };
 
+  const handleRunCheckAll = async () => {
+    if (checkingAll) return;
+    setCheckingAll(true);
+    try {
+      await onCheckAllHealth();
+    } finally {
+      setCheckingAll(false);
+    }
+  };
+
   const createBtnLabel = creating
-    ? 'Creating...'
+    ? 'Checking & Creating...'
     : genMode === 'bulk'
-    ? '✦ Create 1 Smart Failover Link'
+    ? `✦ Create 1 Smart Link (${bulkDetectedUrls.length || 0} URLs)`
     : qty > 1
     ? `✦ Create Link (${qty}x)`
     : '✦ Create Link';
@@ -350,247 +368,277 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
       {/* GENERATOR CARD */}
       <form
         onSubmit={handleSubmitCreate}
-        className={`bg-white border border-[#e2e8f0] rounded-[22px] p-[22px] mb-[22px] shadow-[0_4px_16px_rgba(15,23,42,0.03)] ${
+        className={`overflow-hidden bg-gradient-to-br from-white via-[#faf5ff]/75 to-[#fff7ed]/75 border-2 border-[#ddd6fe] rounded-[24px] mb-[22px] shadow-[0_14px_38px_rgba(124,58,237,0.1)] ${
           isVipLocked ? 'opacity-75' : ''
         }`}
       >
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setGenMode('single')}
-              className={`px-4 py-2 rounded-full font-extrabold text-xs cursor-pointer transition-all ${
-                genMode === 'single'
-                  ? 'bg-gradient-to-r from-[#a855f7] to-[#ec4899] text-white'
-                  : 'bg-[#f1f5f9] text-[#475569] hover:text-[#0f172a]'
-              }`}
-            >
-              + Single Link
-            </button>
-            <button
-              type="button"
-              onClick={() => setGenMode('bulk')}
-              className={`px-4 py-2 rounded-full font-extrabold text-xs cursor-pointer transition-all ${
-                genMode === 'bulk'
-                  ? 'bg-gradient-to-r from-[#a855f7] to-[#ec4899] text-white'
-                  : 'bg-[#f1f5f9] text-[#475569] hover:text-[#0f172a]'
-              }`}
-            >
-              Multi-Link → 1 Smart Link
-            </button>
-            <button
-              type="button"
-              onClick={() => void onToggleGlobalRotate()}
-              className={`px-3 py-[7px] rounded-full font-bold text-[11px] border cursor-pointer ${
-                rotateEnabled
-                  ? 'bg-[#ecfdf5] text-[#047857] border-[#a7f3d0]'
-                  : 'bg-[#fffbeb] text-[#b45309] border-[#fde68a]'
-              }`}
-            >
-              {rotateEnabled ? '🔄 Link Rotate: ON' : '⏸ Link Rotate: OFF'}
-            </button>
-          </div>
+        {/* Top Colorful Prism Accent Strip */}
+        <div className="h-2 w-full bg-gradient-to-r from-[#4f46e5] via-[#ec4899] via-[#f97316] to-[#10b981]" />
 
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-xs font-bold text-[#64748b]">Redirect Mode:</span>
-            <select
-              value={routeMode}
-              onChange={(e) => setRouteMode(e.target.value as RouteMode)}
-              className="min-w-[220px] px-3.5 py-2.5 border border-[#cbd5e1] rounded-xl text-[13px] font-bold bg-white text-[#0f172a] outline-none focus:border-[#7c3aed]"
-            >
-              <option value="live_redirect">Live Redirect Link (No 404)</option>
-              <option value="live_redirect_tag">Live Redirect + Click Tag</option>
-            </select>
-          </div>
-        </div>
-
-        {/* All Links Dropdown */}
-        <div className="bg-[#f8fafc] border border-[#e2e8f0] rounded-2xl px-4 py-3.5 mb-4 flex flex-wrap items-center gap-2.5">
-          <div className="text-xs font-extrabold text-[#334155] whitespace-nowrap">
-            All Links Dropdown:
-          </div>
-          <select
-            value={selectedDropdownId}
-            onChange={(e) => setSelectedDropdownId(e.target.value)}
-            className="flex-1 min-w-[220px] px-3.5 py-2.5 border border-[#cbd5e1] rounded-xl text-[13px] font-bold bg-white text-[#0f172a] outline-none focus:border-[#7c3aed]"
-          >
-            <option value="">-- All {myLinks.length} Generated Link(s) --</option>
-            {myLinks.map((l) => {
-              const rotTxt =
-                rotateEnabled && l.rotateItem !== false ? 'ROTATING ON' : 'ROTATING OFF';
-              return (
-                <option key={l.id} value={l.id}>
-                  [{rotTxt}] {l.shortUrl} → {l.destinationUrl} ({l.clicks || 0} clicks)
-                </option>
-              );
-            })}
-          </select>
-          <button
-            type="button"
-            onClick={() => handleDropdownAction('copy')}
-            className="px-2.5 py-1.5 rounded-lg border border-[#7c3aed] bg-[#7c3aed] text-white font-bold text-[11px] hover:opacity-90 cursor-pointer"
-          >
-            Copy Link
-          </button>
-          <button
-            type="button"
-            onClick={() => handleDropdownAction('open')}
-            className="px-2.5 py-1.5 rounded-lg border border-[#fed7aa] bg-[#fff7ed] text-[#c2410c] font-bold text-[11px] hover:bg-[#ffedd5] cursor-pointer"
-          >
-            Hit Main Link
-          </button>
-          <button
-            type="button"
-            onClick={() => handleDropdownAction('rotate')}
-            className="px-2.5 py-1.5 rounded-lg border border-[#fde68a] bg-[#fffbeb] text-[#b45309] font-bold text-[11px] hover:bg-[#fef3c7] cursor-pointer"
-          >
-            Rotate Status
-          </button>
-          <button
-            type="button"
-            onClick={() => handleDropdownAction('delete')}
-            className="px-2.5 py-1.5 rounded-lg border border-[#fecaca] bg-[#fef2f2] text-[#dc2626] font-bold text-[11px] hover:bg-[#fee2e2] cursor-pointer"
-          >
-            Delete
-          </button>
-        </div>
-
-        {genMode === 'single' ? (
-          <div>
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 mb-3.5">
-              <div className="lg:col-span-5">
-                <label className="block text-xs font-bold text-[#334155] mb-1.5">
-                  Main Destination URL (Use | to rotate multiple URLs){' '}
-                  <span className="text-[#ef4444]">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={destUrl}
-                  onChange={(e) => setDestUrl(e.target.value)}
-                  placeholder="https://your-main-site.com/1 | https://your-main-site.com/2"
-                  className="w-full px-3.5 py-[11px] border border-[#cbd5e1] rounded-xl text-[13px] bg-[#f8fafc] text-[#0f172a] outline-none focus:border-[#7c3aed] focus:bg-white"
-                />
-              </div>
-              <div className="lg:col-span-4">
-                <label className="block text-xs font-bold text-[#334155] mb-1.5">
-                  Custom Code / Tag (Optional)
-                </label>
-                <input
-                  type="text"
-                  value={customSlug}
-                  onChange={(e) => setCustomSlug(e.target.value)}
-                  placeholder="e.g. offer-1"
-                  className="w-full font-mono-code px-3.5 py-[11px] border border-[#cbd5e1] rounded-xl text-[13px] bg-[#f8fafc] text-[#0f172a] outline-none focus:border-[#7c3aed] focus:bg-white"
-                />
-              </div>
-              <div className="lg:col-span-3">
-                <label className="block text-xs font-bold text-[#334155] mb-1.5">
-                  Campaign Tag (Optional)
-                </label>
-                <input
-                  type="text"
-                  value={campaignTag}
-                  onChange={(e) => setCampaignTag(e.target.value)}
-                  placeholder="e.g. fb-post"
-                  className="w-full px-3.5 py-[11px] border border-[#cbd5e1] rounded-xl text-[13px] bg-[#f8fafc] text-[#0f172a] outline-none focus:border-[#7c3aed] focus:bg-white"
-                />
-              </div>
+        <div className="p-5 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setGenMode('bulk')}
+                className={`px-4 py-2.5 rounded-xl font-extrabold text-xs cursor-pointer transition-all duration-200 ${
+                  genMode === 'bulk'
+                    ? 'bg-gradient-to-r from-[#7c3aed] via-[#ec4899] to-[#f97316] text-white shadow-[0_8px_18px_rgba(236,72,153,0.28)]'
+                    : 'bg-[#f1f5f9] text-[#475569] hover:bg-[#e2e8f0] hover:text-[#0f172a]'
+                }`}
+              >
+                Multi-Link (10–20+) → 1 Smart Link
+              </button>
+              <button
+                type="button"
+                onClick={() => setGenMode('single')}
+                className={`px-4 py-2.5 rounded-xl font-extrabold text-xs cursor-pointer transition-all duration-200 ${
+                  genMode === 'single'
+                    ? 'bg-gradient-to-r from-[#4f46e5] via-[#0284c7] to-[#06b6d4] text-white shadow-[0_8px_18px_rgba(79,70,229,0.28)]'
+                    : 'bg-[#f1f5f9] text-[#475569] hover:bg-[#e2e8f0] hover:text-[#0f172a]'
+                }`}
+              >
+                + Single Link
+              </button>
+              <button
+                type="button"
+                onClick={() => void onToggleGlobalRotate()}
+                className={`px-3.5 py-2 rounded-xl font-extrabold text-[11px] border-2 cursor-pointer transition-colors ${
+                  rotateEnabled
+                    ? 'bg-gradient-to-r from-[#ecfdf5] to-[#d1fae5] text-[#047857] border-[#6ee7b7]'
+                    : 'bg-gradient-to-r from-[#fffbeb] to-[#fef3c7] text-[#b45309] border-[#fcd34d]'
+                }`}
+              >
+                {rotateEnabled ? '🔄 Link Rotate: ON' : '⏸ Link Rotate: OFF'}
+              </button>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2.5 mb-3.5">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-xs font-bold text-[#475569] mr-1">Quantity (1-50):</span>
-                {[1, 5, 10, 20].map((preset) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    onClick={() => handleQtyChange(preset)}
-                    className={`px-2.5 py-1.5 rounded-lg border font-bold text-[11px] cursor-pointer ${
-                      qty === preset
-                        ? 'bg-[#7c3aed] text-white border-[#7c3aed]'
-                        : 'bg-white text-[#1e293b] border-[#cbd5e1] hover:bg-[#f1f5f9]'
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-xs font-extrabold text-[#4338ca]">Redirect Mode:</span>
+              <select
+                value={routeMode}
+                onChange={(e) => setRouteMode(e.target.value as RouteMode)}
+                className="min-w-[220px] px-3.5 py-2.5 border-2 border-[#c7d2fe] rounded-xl text-[13px] font-bold bg-[#eef2ff]/80 text-[#1e1b4b] outline-none focus:border-[#4f46e5] focus:bg-white transition-all"
+              >
+                <option value="live_redirect">Live Redirect Link (No 404)</option>
+                <option value="live_redirect_tag">Live Redirect + Click Tag</option>
+              </select>
+            </div>
+          </div>
+
+          {/* All Links Dropdown */}
+          <div className="bg-gradient-to-r from-[#eef2ff]/90 via-[#f5f3ff]/90 to-[#fdf2f8]/90 border border-[#c4b5fd] rounded-2xl px-4 py-3.5 mb-5 flex flex-wrap items-center gap-2.5 shadow-sm">
+            <div className="text-xs font-extrabold text-[#4c1d95] whitespace-nowrap">
+              All Links Dropdown:
+            </div>
+            <select
+              value={selectedDropdownId}
+              onChange={(e) => setSelectedDropdownId(e.target.value)}
+              className="flex-1 min-w-[220px] px-3.5 py-2.5 border border-[#c4b5fd] rounded-xl text-[13px] font-bold bg-white text-[#0f172a] outline-none focus:border-[#7c3aed]"
+            >
+              <option value="">-- All {myLinks.length} Generated Link(s) --</option>
+              {myLinks.map((l) => {
+                const rotTxt =
+                  rotateEnabled && l.rotateItem !== false ? 'ROTATING ON' : 'ROTATING OFF';
+                return (
+                  <option key={l.id} value={l.id}>
+                    [{rotTxt}] {l.shortUrl} → {l.destinationUrl} ({l.clicks || 0} clicks)
+                  </option>
+                );
+              })}
+            </select>
+            <button
+              type="button"
+              onClick={() => handleDropdownAction('copy')}
+              className="px-3 py-2 rounded-xl bg-gradient-to-r from-[#6366f1] to-[#7c3aed] text-white font-extrabold text-[11px] shadow-sm hover:brightness-105 cursor-pointer"
+            >
+              Copy Link
+            </button>
+            <button
+              type="button"
+              onClick={() => handleDropdownAction('open')}
+              className="px-3 py-2 rounded-xl bg-gradient-to-r from-[#f59e0b] to-[#f97316] text-white font-extrabold text-[11px] shadow-sm hover:brightness-105 cursor-pointer"
+            >
+              Hit Main Link
+            </button>
+            <button
+              type="button"
+              onClick={() => handleDropdownAction('rotate')}
+              className="px-3 py-2 rounded-xl bg-gradient-to-r from-[#10b981] to-[#059669] text-white font-extrabold text-[11px] shadow-sm hover:brightness-105 cursor-pointer"
+            >
+              Rotate Status
+            </button>
+            <button
+              type="button"
+              onClick={() => handleDropdownAction('delete')}
+              className="px-3 py-2 rounded-xl bg-gradient-to-r from-[#ef4444] to-[#dc2626] text-white font-extrabold text-[11px] shadow-sm hover:brightness-105 cursor-pointer"
+            >
+              Delete
+            </button>
+          </div>
+
+          {genMode === 'single' ? (
+            <div>
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 mb-4">
+                <div className="lg:col-span-5">
+                  <label className="block text-xs font-extrabold text-[#0369a1] mb-1.5">
+                    Main Destination URL (Use | to rotate multiple URLs){' '}
+                    <span className="text-[#ef4444]">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={destUrl}
+                    onChange={(e) => setDestUrl(e.target.value)}
+                    placeholder="https://your-main-site.com/1 | https://your-main-site.com/2"
+                    className="w-full px-3.5 py-3 border-2 border-[#bae6fd] rounded-xl text-[13px] font-medium bg-[#f0f9ff]/75 text-[#0f172a] placeholder:text-[#64748b] outline-none focus:border-[#0284c7] focus:bg-white focus:ring-4 focus:ring-[#0284c7]/15 transition-all"
+                  />
+                </div>
+                <div className="lg:col-span-4">
+                  <label className="block text-xs font-extrabold text-[#6d28d9] mb-1.5">
+                    Custom Code / Tag (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={customSlug}
+                    onChange={(e) => setCustomSlug(e.target.value)}
+                    placeholder="e.g. offer-1"
+                    className="w-full font-mono-code px-3.5 py-3 border-2 border-[#ddd6fe] rounded-xl text-[13px] font-medium bg-[#f5f3ff]/75 text-[#0f172a] placeholder:text-[#64748b] outline-none focus:border-[#7c3aed] focus:bg-white focus:ring-4 focus:ring-[#7c3aed]/15 transition-all"
+                  />
+                </div>
+                <div className="lg:col-span-3">
+                  <label className="block text-xs font-extrabold text-[#b45309] mb-1.5">
+                    Campaign Tag (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={campaignTag}
+                    onChange={(e) => setCampaignTag(e.target.value)}
+                    placeholder="e.g. fb-post"
+                    className="w-full px-3.5 py-3 border-2 border-[#fde68a] rounded-xl text-[13px] font-medium bg-[#fffbeb]/75 text-[#0f172a] placeholder:text-[#64748b] outline-none focus:border-[#d97706] focus:bg-white focus:ring-4 focus:ring-[#d97706]/15 transition-all"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2.5 mb-4">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-xs font-extrabold text-[#4338ca] mr-1">
+                    Quantity (1-50):
+                  </span>
+                  {[1, 5, 10, 20].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => handleQtyChange(preset)}
+                      className={`px-3 py-1.5 rounded-lg border-2 font-extrabold text-[11px] cursor-pointer transition-all ${
+                        qty === preset
+                          ? 'bg-gradient-to-r from-[#4f46e5] to-[#7c3aed] text-white border-[#6366f1] shadow-sm'
+                          : 'bg-white text-[#1e293b] border-[#c7d2fe] hover:bg-[#eef2ff]'
+                      }`}
+                    >
+                      {preset}x
+                    </button>
+                  ))}
+                  <input
+                    type="number"
+                    min={1}
+                    max={50}
+                    value={qty}
+                    onChange={(e) => handleQtyChange(e.target.value)}
+                    className="w-[68px] px-2 py-1.5 text-center font-extrabold border-2 border-[#c7d2fe] rounded-xl text-[13px] bg-[#eef2ff]/60 text-[#0f172a] outline-none focus:border-[#4f46e5] focus:bg-white"
+                  />
+                </div>
+                <div className="text-[11.5px] font-extrabold text-[#6d28d9] bg-[#f5f3ff] border border-[#ddd6fe] px-3 py-1.5 rounded-xl break-all">
+                  {linkPreviewText}
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 mb-4">
+              <div className="lg:col-span-8">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                  <label className="block text-xs font-extrabold text-[#5b21b6]">
+                    Paste 10–20+ Links → Generates 1 Smart Healthy Link (1 URL per line, space,
+                    comma or | separated) <span className="text-[#ef4444]">*</span>
+                  </label>
+                  <span
+                    className={`px-3 py-1 rounded-lg text-[11px] font-extrabold border ${
+                      bulkDetectedUrls.length > 0
+                        ? 'bg-gradient-to-r from-[#ecfdf5] to-[#d1fae5] text-[#047857] border-[#6ee7b7]'
+                        : 'bg-[#f1f5f9] text-[#64748b] border-[#e2e8f0]'
                     }`}
                   >
-                    {preset}x
-                  </button>
-                ))}
-                <input
-                  type="number"
-                  min={1}
-                  max={50}
-                  value={qty}
-                  onChange={(e) => handleQtyChange(e.target.value)}
-                  className="w-[68px] px-2 py-1.5 text-center font-extrabold border border-[#cbd5e1] rounded-xl text-[13px] bg-[#f8fafc] text-[#0f172a] outline-none focus:border-[#7c3aed] focus:bg-white"
+                    {bulkDetectedUrls.length} URL(s) detected → 1 Smart Link
+                  </span>
+                </div>
+                <textarea
+                  rows={6}
+                  value={bulkUrls}
+                  onChange={(e) => setBulkUrls(e.target.value)}
+                  placeholder={
+                    'https://your-site.com/link-1\nhttps://your-site.com/link-2\nhttps://your-site.com/link-3\n... (paste 10, 20, or more links here)'
+                  }
+                  className="w-full font-mono-code px-4 py-3 border-2 border-[#c4b5fd] rounded-2xl text-[13px] bg-gradient-to-br from-[#f5f3ff]/80 to-[#eef2ff]/60 text-[#0f172a] placeholder:text-[#64748b] outline-none focus:border-[#7c3aed] focus:bg-white focus:ring-4 focus:ring-[#7c3aed]/15 transition-all"
                 />
+                {bulkDetectedUrls.length > 0 && (
+                  <div className="mt-2 bg-gradient-to-r from-[#ecfdf5] via-[#f0f9ff] to-[#f5f3ff] border border-[#a7f3d0] text-[#065f46] px-3.5 py-2 rounded-xl text-[11.5px] font-extrabold break-all">
+                    Smart Link Preview → https://search.app/?link=
+                    {typeof window !== 'undefined' ? window.location.origin : ''}/
+                    {customSlug.trim().replace(/[^a-zA-Z0-9-_]/g, '') || fallbackPreviewSlug}{' '}
+                    (Auto-picks healthy URL from {bulkDetectedUrls.length} destination(s))
+                  </div>
+                )}
               </div>
-              <div className="text-[11.5px] font-bold text-[#7c3aed] break-all">
-                {linkPreviewText}
+              <div className="lg:col-span-4 space-y-3">
+                <div>
+                  <label className="block text-xs font-extrabold text-[#0369a1] mb-1">
+                    Custom Code / Slug (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={customSlug}
+                    onChange={(e) => setCustomSlug(e.target.value)}
+                    placeholder="e.g. smart-offer"
+                    className="w-full font-mono-code px-3.5 py-2.5 border-2 border-[#bae6fd] rounded-xl text-[13px] font-medium bg-[#f0f9ff]/75 text-[#0f172a] placeholder:text-[#64748b] outline-none focus:border-[#0284c7] focus:bg-white focus:ring-4 focus:ring-[#0284c7]/15 transition-all"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-extrabold text-[#b45309] mb-1">
+                    Batch Campaign Tag
+                  </label>
+                  <input
+                    type="text"
+                    value={bulkTag}
+                    onChange={(e) => setBulkTag(e.target.value)}
+                    placeholder="e.g. multi-smart"
+                    className="w-full px-3.5 py-2.5 border-2 border-[#fde68a] rounded-xl text-[13px] font-medium bg-[#fffbeb]/75 text-[#0f172a] placeholder:text-[#64748b] outline-none focus:border-[#d97706] focus:bg-white focus:ring-4 focus:ring-[#d97706]/15 transition-all"
+                  />
+                </div>
+                <div className="bg-gradient-to-br from-[#eef2ff] via-[#f5f3ff] to-[#fdf2f8] border border-[#c4b5fd] text-[#4c1d95] px-3.5 py-3 rounded-2xl text-[11.5px] leading-relaxed shadow-sm">
+                  Generates <strong>1 unified short link</strong> from all pasted URLs. Visitors
+                  always open a <strong className="text-[#047857]">healthy/working</strong> URL.
+                  Disabled or broken URLs appear in <strong className="text-[#dc2626]">red</strong>{' '}
+                  on your dashboard so you can delete or replace them anytime.
+                </div>
               </div>
             </div>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 mb-3.5">
-            <div className="lg:col-span-8">
-              <label className="block text-xs font-bold text-[#334155] mb-1.5">
-                Multi-Link Box → Generates 1 Smart Failover Short Link (1 URL per line or |
-                separated) <span className="text-[#ef4444]">*</span>
-              </label>
-              <textarea
-                rows={4}
-                value={bulkUrls}
-                onChange={(e) => setBulkUrls(e.target.value)}
-                placeholder={'https://your-site.com/link-1\nhttps://your-site.com/link-2\nhttps://your-site.com/link-3'}
-                className="w-full font-mono-code px-3.5 py-[11px] border border-[#cbd5e1] rounded-xl text-[13px] bg-[#f8fafc] text-[#0f172a] outline-none focus:border-[#7c3aed] focus:bg-white"
-              />
-            </div>
-            <div className="lg:col-span-4 space-y-2.5">
-              <div>
-                <label className="block text-xs font-bold text-[#334155] mb-1">
-                  Custom Code / Slug (Optional)
-                </label>
-                <input
-                  type="text"
-                  value={customSlug}
-                  onChange={(e) => setCustomSlug(e.target.value)}
-                  placeholder="e.g. smart-offer"
-                  className="w-full font-mono-code px-3.5 py-2.5 border border-[#cbd5e1] rounded-xl text-[13px] bg-[#f8fafc] text-[#0f172a] outline-none focus:border-[#7c3aed] focus:bg-white"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-[#334155] mb-1">
-                  Batch Campaign Tag
-                </label>
-                <input
-                  type="text"
-                  value={bulkTag}
-                  onChange={(e) => setBulkTag(e.target.value)}
-                  placeholder="e.g. multi-smart"
-                  className="w-full px-3.5 py-2.5 border border-[#cbd5e1] rounded-xl text-[13px] bg-[#f8fafc] text-[#0f172a] outline-none focus:border-[#7c3aed] focus:bg-white"
-                />
-              </div>
-              <div className="bg-[#f5f3ff] border border-[#e9d5ff] text-[#6b21a8] px-3 py-2 rounded-xl text-[11px] leading-relaxed">
-                Generates <strong>1 unified short link</strong>. If any destination URL goes down or
-                disabled, visitors auto-switch to the next working URL and broken URLs show below.
-              </div>
-            </div>
-          </div>
-        )}
+          )}
 
-        <div className="flex flex-wrap gap-3 items-center">
-          <input
-            type="text"
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            placeholder="Optional note (e.g. Campaign note)..."
-            className="flex-1 min-w-[220px] px-3.5 py-[11px] border border-[#cbd5e1] rounded-xl text-[13px] bg-[#f8fafc] text-[#0f172a] outline-none focus:border-[#7c3aed] focus:bg-white"
-          />
-          <button
-            type="submit"
-            disabled={creating || isVipLocked}
-            className="py-3 px-[26px] rounded-xl font-extrabold text-[13px] text-white bg-gradient-to-r from-[#a855f7] via-[#ec4899] to-[#f97316] shadow-[0_6px_16px_rgba(168,85,247,0.25)] hover:opacity-95 disabled:opacity-50 cursor-pointer"
-          >
-            {isVipLocked ? '🔒 VIP Expired — Unlock in Plans' : createBtnLabel}
-          </button>
+          <div className="flex flex-wrap gap-3 items-center">
+            <input
+              type="text"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="Optional note (e.g. Campaign note)..."
+              className="flex-1 min-w-[220px] px-4 py-3 border-2 border-[#fecdd3] rounded-xl text-[13px] font-medium bg-[#fff1f2]/50 text-[#0f172a] placeholder:text-[#64748b] outline-none focus:border-[#e11d48] focus:bg-white focus:ring-4 focus:ring-[#e11d48]/15 transition-all"
+            />
+            <button
+              type="submit"
+              disabled={creating || isVipLocked}
+              className="py-3.5 px-7 rounded-xl font-extrabold text-[13.5px] text-white bg-gradient-to-r from-[#4f46e5] via-[#ec4899] to-[#f97316] shadow-[0_10px_24px_rgba(236,72,153,0.3)] hover:brightness-105 hover:-translate-y-0.5 transition-all duration-200 disabled:opacity-50 disabled:hover:translate-y-0 cursor-pointer"
+            >
+              {isVipLocked ? '🔒 VIP Expired — Unlock in Plans' : createBtnLabel}
+            </button>
+          </div>
         </div>
       </form>
 
@@ -769,7 +817,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
               >
                 <div className="min-w-0 flex-1">
                   <span className="font-mono-code font-bold text-[#6d28d9] mr-2">
-                    /r/{bl.shortKey}
+                    /{bl.shortKey}
                   </span>
                   <span className="text-[#dc2626] font-bold">
                     Broken: {(bl.brokenUrls || []).join(', ')}
@@ -799,12 +847,21 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
             </p>
           </div>
           <div className="flex flex-wrap gap-2 items-center">
+            <button
+              type="button"
+              disabled={checkingAll || myLinks.length === 0}
+              onClick={() => void handleRunCheckAll()}
+              className="px-3 py-2 rounded-lg border border-[#bae6fd] bg-[#f0f9ff] text-[#0369a1] font-extrabold text-[11px] hover:bg-[#e0f2fe] disabled:opacity-50 cursor-pointer"
+            >
+              {checkingAll ? 'Checking All...' : '🔍 Check All Health'}
+            </button>
             <select
               value={filterMode}
               onChange={(e) => setFilterMode(e.target.value as LinkFilter)}
               className="px-3.5 py-2 border border-[#cbd5e1] rounded-xl text-[13px] font-bold bg-[#f8fafc] text-[#0f172a] outline-none focus:border-[#7c3aed] focus:bg-white"
             >
-              <option value="ALL">All Links</option>
+              <option value="ALL">All Links ({myLinks.length})</option>
+              <option value="BROKEN">Has Broken / Disabled ({brokenLinksList.length})</option>
               <option value="ROTATING">Rotating Only</option>
               <option value="HIGH">10+ Clicks</option>
             </select>
@@ -895,11 +952,11 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                         </div>
                         <div className="text-[10px] text-[#94a3b8] mt-0.5 flex flex-wrap items-center gap-1.5">
                           <span>
-                            Pool: {poolCount} URL(s) • {fmtDate(item.createdAt)}
+                            Pool: {poolCount} URL(s) • {Math.max(0, poolCount - brokenList.length)} Healthy • {fmtDate(item.createdAt)}
                           </span>
                           {hasBroken && (
                             <span className="bg-[#fee2e2] text-[#dc2626] border border-[#fecaca] px-1.5 py-0.5 rounded-md font-extrabold">
-                              ⚠ {brokenList.length} Broken
+                              ⚠ {brokenList.length} Disabled / Broken
                             </span>
                           )}
                         </div>
@@ -908,9 +965,11 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                             {brokenList.map((bUrl) => (
                               <div
                                 key={bUrl}
-                                className="bg-[#fef2f2] border border-[#fecaca] rounded-lg px-2 py-1 text-[10.5px] font-mono-code text-[#b91c1c] break-all"
+                                className="bg-[#fef2f2] border border-[#f87171] rounded-lg px-2 py-1 text-[10.5px] font-mono-code font-bold text-[#dc2626] break-all flex items-center justify-between gap-2"
                               >
-                                ✕ {bUrl} ({item.urlHealth?.[bUrl]?.reason || 'Broken'})
+                                <span>
+                                  ✕ {bUrl} ({item.urlHealth?.[bUrl]?.reason || 'Disabled / Broken'})
+                                </span>
                               </div>
                             ))}
                           </div>
@@ -1056,7 +1115,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                       })}
                     </td>
                     <td className="px-3.5 py-2.5 font-mono-code font-bold text-[#6d28d9] whitespace-nowrap">
-                      /r/{hit.shortKey}
+                      /{hit.shortKey}
                     </td>
                     <td className="px-3.5 py-2.5 whitespace-nowrap">
                       <span className="font-bold text-[#0f172a] mr-1.5">{hit.country}</span>

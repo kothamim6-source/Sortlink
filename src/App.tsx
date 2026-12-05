@@ -16,6 +16,7 @@ import {
   adminUpdateAdConfigApi,
   adminUpdateNoticeApi,
   adminUpdateUserVipApi,
+  checkAllLinksHealthApi,
   checkLinkHealthApi,
   createLinksApi,
   deleteLinkApi,
@@ -296,7 +297,14 @@ export default function App() {
     try {
       const res = await createLinksApi(payload);
       setLinks((prev) => [...res.created, ...prev]);
-      showToast(`Created ${res.created.length} working redirect link(s)!`);
+      if (res.brokenCount && res.brokenCount > 0) {
+        showToast(
+          `Link created! ${res.brokenCount} broken/disabled URL(s) detected and skipped — edit to delete or replace them.`,
+          true
+        );
+      } else {
+        showToast(`Created ${res.created.length} healthy smart redirect link(s)!`);
+      }
       return true;
     } catch (err) {
       handleApiError(err);
@@ -322,13 +330,32 @@ export default function App() {
     try {
       const res = await checkLinkHealthApi(linkId);
       setLinks((prev) => prev.map((l) => (l.id === linkId ? res.link : l)));
+      setEditingLink((prev) => (prev && prev.id === linkId ? res.link : prev));
       if (res.brokenCount > 0) {
         showToast(
-          `Checked ${res.checkedCount} URL(s): ${res.brokenCount} broken URL detected! Click Replace Broken to fix.`,
+          `Checked ${res.checkedCount} URL(s): ${res.brokenCount} broken/disabled URL detected! Click Edit to delete or replace.`,
           true
         );
       } else {
         showToast(`All ${res.checkedCount} URL(s) in this link are healthy!`);
+      }
+    } catch (err) {
+      handleApiError(err);
+    }
+  };
+
+  const handleCheckAllLinksHealth = async () => {
+    try {
+      const res = await checkAllLinksHealthApi();
+      const updatedMap = new Map(res.links.map((l) => [l.id, l]));
+      setLinks((prev) => prev.map((l) => updatedMap.get(l.id) || l));
+      if (res.totalBrokenUrls > 0) {
+        showToast(
+          `Scanned ${res.checkedUrls} URL(s): ${res.totalBrokenUrls} disabled/broken URL(s) found across ${res.totalBrokenLinks} link(s)!`,
+          true
+        );
+      } else {
+        showToast(`All ${res.checkedUrls} URL(s) across ${res.checkedLinks} link(s) are healthy!`);
       }
     } catch (err) {
       handleApiError(err);
@@ -358,8 +385,17 @@ export default function App() {
     try {
       const res = await editLinkApi(linkId, updates);
       setLinks((prev) => prev.map((l) => (l.id === linkId ? res.link : l)));
-      setEditingLink(null);
-      showToast('Link & rotate status updated!');
+      const remainingBroken = res.link.brokenUrls?.length || 0;
+      if (remainingBroken > 0) {
+        setEditingLink(res.link);
+        showToast(
+          `Saved, but ${remainingBroken} URL(s) are still disabled/broken (highlighted in red).`,
+          true
+        );
+      } else {
+        setEditingLink(null);
+        showToast('Saved! All URLs in this link are healthy.');
+      }
     } catch (err) {
       handleApiError(err);
     }
@@ -830,6 +866,7 @@ export default function App() {
               onCopy={handleCopy}
               onHitMain={handleHitMain}
               onCheckHealth={handleCheckLinkHealth}
+              onCheckAllHealth={handleCheckAllLinksHealth}
               onToggleItemRotate={handleToggleItemRotate}
               onEditItem={(item) => {
                 if (activeUser.role !== 'admin' && dLeft <= 0) {
@@ -877,6 +914,7 @@ export default function App() {
       <EditLinkModal
         link={editingLink}
         onClose={() => setEditingLink(null)}
+        onCheckHealth={handleCheckLinkHealth}
         onSave={(linkId, updates) => {
           void handleSaveLinkEdit(linkId, updates);
         }}

@@ -2,7 +2,7 @@ export type AuthMode = 'login' | 'register';
 export type GeneratorMode = 'single' | 'bulk';
 export type LinkProTab = 'generator' | 'plans' | 'admin';
 export type RouteMode = 'live_redirect' | 'live_redirect_tag';
-export type LinkFilter = 'ALL' | 'ROTATING' | 'HIGH';
+export type LinkFilter = 'ALL' | 'ROTATING' | 'HIGH' | 'BROKEN';
 
 export interface LinkProUser {
   id: string;

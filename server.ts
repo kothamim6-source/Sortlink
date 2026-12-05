@@ -6,6 +6,7 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import {
   appRoot,
   checkDestinationUrlHealth,
+  checkUrlsHealthBatch,
   computeAnalytics,
   db,
   hashPassword,
@@ -28,6 +29,7 @@ import {
   type RouteMode,
   type ServerLink,
   type ServerUser,
+  type UrlHealthStatus,
 } from './server/linkpro-store.ts';
 
 const rawPort = process.env.PORT;
@@ -240,6 +242,50 @@ function isVipActive(user: ServerUser): boolean {
   return user.role === 'admin' || (Number(user.planExpiresAt) || 0) > Date.now();
 }
 
+const activeBackgroundSweeps = new Set<string>();
+
+async function refreshLinkPoolHealthBackground(linkId: string): Promise<void> {
+  if (activeBackgroundSweeps.has(linkId)) return;
+  activeBackgroundSweeps.add(linkId);
+  try {
+    const target = db.links.find((l) => l.id === linkId);
+    if (!target) return;
+    const poolSnapshot =
+      Array.isArray(target.urlPool) && target.urlPool.length > 0
+        ? [...target.urlPool]
+        : [target.destinationUrl];
+    const results = await checkUrlsHealthBatch(poolSnapshot, 10);
+
+    const latest = db.links.find((l) => l.id === linkId);
+    if (!latest) return;
+    const currentPool =
+      Array.isArray(latest.urlPool) && latest.urlPool.length > 0
+        ? latest.urlPool
+        : [latest.destinationUrl];
+
+    const mergedHealth: Record<string, UrlHealthStatus> = {
+      ...(latest.urlHealth && typeof latest.urlHealth === 'object' ? latest.urlHealth : {}),
+    };
+    const nextBroken: string[] = [];
+    for (const u of currentPool) {
+      if (results[u]) {
+        mergedHealth[u] = results[u];
+      }
+      if (mergedHealth[u]?.status === 'broken') {
+        nextBroken.push(u);
+      }
+    }
+    latest.urlHealth = mergedHealth;
+    latest.brokenUrls = nextBroken;
+    latest.lastHealthCheckAt = Date.now();
+    saveDatabase();
+  } catch (err) {
+    console.warn('Background link health sweep error:', err);
+  } finally {
+    activeBackgroundSweeps.delete(linkId);
+  }
+}
+
 async function recordLinkHit(link: ServerLink, req: Request) {
   const now = Date.now();
   const today = todayKey();
@@ -293,18 +339,26 @@ async function recordLinkHit(link: ServerLink, req: Request) {
   const startIdx = isRotating ? prevClicks % pool.length : 0;
   const ordered = Array.from({ length: pool.length }, (_, k) => pool[(startIdx + k) % pool.length]);
 
+  const prevHealthSweepAt = link.lastHealthCheckAt || 0;
   const brokenSet = new Set(Array.isArray(link.brokenUrls) ? link.brokenUrls : []);
   const healthMap =
     link.urlHealth && typeof link.urlHealth === 'object' ? { ...link.urlHealth } : {};
   const skippedBroken: string[] = [];
+  const deferredBrokenCandidates: string[] = [];
   let chosenBaseUrl = '';
 
   for (const candidate of ordered) {
     const cached = healthMap[candidate];
-    if (cached && cached.status === 'healthy' && now - cached.checkedAt < 12000) {
+    if (cached && cached.status === 'healthy' && now - cached.checkedAt < 25000) {
       chosenBaseUrl = candidate;
       brokenSet.delete(candidate);
       break;
+    }
+    if (cached && cached.status === 'broken' && now - cached.checkedAt < 60000) {
+      brokenSet.add(candidate);
+      skippedBroken.push(candidate);
+      deferredBrokenCandidates.push(candidate);
+      continue;
     }
 
     const result = await checkDestinationUrlHealth(candidate);
@@ -319,6 +373,19 @@ async function recordLinkHit(link: ServerLink, req: Request) {
     }
   }
 
+  // If every URL was skipped from recent broken cache, re-probe them in case one recovered
+  if (!chosenBaseUrl && deferredBrokenCandidates.length > 0) {
+    for (const candidate of deferredBrokenCandidates) {
+      const result = await checkDestinationUrlHealth(candidate);
+      healthMap[candidate] = result;
+      if (result.status === 'healthy') {
+        brokenSet.delete(candidate);
+        chosenBaseUrl = candidate;
+        break;
+      }
+    }
+  }
+
   const failoverUsed = Boolean(chosenBaseUrl && skippedBroken.length > 0);
   if (!chosenBaseUrl) {
     chosenBaseUrl = ordered[0] || link.destinationUrl;
@@ -327,6 +394,10 @@ async function recordLinkHit(link: ServerLink, req: Request) {
   link.brokenUrls = Array.from(brokenSet);
   link.urlHealth = healthMap;
   link.lastHealthCheckAt = now;
+
+  if (pool.length > 1 && now - prevHealthSweepAt > 60000) {
+    void refreshLinkPoolHealthBackground(link.id);
+  }
 
   const mainHitUrl = resolveMainHitUrl(
     [chosenBaseUrl],
@@ -386,69 +457,52 @@ async function recordLinkHit(link: ServerLink, req: Request) {
   };
 }
 
+const RESERVED_SLUGS = new Set([
+  'api',
+  'assets',
+  'src',
+  'public',
+  'data',
+  'r',
+  'admin',
+  'login',
+  'register',
+  'manifest.webmanifest',
+  'sw.js',
+  'icon.svg',
+]);
+
 function buildUniqueSlug(desiredSlug: string): string {
   const clean = desiredSlug.replace(/[^a-zA-Z0-9-_]/g, '');
-  let candidate = clean || randId(8);
-  while (db.links.some((l) => l.shortKey.toLowerCase() === candidate.toLowerCase())) {
-    candidate = clean ? `${clean}-${randId(4)}` : randId(8);
+  let candidate = clean && !RESERVED_SLUGS.has(clean.toLowerCase()) ? clean : randId(7);
+  while (
+    RESERVED_SLUGS.has(candidate.toLowerCase()) ||
+    db.links.some((l) => l.shortKey.toLowerCase() === candidate.toLowerCase())
+  ) {
+    candidate = clean ? `${clean}-${randId(4)}` : randId(7);
   }
   return candidate;
 }
 
-async function startServer() {
-  const app = express();
-  app.set('trust proxy', true);
+async function handleShortRedirect(
+  req: AuthedRequest,
+  res: Response,
+  link: ServerLink
+): Promise<void> {
+  const { mainHitUrl, sponsorUrl, triggerAd } = await recordLinkHit(link, req);
+  if (!triggerAd || !sponsorUrl) {
+    res.redirect(302, mainHitUrl);
+    return;
+  }
 
-  const basePrefixRaw = (process.env.PASSENGER_BASE_URI || process.env.BASE_PATH || '').trim();
-  const basePrefix =
-    basePrefixRaw && basePrefixRaw !== '/'
-      ? '/' + basePrefixRaw.replace(/^\/+|\/+$/g, '')
-      : '';
-
-  app.use((req: AuthedRequest, _res, next) => {
-    req.baseMountPrefix = basePrefix;
-    if (basePrefix && (req.url === basePrefix || req.url.startsWith(`${basePrefix}/`))) {
-      req.url = req.url.slice(basePrefix.length) || '/';
-    }
-    next();
-  });
-
-  app.use(express.json({ limit: '10mb' }));
-
-  app.get('/api/health', (_req, res) => {
-    res.json({
-      ok: true,
-      service: '19-20-linkpro',
-      storage: 'node-json',
-      timestamp: Date.now(),
-    });
-  });
-
-  // Live server-side redirect endpoint for generated short links
-  app.get('/r/:slug', async (req: AuthedRequest, res) => {
-    const slug = String(req.params.slug || '').trim();
-    const link = db.links.find(
-      (l) => l.shortKey.toLowerCase() === slug.toLowerCase() || l.id === slug
-    );
-    if (!link) {
-      res.redirect(302, `${req.baseMountPrefix || ''}/`);
-      return;
-    }
-
-    const { mainHitUrl, sponsorUrl, triggerAd } = await recordLinkHit(link, req);
-    if (!triggerAd || !sponsorUrl) {
-      res.redirect(302, mainHitUrl);
-      return;
-    }
-
-    const safeMain = JSON.stringify(mainHitUrl);
-    const safeAd = JSON.stringify(sponsorUrl);
-    const attrMain = escapeHtmlAttr(mainHitUrl);
-    res
-      .status(200)
-      .setHeader('Content-Type', 'text/html; charset=utf-8')
-      .setHeader('Cache-Control', 'no-store, no-cache, must-revalidate')
-      .send(`<!doctype html>
+  const safeMain = JSON.stringify(mainHitUrl);
+  const safeAd = JSON.stringify(sponsorUrl);
+  const attrMain = escapeHtmlAttr(mainHitUrl);
+  res
+    .status(200)
+    .setHeader('Content-Type', 'text/html; charset=utf-8')
+    .setHeader('Cache-Control', 'no-store, no-cache, must-revalidate')
+    .send(`<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
@@ -484,6 +538,48 @@ async function startServer() {
   </script>
 </body>
 </html>`);
+}
+
+async function startServer() {
+  const app = express();
+  app.set('trust proxy', true);
+
+  const basePrefixRaw = (process.env.PASSENGER_BASE_URI || process.env.BASE_PATH || '').trim();
+  const basePrefix =
+    basePrefixRaw && basePrefixRaw !== '/'
+      ? '/' + basePrefixRaw.replace(/^\/+|\/+$/g, '')
+      : '';
+
+  app.use((req: AuthedRequest, _res, next) => {
+    req.baseMountPrefix = basePrefix;
+    if (basePrefix && (req.url === basePrefix || req.url.startsWith(`${basePrefix}/`))) {
+      req.url = req.url.slice(basePrefix.length) || '/';
+    }
+    next();
+  });
+
+  app.use(express.json({ limit: '10mb' }));
+
+  app.get('/api/health', (_req, res) => {
+    res.json({
+      ok: true,
+      service: '19-20-linkpro',
+      storage: 'node-json',
+      timestamp: Date.now(),
+    });
+  });
+
+  // Live server-side redirect endpoint for generated short links (/r/:slug)
+  app.get('/r/:slug', async (req: AuthedRequest, res) => {
+    const slug = String(req.params.slug || '').trim();
+    const link = db.links.find(
+      (l) => l.shortKey.toLowerCase() === slug.toLowerCase() || l.id === slug
+    );
+    if (!link) {
+      res.redirect(302, `${req.baseMountPrefix || ''}/`);
+      return;
+    }
+    await handleShortRedirect(req, res, link);
   });
 
   // Auth: Login
@@ -643,7 +739,7 @@ async function startServer() {
   });
 
   // Create Single or Bulk Links
-  app.post('/api/linkpro/links', requireAuth, (req: AuthedRequest, res) => {
+  app.post('/api/linkpro/links', requireAuth, async (req: AuthedRequest, res) => {
     const user = req.authUser!;
     if (!isVipActive(user)) {
       res.status(403).json({
@@ -672,7 +768,7 @@ async function startServer() {
     let tag = 'general';
 
     if (genMode === 'single') {
-      poolList = parseUrlPool(typeof body.rawDest === 'string' ? body.rawDest : '');
+      poolList = parseMultiUrls(typeof body.rawDest === 'string' ? body.rawDest : '');
       if (!poolList.length) {
         res.status(400).json({ error: 'Please enter a valid Main Destination URL.' });
         return;
@@ -702,6 +798,12 @@ async function startServer() {
     const parsedQty = Math.min(50, Math.max(1, Number.parseInt(String(body.qty ?? 1), 10) || 1));
     const countToCreate = genMode === 'bulk' ? 1 : parsedQty;
 
+    // Immediately verify URL pool health so any already-broken URLs are flagged on the dashboard
+    const initialHealth = await checkUrlsHealthBatch(poolList, 10);
+    const initialBroken = poolList.filter((u) => initialHealth[u]?.status === 'broken');
+    const healthyPool = poolList.filter((u) => initialHealth[u]?.status !== 'broken');
+    const activePool = healthyPool.length > 0 ? healthyPool : poolList;
+
     const now = Date.now();
     const today = todayKey();
     const rotateOn = user.rotateEnabled !== false;
@@ -713,9 +815,9 @@ async function startServer() {
           ? customSlugRaw
           : customSlugRaw
           ? `${customSlugRaw}-${randId(4)}`
-          : randId(8);
+          : randId(7);
       const slug = buildUniqueSlug(baseDesired);
-      const mainTarget = resolveMainHitUrl(poolList, routeMode, slug, i, rotateOn);
+      const mainTarget = resolveMainHitUrl(activePool, routeMode, slug, i, rotateOn);
 
       const newLink: ServerLink = {
         id: `lnk_${now}_${i}_${randId(4)}`,
@@ -737,8 +839,9 @@ async function startServer() {
         adminTodayDate: today,
         cycleCounter: 0,
         lastCountry: null,
-        brokenUrls: [],
-        urlHealth: {},
+        brokenUrls: [...initialBroken],
+        urlHealth: { ...initialHealth },
+        lastHealthCheckAt: now,
         createdAt: now + i,
       };
       created.push(newLink);
@@ -750,6 +853,74 @@ async function startServer() {
     const baseUrl = getRequestBaseUrl(req);
     res.status(201).json({
       created: created.map((l) => serializeLinkForClient(l, baseUrl)),
+      brokenCount: initialBroken.length,
+    });
+  });
+
+  // Bulk Check Health for all user links
+  app.post('/api/linkpro/links/check-all-health', requireAuth, async (req: AuthedRequest, res) => {
+    const user = req.authUser!;
+    const targetLinks = db.links.filter(
+      (l) => l.userEmail.toLowerCase() === user.email.toLowerCase()
+    );
+    const allUrls = new Set<string>();
+    for (const l of targetLinks) {
+      const pool = Array.isArray(l.urlPool) && l.urlPool.length > 0 ? l.urlPool : [l.destinationUrl];
+      for (const u of pool) {
+        if (u) allUrls.add(u);
+      }
+    }
+
+    const healthResults = await checkUrlsHealthBatch(Array.from(allUrls), 10);
+    const now = Date.now();
+    let totalBrokenLinks = 0;
+    let totalBrokenUrls = 0;
+
+    for (const link of targetLinks) {
+      const pool =
+        Array.isArray(link.urlPool) && link.urlPool.length > 0
+          ? link.urlPool
+          : [link.destinationUrl];
+      const nextHealth: Record<string, UrlHealthStatus> = {};
+      const nextBroken: string[] = [];
+      let firstHealthy = '';
+      for (const u of pool) {
+        const st = healthResults[u];
+        if (st) {
+          nextHealth[u] = st;
+          if (st.status === 'broken') {
+            nextBroken.push(u);
+          } else if (!firstHealthy) {
+            firstHealthy = u;
+          }
+        }
+      }
+      link.urlHealth = nextHealth;
+      link.brokenUrls = nextBroken;
+      link.lastHealthCheckAt = now;
+      if (firstHealthy) {
+        link.destinationUrl = resolveMainHitUrl(
+          [firstHealthy],
+          link.routeMode || 'live_redirect',
+          link.shortKey,
+          link.clicks || 0,
+          false
+        );
+      }
+      if (nextBroken.length > 0) {
+        totalBrokenLinks += 1;
+        totalBrokenUrls += nextBroken.length;
+      }
+    }
+
+    saveDatabase();
+    const baseUrl = getRequestBaseUrl(req);
+    res.json({
+      checkedLinks: targetLinks.length,
+      checkedUrls: allUrls.size,
+      totalBrokenLinks,
+      totalBrokenUrls,
+      links: targetLinks.map((l) => serializeLinkForClient(l, baseUrl)),
     });
   });
 
@@ -792,18 +963,14 @@ async function startServer() {
         ? link.urlPool
         : [link.destinationUrl];
 
-    const results = await Promise.all(
-      pool.map(async (u) => {
-        const status = await checkDestinationUrlHealth(u);
-        return [u, status] as const;
-      })
-    );
-
-    const nextHealth: Record<string, (typeof results)[number][1]> = {};
+    const batchResults = await checkUrlsHealthBatch(pool, 10);
+    const nextHealth: Record<string, UrlHealthStatus> = {};
     const nextBroken: string[] = [];
     let firstHealthy = '';
 
-    for (const [url, status] of results) {
+    for (const url of pool) {
+      const status = batchResults[url];
+      if (!status) continue;
       nextHealth[url] = status;
       if (status.status === 'broken') {
         nextBroken.push(url);
@@ -859,8 +1026,8 @@ async function startServer() {
     res.json({ link: serializeLinkForClient(link, baseUrl) });
   });
 
-  // Edit link (including replacing broken URLs)
-  app.patch('/api/linkpro/links/:id', requireAuth, (req: AuthedRequest, res) => {
+  // Edit link (including deleting or replacing broken URLs)
+  app.patch('/api/linkpro/links/:id', requireAuth, async (req: AuthedRequest, res) => {
     const user = req.authUser!;
     if (!isVipActive(user)) {
       res.status(403).json({
@@ -898,19 +1065,26 @@ async function startServer() {
     const nextRot = Boolean(body.rotateItem);
     const rotateOn = user.rotateEnabled !== false && nextRot;
 
-    // Prune stale broken status for URLs that were replaced or removed
-    const poolSet = new Set(pool);
-    const prevBroken = Array.isArray(link.brokenUrls) ? link.brokenUrls : [];
-    const remainingBroken = prevBroken.filter((u) => poolSet.has(u));
     const prevHealth = link.urlHealth && typeof link.urlHealth === 'object' ? link.urlHealth : {};
-    const nextHealth: typeof prevHealth = {};
+    const now = Date.now();
+    const urlsToVerify = pool.filter(
+      (u) => !prevHealth[u] || now - (prevHealth[u].checkedAt || 0) > 60000
+    );
+    const freshResults = urlsToVerify.length ? await checkUrlsHealthBatch(urlsToVerify, 10) : {};
+
+    const nextHealth: Record<string, UrlHealthStatus> = {};
+    const nextBroken: string[] = [];
     for (const u of pool) {
-      if (prevHealth[u]) {
-        nextHealth[u] = prevHealth[u];
+      const status = freshResults[u] || prevHealth[u];
+      if (status) {
+        nextHealth[u] = status;
+        if (status.status === 'broken') {
+          nextBroken.push(u);
+        }
       }
     }
 
-    const healthyPool = pool.filter((u) => !remainingBroken.includes(u));
+    const healthyPool = pool.filter((u) => !nextBroken.includes(u));
     const targetPool = healthyPool.length > 0 ? healthyPool : pool;
     const mainTarget = resolveMainHitUrl(
       targetPool,
@@ -923,8 +1097,9 @@ async function startServer() {
     link.routeMode = nextMode;
     link.urlPool = pool;
     link.rotateItem = nextRot;
-    link.brokenUrls = remainingBroken;
+    link.brokenUrls = nextBroken;
     link.urlHealth = nextHealth;
+    link.lastHealthCheckAt = now;
     link.destinationUrl = mainTarget;
     link.campaignTag =
       typeof body.campaignTag === 'string' && body.campaignTag.trim()
@@ -1245,6 +1420,21 @@ async function startServer() {
   // Always return JSON 404 for unknown /api routes
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'API endpoint not found' });
+  });
+
+  // Live server-side redirect endpoint for root short links (/:slug)
+  app.get('/:slug', async (req: AuthedRequest, res, next) => {
+    const slug = String(req.params.slug || '').trim();
+    if (!slug || slug.includes('.') || RESERVED_SLUGS.has(slug.toLowerCase())) {
+      next();
+      return;
+    }
+    const link = db.links.find((l) => l.shortKey.toLowerCase() === slug.toLowerCase());
+    if (!link) {
+      next();
+      return;
+    }
+    await handleShortRedirect(req, res, link);
   });
 
   const candidateDistPaths = [

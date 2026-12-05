@@ -63,6 +63,19 @@ export function parseUrlPool(raw: string | null | undefined): string[] {
     .filter(Boolean);
 }
 
+export function parseMultiUrls(raw: string | null | undefined): string[] {
+  const parts = (raw || '')
+    .split(/[\s|\n\r,]+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map((s) => {
+      if (/^javascript:/i.test(s) || /^data:/i.test(s) || /^vbscript:/i.test(s)) return '';
+      return normalizeUrl(s);
+    })
+    .filter(Boolean);
+  return Array.from(new Set(parts));
+}
+
 export function encodeB64Url(url: string): string {
   try {
     return window

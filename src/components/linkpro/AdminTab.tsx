@@ -1082,7 +1082,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                     </td>
                     <td className="px-3.5 py-2.5 whitespace-nowrap">
                       <span className="font-mono-code font-bold text-[#6d28d9] mr-1.5">
-                        /r/{hit.shortKey}
+                        /{hit.shortKey}
                       </span>
                       <span className="text-[11px] text-[#64748b]">({hit.ownerEmail})</span>
                     </td>

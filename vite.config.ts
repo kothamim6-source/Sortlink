@@ -54,7 +54,12 @@ export default defineConfig(() => {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,webmanifest}'],
           globIgnores: ['**/assets/aistudio/**', '**/*.map'],
           navigateFallback: '/index.html',
-          navigateFallbackDenylist: [/^\/api\//, /^\/r\//, /^\/manifest\.webmanifest$/],
+          navigateFallbackDenylist: [
+            /^\/api\//,
+            /^\/r\//,
+            /^\/manifest\.webmanifest$/,
+            /^\/[a-zA-Z0-9_-]+$/,
+          ],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,

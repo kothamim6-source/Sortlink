@@ -129,7 +129,7 @@ export async function createLinksApi(payload: {
   note: string;
   routeMode: RouteMode;
   qty: number;
-}): Promise<{ created: LinkProLink[] }> {
+}): Promise<{ created: LinkProLink[]; brokenCount?: number }> {
   return request('/api/linkpro/links', {
     method: 'POST',
     body: JSON.stringify(payload),
@@ -181,6 +181,18 @@ export async function checkLinkHealthApi(linkId: string): Promise<{
   link: LinkProLink;
 }> {
   return request(`/api/linkpro/links/${encodeURIComponent(linkId)}/check-health`, {
+    method: 'POST',
+  });
+}
+
+export async function checkAllLinksHealthApi(): Promise<{
+  checkedLinks: number;
+  checkedUrls: number;
+  totalBrokenLinks: number;
+  totalBrokenUrls: number;
+  links: LinkProLink[];
+}> {
+  return request('/api/linkpro/links/check-all-health', {
     method: 'POST',
   });
 }

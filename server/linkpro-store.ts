@@ -377,6 +377,27 @@ export async function checkDestinationUrlHealth(rawUrl: string): Promise<UrlHeal
   }
 }
 
+export async function checkUrlsHealthBatch(
+  urls: string[],
+  concurrency = 10
+): Promise<Record<string, UrlHealthStatus>> {
+  const unique = Array.from(new Set(urls.filter(Boolean)));
+  const results: Record<string, UrlHealthStatus> = {};
+  for (let i = 0; i < unique.length; i += concurrency) {
+    const slice = unique.slice(i, i + concurrency);
+    const settled = await Promise.all(
+      slice.map(async (u) => {
+        const status = await checkDestinationUrlHealth(u);
+        return [u, status] as const;
+      })
+    );
+    for (const [u, status] of settled) {
+      results[u] = status;
+    }
+  }
+  return results;
+}
+
 export function resolveMainHitUrl(
   pool: string[] | undefined,
   mode: RouteMode,
@@ -724,8 +745,9 @@ export function sanitizeUserForClient(u: ServerUser) {
 
 export function serializeLinkForClient(l: ServerLink, baseUrl: string) {
   const cleanBase = baseUrl.replace(/\/+$/, '');
+  const directShortUrl = `${cleanBase}/${encodeURIComponent(l.shortKey)}`;
   return {
     ...l,
-    shortUrl: `${cleanBase}/r/${encodeURIComponent(l.shortKey)}`,
+    shortUrl: `https://search.app/?link=${directShortUrl}`,
   };
 }
