@@ -8,6 +8,15 @@ import { fileURLToPath } from 'node:url';
 export type RouteMode = 'live_redirect' | 'live_redirect_tag';
 export type NoticeTone = 'purple' | 'amber' | 'green' | 'red';
 
+export type TeamRole = 'owner' | 'manager' | 'member';
+
+export interface TeamPermissions {
+  canCreateLinks: boolean;
+  canEditLinks: boolean;
+  canDeleteLinks: boolean;
+  canManageDomains: boolean;
+}
+
 export interface ServerUser {
   id: string;
   email: string;
@@ -21,6 +30,22 @@ export interface ServerUser {
   banReason?: string;
   sessionToken: string | null;
   rotateEnabled: boolean;
+  teamOwnerEmail?: string;
+  teamRole?: TeamRole;
+  teamPermissions?: TeamPermissions;
+}
+
+export interface ServerCustomDomain {
+  id: string;
+  domain: string;
+  workspaceOwner: string;
+  addedByEmail: string;
+  addedByName: string;
+  isDefault: boolean;
+  dnsStatus: 'pending' | 'verified' | 'error';
+  dnsDetail: string;
+  lastCheckedAt?: number;
+  createdAt: number;
 }
 
 export interface UrlHealthStatus {
@@ -30,6 +55,15 @@ export interface UrlHealthStatus {
   checkedAt: number;
 }
 
+export type DeviceTarget = 'android' | 'ios' | 'desktop';
+
+export interface GeoRedirectRule {
+  countryCode: string;
+  url: string;
+}
+
+export type DeviceRedirectRules = Partial<Record<DeviceTarget, string>>;
+
 export interface ServerHitLog {
   id: string;
   linkId: string;
@@ -38,6 +72,10 @@ export interface ServerHitLog {
   targetUrl: string;
   country: string;
   device: 'mobile' | 'desktop';
+  os?: DeviceTarget;
+  browser?: string;
+  routeSource?: 'geo' | 'device' | 'pool' | 'bot_blocked';
+  routeDetail?: string;
   adTriggered: boolean;
   failoverUsed: boolean;
   brokenUrlsFound?: string[];
@@ -48,9 +86,13 @@ export interface ServerLink {
   id: string;
   userEmail: string;
   userName: string;
+  workspaceOwner?: string;
+  customDomain?: string;
   shortKey: string;
   routeMode: RouteMode;
   urlPool: string[];
+  urlWeights?: Record<string, number>;
+  urlClickStats?: Record<string, number>;
   rotateItem: boolean;
   destinationUrl: string;
   campaignTag: string;
@@ -66,7 +108,13 @@ export interface ServerLink {
   lastCountry: string | null;
   dailyHistory?: Record<string, number>;
   countryStats?: Record<string, number>;
-  deviceStats?: { mobile: number; desktop: number };
+  deviceStats?: { mobile: number; desktop: number; android?: number; ios?: number };
+  browserStats?: Record<string, number>;
+  geoRules?: GeoRedirectRule[];
+  deviceRules?: DeviceRedirectRules;
+  blockBots?: boolean;
+  botRedirectUrl?: string;
+  botsBlocked?: number;
   brokenUrls?: string[];
   urlHealth?: Record<string, UrlHealthStatus>;
   lastHealthCheckAt?: number;
@@ -103,12 +151,32 @@ export interface ServerNoticeBanner {
   updatedAt: number;
 }
 
+export interface ServerHealthMonitorConfig {
+  enabled: boolean;
+  intervalMinutes: number;
+  lastSweepAt: number;
+  lastSweepCheckedLinks: number;
+  lastSweepCheckedUrls: number;
+  lastSweepBrokenUrls: number;
+  telegramBotToken: string;
+  telegramChatId: string;
+}
+
+export interface ServerBrandSecurityConfig {
+  hideDashboardOnCustomDomains: boolean;
+  rootAction: 'blank' | 'redirect';
+  rootRedirectUrl: string;
+}
+
 export interface LinkProDatabase {
   users: ServerUser[];
   links: ServerLink[];
   codes: ServerCode[];
+  customDomains: ServerCustomDomain[];
   adConfig: ServerAdConfig;
   noticeBanner: ServerNoticeBanner;
+  healthMonitor: ServerHealthMonitorConfig;
+  brandSecurity: ServerBrandSecurityConfig;
   recentHits: ServerHitLog[];
 }
 
@@ -123,9 +191,16 @@ export interface CountryStatPoint {
   clicks: number;
 }
 
+export interface BrowserStatPoint {
+  browser: string;
+  clicks: number;
+}
+
 export interface LinkProAnalytics {
   last7Days: DailyClickPoint[];
-  devices: { mobile: number; desktop: number };
+  devices: { mobile: number; desktop: number; android: number; ios: number };
+  browsers: BrowserStatPoint[];
+  botsBlocked: number;
   topCountries: CountryStatPoint[];
 }
 
@@ -245,6 +320,107 @@ export function parseMultiUrls(raw: string | null | undefined): string[] {
     .map(normalizeUrl)
     .filter(Boolean);
   return Array.from(new Set(parts));
+}
+
+export function sanitizeGeoRules(input: unknown): GeoRedirectRule[] {
+  if (!Array.isArray(input)) return [];
+  const seen = new Set<string>();
+  const out: GeoRedirectRule[] = [];
+  for (const item of input) {
+    if (!item || typeof item !== 'object') continue;
+    const rawCc = String((item as { countryCode?: unknown }).countryCode || '')
+      .trim()
+      .toUpperCase();
+    const rawUrl = String((item as { url?: unknown }).url || '');
+    if (!/^[A-Z]{2}$/.test(rawCc) || seen.has(rawCc)) continue;
+    const cleanUrl = normalizeUrl(rawUrl);
+    if (!cleanUrl) continue;
+    seen.add(rawCc);
+    out.push({ countryCode: rawCc, url: cleanUrl });
+    if (out.length >= 40) break;
+  }
+  return out;
+}
+
+export function sanitizeDeviceRules(input: unknown): DeviceRedirectRules {
+  if (!input || typeof input !== 'object') return {};
+  const obj = input as Record<string, unknown>;
+  const out: DeviceRedirectRules = {};
+  for (const key of ['android', 'ios', 'desktop'] as const) {
+    if (typeof obj[key] === 'string') {
+      const clean = normalizeUrl(obj[key] as string);
+      if (clean) out[key] = clean;
+    }
+  }
+  return out;
+}
+
+export function sanitizeUrlWeights(input: unknown, pool: string[]): Record<string, number> {
+  if (!input || typeof input !== 'object' || !pool.length) return {};
+  const raw = input as Record<string, unknown>;
+  const out: Record<string, number> = {};
+  for (const url of pool) {
+    const val = raw[url];
+    const num = Number.parseInt(String(val ?? ''), 10);
+    if (Number.isFinite(num) && num >= 1 && num <= 1000) {
+      out[url] = num;
+    }
+  }
+  return out;
+}
+
+export function normalizeCustomDomain(raw: string | null | undefined): string {
+  let val = (raw || '').trim().toLowerCase();
+  if (!val) return '';
+  val = val.replace(/^https?:\/\//i, '');
+  val = val.split(/[/?#]/)[0] || '';
+  val = val.split(':')[0] || '';
+  val = val.replace(/\.+$/, '');
+  if (!val || val.length < 3 || val.length > 253) return '';
+  if (
+    val === 'localhost' ||
+    val.endsWith('.localhost') ||
+    val.endsWith('.local') ||
+    val.endsWith('.internal') ||
+    net.isIP(val)
+  ) {
+    return '';
+  }
+  if (!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(val)) {
+    return '';
+  }
+  return val;
+}
+
+export function getWorkspaceOwnerEmail(
+  user: Pick<ServerUser, 'email' | 'teamOwnerEmail'>
+): string {
+  return (user.teamOwnerEmail || user.email).trim().toLowerCase();
+}
+
+export function getLinkWorkspaceEmail(
+  link: Pick<ServerLink, 'userEmail' | 'workspaceOwner'>
+): string {
+  return (link.workspaceOwner || link.userEmail).trim().toLowerCase();
+}
+
+export function collectAllLinkUrls(link: Pick<ServerLink, 'urlPool' | 'destinationUrl' | 'geoRules' | 'deviceRules'>): string[] {
+  const set = new Set<string>();
+  const pool = Array.isArray(link.urlPool) && link.urlPool.length > 0 ? link.urlPool : [link.destinationUrl];
+  for (const u of pool) {
+    if (u) set.add(u);
+  }
+  if (Array.isArray(link.geoRules)) {
+    for (const r of link.geoRules) {
+      if (r?.url) set.add(r.url);
+    }
+  }
+  if (link.deviceRules && typeof link.deviceRules === 'object') {
+    for (const u of Object.values(link.deviceRules)) {
+      if (u) set.add(u);
+    }
+  }
+  return Array.from(set);
 }
 
 function isPrivateOrBlockedIp(ip: string): boolean {
@@ -435,7 +611,11 @@ export function computeAnalytics(links: ServerLink[]): LinkProAnalytics {
 
   let mobile = 0;
   let desktop = 0;
+  let android = 0;
+  let ios = 0;
+  let botsBlocked = 0;
   const countries: Record<string, number> = {};
+  const browserMap: Record<string, number> = {};
 
   for (const link of links) {
     if (link.dailyHistory && typeof link.dailyHistory === 'object') {
@@ -449,6 +629,17 @@ export function computeAnalytics(links: ServerLink[]): LinkProAnalytics {
     if (link.deviceStats && typeof link.deviceStats === 'object') {
       mobile += Number(link.deviceStats.mobile || 0);
       desktop += Number(link.deviceStats.desktop || 0);
+      android += Number(link.deviceStats.android || 0);
+      ios += Number(link.deviceStats.ios || 0);
+    }
+
+    botsBlocked += Number(link.botsBlocked || 0);
+
+    if (link.browserStats && typeof link.browserStats === 'object') {
+      for (const [br, count] of Object.entries(link.browserStats)) {
+        if (!br) continue;
+        browserMap[br] = (browserMap[br] || 0) + Number(count || 0);
+      }
     }
 
     if (link.countryStats && typeof link.countryStats === 'object') {
@@ -469,12 +660,19 @@ export function computeAnalytics(links: ServerLink[]): LinkProAnalytics {
 
   const topCountries: CountryStatPoint[] = Object.entries(countries)
     .sort((a, b) => b[1] - a[1])
-    .slice(0, 6)
+    .slice(0, 15)
     .map(([country, clicks]) => ({ country, clicks }));
+
+  const browsers: BrowserStatPoint[] = Object.entries(browserMap)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 6)
+    .map(([browser, clicks]) => ({ browser, clicks }));
 
   return {
     last7Days,
-    devices: { mobile, desktop },
+    devices: { mobile, desktop, android, ios },
+    browsers,
+    botsBlocked,
     topCountries,
   };
 }
@@ -501,10 +699,22 @@ function normalizeDatabaseObject(
   const safeTone: NoticeTone =
     toneVal === 'amber' || toneVal === 'green' || toneVal === 'red' ? toneVal : 'purple';
 
+  const rawMonitor =
+    parsed.healthMonitor && typeof parsed.healthMonitor === 'object'
+      ? (parsed.healthMonitor as Partial<ServerHealthMonitorConfig>)
+      : {};
+  const rawBrand =
+    parsed.brandSecurity && typeof parsed.brandSecurity === 'object'
+      ? (parsed.brandSecurity as Partial<ServerBrandSecurityConfig>)
+      : {};
+
   const normalized: LinkProDatabase = {
     users: Array.isArray(parsed.users) ? parsed.users.filter((u) => u && typeof u.email === 'string') : fallback.users,
     links: Array.isArray(parsed.links) ? parsed.links.filter((l) => l && typeof l.shortKey === 'string') : fallback.links,
     codes: Array.isArray(parsed.codes) ? parsed.codes.filter((c) => c && typeof c.code === 'string') : fallback.codes,
+    customDomains: Array.isArray(parsed.customDomains)
+      ? parsed.customDomains.filter((d) => d && typeof d.domain === 'string')
+      : fallback.customDomains,
     adConfig: {
       enabled: rawAdConfig.enabled !== false,
       adUrls: safeUrls,
@@ -527,6 +737,33 @@ function normalizeDatabaseObject(
           : '',
       tone: safeTone,
       updatedAt: Number((rawNotice as Partial<ServerNoticeBanner>).updatedAt) || Date.now(),
+    },
+    healthMonitor: {
+      enabled: rawMonitor.enabled !== false,
+      intervalMinutes: Math.max(
+        1,
+        Math.min(120, Number.parseInt(String(rawMonitor.intervalMinutes ?? 5), 10) || 5)
+      ),
+      lastSweepAt: Math.max(0, Number(rawMonitor.lastSweepAt) || 0),
+      lastSweepCheckedLinks: Math.max(0, Number(rawMonitor.lastSweepCheckedLinks) || 0),
+      lastSweepCheckedUrls: Math.max(0, Number(rawMonitor.lastSweepCheckedUrls) || 0),
+      lastSweepBrokenUrls: Math.max(0, Number(rawMonitor.lastSweepBrokenUrls) || 0),
+      telegramBotToken:
+        typeof rawMonitor.telegramBotToken === 'string'
+          ? rawMonitor.telegramBotToken.trim().slice(0, 120)
+          : '',
+      telegramChatId:
+        typeof rawMonitor.telegramChatId === 'string'
+          ? rawMonitor.telegramChatId.trim().slice(0, 64)
+          : '',
+    },
+    brandSecurity: {
+      hideDashboardOnCustomDomains: rawBrand.hideDashboardOnCustomDomains !== false,
+      rootAction: rawBrand.rootAction === 'redirect' ? 'redirect' : 'blank',
+      rootRedirectUrl:
+        typeof rawBrand.rootRedirectUrl === 'string'
+          ? normalizeUrl(rawBrand.rootRedirectUrl)
+          : '',
     },
     recentHits: Array.isArray(parsed.recentHits)
       ? parsed.recentHits
@@ -611,6 +848,7 @@ function createInitialDb(): LinkProDatabase {
         createdAt: now - 21600000,
       },
     ],
+    customDomains: [],
     adConfig: {
       enabled: true,
       adsterraUrl: defaultAdUrl,
@@ -627,6 +865,21 @@ function createInitialDb(): LinkProDatabase {
       message: '',
       tone: 'purple',
       updatedAt: now,
+    },
+    healthMonitor: {
+      enabled: true,
+      intervalMinutes: 5,
+      lastSweepAt: 0,
+      lastSweepCheckedLinks: 0,
+      lastSweepCheckedUrls: 0,
+      lastSweepBrokenUrls: 0,
+      telegramBotToken: '',
+      telegramChatId: '',
+    },
+    brandSecurity: {
+      hideDashboardOnCustomDomains: true,
+      rootAction: 'blank',
+      rootRedirectUrl: '',
     },
     recentHits: [],
   };
@@ -688,8 +941,11 @@ export function replaceDatabase(
   db.users = nextDb.users;
   db.links = nextDb.links;
   db.codes = nextDb.codes;
+  db.customDomains = nextDb.customDomains;
   db.adConfig = nextDb.adConfig;
   db.noticeBanner = nextDb.noticeBanner;
+  db.healthMonitor = nextDb.healthMonitor;
+  db.brandSecurity = nextDb.brandSecurity;
   db.recentHits = nextDb.recentHits;
 
   saveDatabase(db);
@@ -727,27 +983,76 @@ export function saveDatabase(targetDb: LinkProDatabase = db): void {
   }
 }
 
-export function sanitizeUserForClient(u: ServerUser) {
+export function sanitizeUserForClient(u: ServerUser, owner?: ServerUser | null) {
+  const effectiveOwner =
+    owner ||
+    (u.teamOwnerEmail
+      ? db.users.find((x) => x.email.toLowerCase() === u.teamOwnerEmail!.toLowerCase())
+      : undefined);
+  const workspaceOwnerEmail = getWorkspaceOwnerEmail(u);
+  const teamRole: TeamRole = u.teamOwnerEmail ? u.teamRole || 'member' : 'owner';
+  const defaultPerms: TeamPermissions =
+    teamRole === 'owner'
+      ? { canCreateLinks: true, canEditLinks: true, canDeleteLinks: true, canManageDomains: true }
+      : teamRole === 'manager'
+      ? { canCreateLinks: true, canEditLinks: true, canDeleteLinks: true, canManageDomains: true }
+      : { canCreateLinks: true, canEditLinks: true, canDeleteLinks: false, canManageDomains: false };
+
+  const effectiveExpiresAt = effectiveOwner
+    ? Math.max(Number(u.planExpiresAt) || 0, Number(effectiveOwner.planExpiresAt) || 0)
+    : u.planExpiresAt;
+  const effectivePlanName = effectiveOwner
+    ? `Team (${effectiveOwner.planName})`
+    : u.planName;
+
   return {
     id: u.id,
     email: u.email,
     name: u.name,
     role: u.role,
-    planName: u.planName,
-    planExpiresAt: u.planExpiresAt,
+    planName: effectivePlanName,
+    planExpiresAt: effectiveExpiresAt,
     createdAt: u.createdAt,
-    isBanned: u.isBanned,
-    banReason: u.banReason || '',
+    isBanned: u.isBanned || Boolean(effectiveOwner?.isBanned),
+    banReason: u.banReason || effectiveOwner?.banReason || '',
     sessionToken: u.sessionToken,
     rotateEnabled: u.rotateEnabled !== false,
+    teamOwnerEmail: u.teamOwnerEmail || '',
+    workspaceOwnerEmail,
+    teamRole,
+    teamPermissions: u.teamPermissions ? { ...defaultPerms, ...u.teamPermissions } : defaultPerms,
   };
 }
 
 export function serializeLinkForClient(l: ServerLink, baseUrl: string) {
-  const cleanBase = baseUrl.replace(/\/+$/, '');
+  const cleanDomain = l.customDomain ? normalizeCustomDomain(l.customDomain) : '';
+  const cleanBase = cleanDomain ? `https://${cleanDomain}` : baseUrl.replace(/\/+$/, '');
   const directShortUrl = `${cleanBase}/${encodeURIComponent(l.shortKey)}`;
   return {
     ...l,
+    customDomain: cleanDomain || '',
+    directUrl: directShortUrl,
     shortUrl: `https://search.app/?link=${directShortUrl}`,
+  };
+}
+
+export function sanitizeHealthMonitorForClient(
+  cfg: ServerHealthMonitorConfig,
+  isAdmin: boolean
+) {
+  return {
+    enabled: cfg.enabled !== false,
+    intervalMinutes: cfg.intervalMinutes || 5,
+    lastSweepAt: cfg.lastSweepAt || 0,
+    lastSweepCheckedLinks: cfg.lastSweepCheckedLinks || 0,
+    lastSweepCheckedUrls: cfg.lastSweepCheckedUrls || 0,
+    lastSweepBrokenUrls: cfg.lastSweepBrokenUrls || 0,
+    telegramConfigured: Boolean(cfg.telegramBotToken && cfg.telegramChatId),
+    ...(isAdmin
+      ? {
+          telegramChatId: cfg.telegramChatId || '',
+          hasTelegramToken: Boolean(cfg.telegramBotToken),
+        }
+      : {}),
   };
 }

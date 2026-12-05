@@ -3,6 +3,7 @@ import { daysLeft, fmtDate, todayKey } from '../../linkpro/storage';
 import type {
   LinkProAdConfig,
   LinkProCode,
+  LinkProHealthMonitorConfig,
   LinkProHitLog,
   LinkProLink,
   LinkProNoticeBanner,
@@ -18,6 +19,7 @@ interface AdminTabProps {
   codes: LinkProCode[];
   adConfig: LinkProAdConfig;
   noticeBanner: LinkProNoticeBanner;
+  healthMonitor: LinkProHealthMonitorConfig;
   adminRecentHits: LinkProHitLog[];
   onToggleAdRouting: () => void | Promise<void>;
   onSaveAdConfig: (adUrl: string, clickInterval: number) => void | Promise<void>;
@@ -27,6 +29,15 @@ interface AdminTabProps {
     message: string;
     tone: NoticeTone;
   }) => Promise<boolean>;
+  onSaveHealthMonitor: (payload: {
+    enabled: boolean;
+    intervalMinutes: number;
+    telegramBotToken?: string;
+    telegramChatId?: string;
+    clearTelegramToken?: boolean;
+  }) => Promise<void>;
+  onRunHealthSweepNow: () => Promise<void>;
+  onTestTelegramAlert: () => Promise<void>;
   onDownloadBackup: () => void | Promise<void>;
   onRestoreBackup: (data: unknown) => Promise<boolean>;
   onCreateCodes: (days: number, qty: number, customPrefix: string) => Promise<boolean>;
@@ -61,10 +72,14 @@ export const AdminTab: React.FC<AdminTabProps> = ({
   codes,
   adConfig,
   noticeBanner,
+  healthMonitor,
   adminRecentHits,
   onToggleAdRouting,
   onSaveAdConfig,
   onSaveNotice,
+  onSaveHealthMonitor,
+  onRunHealthSweepNow,
+  onTestTelegramAlert,
   onDownloadBackup,
   onRestoreBackup,
   onCreateCodes,
@@ -85,6 +100,14 @@ export const AdminTab: React.FC<AdminTabProps> = ({
   const [noticeMessage, setNoticeMessage] = useState(noticeBanner.message || '');
   const [noticeTone, setNoticeTone] = useState<NoticeTone>(noticeBanner.tone || 'purple');
   const [savingNotice, setSavingNotice] = useState(false);
+
+  const [monitorEnabled, setMonitorEnabled] = useState(healthMonitor.enabled !== false);
+  const [monitorInterval, setMonitorInterval] = useState(healthMonitor.intervalMinutes || 5);
+  const [tgTokenInput, setTgTokenInput] = useState('');
+  const [tgChatInput, setTgChatInput] = useState(healthMonitor.telegramChatId || '');
+  const [savingMonitor, setSavingMonitor] = useState(false);
+  const [runningSweep, setRunningSweep] = useState(false);
+  const [testingTg, setTestingTg] = useState(false);
 
   const [pendingRestore, setPendingRestore] = useState<{
     fileName: string;
@@ -118,6 +141,12 @@ export const AdminTab: React.FC<AdminTabProps> = ({
     setNoticeMessage(noticeBanner.message || '');
     setNoticeTone(noticeBanner.tone || 'purple');
   }, [noticeBanner.enabled, noticeBanner.title, noticeBanner.message, noticeBanner.tone]);
+
+  useEffect(() => {
+    setMonitorEnabled(healthMonitor.enabled !== false);
+    setMonitorInterval(healthMonitor.intervalMinutes || 5);
+    setTgChatInput(healthMonitor.telegramChatId || '');
+  }, [healthMonitor.enabled, healthMonitor.intervalMinutes, healthMonitor.telegramChatId]);
 
   const availCodes = useMemo(() => codes.filter((c) => !c.isUsed), [codes]);
   const allUserClicks = useMemo(
@@ -597,6 +626,168 @@ export const AdminTab: React.FC<AdminTabProps> = ({
           </div>
         </div>
       </div>
+
+      {/* BACKGROUND AUTO HEALTH MONITOR & TELEGRAM ALERTS */}
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (savingMonitor) return;
+          setSavingMonitor(true);
+          try {
+            await onSaveHealthMonitor({
+              enabled: monitorEnabled,
+              intervalMinutes: monitorInterval,
+              telegramBotToken: tgTokenInput.trim() || undefined,
+              telegramChatId: tgChatInput.trim(),
+            });
+            setTgTokenInput('');
+          } finally {
+            setSavingMonitor(false);
+          }
+        }}
+        className="bg-white border border-[#e2e8f0] rounded-[22px] p-[22px] mb-[22px] shadow-[0_4px_16px_rgba(15,23,42,0.03)]"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5">
+          <div>
+            <h3 className="text-[17px] font-black text-[#0f172a]">
+              🤖 Background Auto Health-Check &amp; Telegram Alerts
+            </h3>
+            <p className="text-xs text-[#64748b]">
+              Automatically scans every destination URL in the background on schedule, flags broken URLs in red, and sends Telegram alerts before traffic hits dead links.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setMonitorEnabled((v) => !v)}
+              className={`px-3.5 py-1.5 rounded-full border text-xs font-extrabold cursor-pointer ${
+                monitorEnabled
+                  ? 'bg-[#ecfdf5] text-[#047857] border-[#a7f3d0]'
+                  : 'bg-[#f1f5f9] text-[#64748b] border-[#cbd5e1]'
+              }`}
+            >
+              {monitorEnabled ? '● Auto Monitor: ON' : '○ Auto Monitor: OFF'}
+            </button>
+            <button
+              type="button"
+              disabled={runningSweep}
+              onClick={async () => {
+                if (runningSweep) return;
+                setRunningSweep(true);
+                try {
+                  await onRunHealthSweepNow();
+                } finally {
+                  setRunningSweep(false);
+                }
+              }}
+              className="px-3.5 py-1.5 rounded-xl border border-[#bae6fd] bg-[#f0f9ff] text-[#0369a1] font-extrabold text-xs cursor-pointer hover:bg-[#e0f2fe] disabled:opacity-60"
+            >
+              {runningSweep ? 'Scanning...' : '🔍 Run Sweep Now'}
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-3 mb-3">
+          <div className="md:col-span-3">
+            <label className="block text-xs font-bold text-[#334155] mb-1">
+              Check Interval (Minutes)
+            </label>
+            <select
+              value={monitorInterval}
+              onChange={(e) => setMonitorInterval(Number.parseInt(e.target.value, 10) || 5)}
+              className="w-full px-3.5 py-2.5 border border-[#cbd5e1] rounded-xl text-[13px] font-bold bg-[#f8fafc] text-[#0f172a] outline-none focus:border-[#7c3aed] focus:bg-white"
+            >
+              <option value={1}>Every 1 minute</option>
+              <option value={5}>Every 5 minutes</option>
+              <option value={15}>Every 15 minutes</option>
+              <option value={30}>Every 30 minutes</option>
+              <option value={60}>Every 60 minutes</option>
+            </select>
+          </div>
+
+          <div className="md:col-span-4">
+            <label className="block text-xs font-bold text-[#334155] mb-1">
+              Telegram Bot Token {healthMonitor.hasTelegramToken ? '(Saved — leave blank to keep)' : '(Optional)'}
+            </label>
+            <input
+              type="password"
+              value={tgTokenInput}
+              onChange={(e) => setTgTokenInput(e.target.value)}
+              placeholder={healthMonitor.hasTelegramToken ? '••••••••••••••••••••' : '123456789:ABCdef...'}
+              className="w-full font-mono-code px-3.5 py-2.5 border border-[#cbd5e1] rounded-xl text-[13px] bg-[#f8fafc] text-[#0f172a] outline-none focus:border-[#7c3aed] focus:bg-white"
+            />
+          </div>
+
+          <div className="md:col-span-3">
+            <label className="block text-xs font-bold text-[#334155] mb-1">
+              Telegram Chat ID (Optional)
+            </label>
+            <input
+              type="text"
+              value={tgChatInput}
+              onChange={(e) => setTgChatInput(e.target.value)}
+              placeholder="-1001234567890"
+              className="w-full font-mono-code px-3.5 py-2.5 border border-[#cbd5e1] rounded-xl text-[13px] bg-[#f8fafc] text-[#0f172a] outline-none focus:border-[#7c3aed] focus:bg-white"
+            />
+          </div>
+
+          <div className="md:col-span-2 flex items-end gap-1.5">
+            <button
+              type="submit"
+              disabled={savingMonitor}
+              className="w-full py-2.5 px-3 rounded-xl font-extrabold text-xs text-white bg-gradient-to-r from-[#4f46e5] to-[#7c3aed] shadow-sm hover:opacity-95 disabled:opacity-60 cursor-pointer"
+            >
+              {savingMonitor ? 'Saving...' : 'Save Monitor'}
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-[#f8fafc] border border-[#e2e8f0] rounded-2xl px-4 py-2.5 text-xs">
+          <div className="flex flex-wrap items-center gap-3 text-[#475569] font-semibold">
+            <span>
+              Last Auto Sweep:{' '}
+              <strong className="text-[#0f172a]">
+                {healthMonitor.lastSweepAt
+                  ? new Date(healthMonitor.lastSweepAt).toLocaleTimeString()
+                  : 'Pending first cycle'}
+              </strong>
+            </span>
+            <span>
+              Checked: <strong className="text-[#0f172a]">{healthMonitor.lastSweepCheckedUrls || 0} URL(s)</strong>
+            </span>
+            <span>
+              Broken:{' '}
+              <strong
+                className={
+                  (healthMonitor.lastSweepBrokenUrls || 0) > 0
+                    ? 'text-[#dc2626]'
+                    : 'text-[#047857]'
+                }
+              >
+                {healthMonitor.lastSweepBrokenUrls || 0}
+              </strong>
+            </span>
+          </div>
+          {healthMonitor.telegramConfigured && (
+            <button
+              type="button"
+              disabled={testingTg}
+              onClick={async () => {
+                if (testingTg) return;
+                setTestingTg(true);
+                try {
+                  await onTestTelegramAlert();
+                } finally {
+                  setTestingTg(false);
+                }
+              }}
+              className="px-3 py-1 rounded-lg border border-[#a7f3d0] bg-[#ecfdf5] text-[#047857] font-extrabold text-[11px] cursor-pointer hover:bg-[#d1fae5] disabled:opacity-60"
+            >
+              {testingTg ? 'Sending...' : '📨 Send Test Telegram Alert'}
+            </button>
+          )}
+        </div>
+      </form>
 
       {/* REDEEM CODE GENERATOR */}
       <div className="bg-white border border-[#e2e8f0] rounded-[22px] p-[22px] mb-[22px] shadow-[0_4px_16px_rgba(15,23,42,0.03)]">

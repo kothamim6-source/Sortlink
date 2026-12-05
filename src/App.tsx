@@ -1,10 +1,23 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import { AdminTab } from './components/linkpro/AdminTab';
 import { AuthScreen, SuspendedScreen } from './components/linkpro/AuthAndSuspended';
 import { EditLinkModal } from './components/linkpro/EditLinkModal';
 import { LinkStudioTab } from './components/linkpro/LinkStudioTab';
 import { PlansTab } from './components/linkpro/PlansTab';
+import { TeamAndDomainsTab } from './components/linkpro/TeamAndDomainsTab';
+import { auth, googleAuthProvider } from './lib/firebase';
 import {
+  deleteDomainFromFirestore,
+  deleteLinkFromFirestore,
+  ensureUserCloudProfile,
+  loadCloudBackupFromFirestore,
+  syncDomainToFirestore,
+  syncLinkToFirestore,
+  syncWorkspaceBatchToFirestore,
+} from './lib/firestoreSync';
+import {
+  addCustomDomainApi,
   adminAddUserDaysApi,
   adminCreateCodesApi,
   adminDeleteCodeApi,
@@ -12,14 +25,21 @@ import {
   adminDownloadBackupApi,
   adminRestoreBackupApi,
   adminRevokeUserTokenApi,
+  adminRunHealthMonitorNowApi,
+  adminTestTelegramAlertApi,
   adminToggleBanUserApi,
   adminUpdateAdConfigApi,
+  adminUpdateHealthMonitorApi,
   adminUpdateNoticeApi,
   adminUpdateUserVipApi,
   checkAllLinksHealthApi,
   checkLinkHealthApi,
+  cloudRestoreWorkspaceApi,
   createLinksApi,
+  createTeamMemberApi,
+  deleteCustomDomainApi,
   deleteLinkApi,
+  deleteTeamMemberApi,
   editLinkApi,
   fetchStateApi,
   hitMainLinkApi,
@@ -29,15 +49,24 @@ import {
   redeemCodeApi,
   registerApi,
   saveSession,
+  setDefaultCustomDomainApi,
   toggleGlobalRotateApi,
   toggleItemRotateApi,
+  updateBrandSecurityApi,
+  updateTeamMemberApi,
+  verifyCustomDomainApi,
 } from './linkpro/api';
 import { daysLeft } from './linkpro/storage';
 import type {
+  DeviceRedirectRules,
   GeneratorMode,
+  GeoRedirectRule,
   LinkProAdConfig,
   LinkProAnalytics,
+  LinkProBrandSecurityConfig,
   LinkProCode,
+  LinkProCustomDomain,
+  LinkProHealthMonitorConfig,
   LinkProHitLog,
   LinkProLink,
   LinkProNoticeBanner,
@@ -45,6 +74,7 @@ import type {
   LinkProUser,
   NoticeTone,
   RouteMode,
+  TeamPermissions,
 } from './linkpro/types';
 
 function openExternalSafely(url: string, fallbackSameTab = false): void {
@@ -92,6 +122,24 @@ export default function App() {
   });
   const [users, setUsers] = useState<LinkProUser[]>([]);
   const [codes, setCodes] = useState<LinkProCode[]>([]);
+  const [customDomains, setCustomDomains] = useState<LinkProCustomDomain[]>([]);
+  const [teamMembers, setTeamMembers] = useState<LinkProUser[]>([]);
+  const [healthMonitor, setHealthMonitor] = useState<LinkProHealthMonitorConfig>({
+    enabled: true,
+    intervalMinutes: 5,
+    lastSweepAt: 0,
+    lastSweepCheckedLinks: 0,
+    lastSweepCheckedUrls: 0,
+    lastSweepBrokenUrls: 0,
+    telegramConfigured: false,
+  });
+  const [brandSecurity, setBrandSecurity] = useState<LinkProBrandSecurityConfig>({
+    hideDashboardOnCustomDomains: true,
+    rootAction: 'blank',
+    rootRedirectUrl: '',
+  });
+  const [cloudUser, setCloudUser] = useState<User | null>(null);
+  const [cloudSyncBusy, setCloudSyncBusy] = useState(false);
   const [activeTab, setActiveTab] = useState<LinkProTab>('generator');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [editingLink, setEditingLink] = useState<LinkProLink | null>(null);
@@ -159,6 +207,10 @@ export default function App() {
         setAdConfig(data.adConfig);
         setUsers(data.users);
         setCodes(data.codes);
+        setCustomDomains(Array.isArray(data.customDomains) ? data.customDomains : []);
+        setTeamMembers(Array.isArray(data.teamMembers) ? data.teamMembers : []);
+        if (data.healthMonitor) setHealthMonitor(data.healthMonitor);
+        if (data.brandSecurity) setBrandSecurity(data.brandSecurity);
         if (selectDefaultTab) {
           setActiveTab(data.user.role === 'admin' ? 'admin' : 'generator');
         }
@@ -170,6 +222,13 @@ export default function App() {
     },
     [handleApiError]
   );
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (fbUser) => {
+      setCloudUser(fbUser && fbUser.emailVerified ? fbUser : null);
+    });
+    return () => unsub();
+  }, []);
 
   useEffect(() => {
     if (!hasSession) {
@@ -249,6 +308,8 @@ export default function App() {
     setLinks([]);
     setUsers([]);
     setCodes([]);
+    setCustomDomains([]);
+    setTeamMembers([]);
     setMobileNavOpen(false);
   };
 
@@ -293,10 +354,21 @@ export default function App() {
     note: string;
     routeMode: RouteMode;
     qty: number;
+    customDomain?: string;
+    urlWeights?: Record<string, number>;
+    geoRules?: GeoRedirectRule[];
+    deviceRules?: DeviceRedirectRules;
+    blockBots?: boolean;
+    botRedirectUrl?: string;
   }): Promise<boolean> => {
     try {
       const res = await createLinksApi(payload);
       setLinks((prev) => [...res.created, ...prev]);
+      if (cloudUser) {
+        for (const item of res.created.slice(0, 20)) {
+          void syncLinkToFirestore(cloudUser, item).catch(() => {});
+        }
+      }
       if (res.brokenCount && res.brokenCount > 0) {
         showToast(
           `Link created! ${res.brokenCount} broken/disabled URL(s) detected and skipped — edit to delete or replace them.`,
@@ -331,6 +403,9 @@ export default function App() {
       const res = await checkLinkHealthApi(linkId);
       setLinks((prev) => prev.map((l) => (l.id === linkId ? res.link : l)));
       setEditingLink((prev) => (prev && prev.id === linkId ? res.link : prev));
+      if (cloudUser) {
+        void syncLinkToFirestore(cloudUser, res.link).catch(() => {});
+      }
       if (res.brokenCount > 0) {
         showToast(
           `Checked ${res.checkedCount} URL(s): ${res.brokenCount} broken/disabled URL detected! Click Edit to delete or replace.`,
@@ -366,6 +441,9 @@ export default function App() {
     try {
       const res = await toggleItemRotateApi(linkId);
       setLinks((prev) => prev.map((l) => (l.id === linkId ? res.link : l)));
+      if (cloudUser) {
+        void syncLinkToFirestore(cloudUser, res.link).catch(() => {});
+      }
       showToast(`Link rotation set to ${res.link.rotateItem ? 'ROTATING ON' : 'ROTATING OFF'}`);
     } catch (err) {
       handleApiError(err);
@@ -380,11 +458,20 @@ export default function App() {
       rotateItem: boolean;
       campaignTag: string;
       note: string;
+      customDomain?: string;
+      urlWeights?: Record<string, number>;
+      geoRules?: GeoRedirectRule[];
+      deviceRules?: DeviceRedirectRules;
+      blockBots?: boolean;
+      botRedirectUrl?: string;
     }
   ) => {
     try {
       const res = await editLinkApi(linkId, updates);
       setLinks((prev) => prev.map((l) => (l.id === linkId ? res.link : l)));
+      if (cloudUser) {
+        void syncLinkToFirestore(cloudUser, res.link).catch(() => {});
+      }
       const remainingBroken = res.link.brokenUrls?.length || 0;
       if (remainingBroken > 0) {
         setEditingLink(res.link);
@@ -405,7 +492,228 @@ export default function App() {
     try {
       await deleteLinkApi(linkId);
       setLinks((prev) => prev.filter((l) => l.id !== linkId));
+      if (cloudUser) {
+        void deleteLinkFromFirestore(cloudUser, linkId).catch(() => {});
+      }
       showToast('Link deleted.');
+    } catch (err) {
+      handleApiError(err);
+    }
+  };
+
+  const handleAddCustomDomain = async (domain: string, isDefault: boolean): Promise<boolean> => {
+    try {
+      const res = await addCustomDomainApi(domain, isDefault);
+      setCustomDomains(res.customDomains);
+      if (cloudUser) {
+        void syncDomainToFirestore(cloudUser, res.domain).catch(() => {});
+      }
+      showToast(`Custom domain added: ${res.domain.domain}`);
+      return true;
+    } catch (err) {
+      handleApiError(err);
+      return false;
+    }
+  };
+
+  const handleSetDefaultCustomDomain = async (domainId: string) => {
+    try {
+      const res = await setDefaultCustomDomainApi(domainId);
+      setCustomDomains(res.customDomains);
+      if (cloudUser) {
+        for (const d of res.customDomains.slice(0, 20)) {
+          void syncDomainToFirestore(cloudUser, d).catch(() => {});
+        }
+      }
+      showToast(`Default domain set to ${res.domain.domain}`);
+    } catch (err) {
+      handleApiError(err);
+    }
+  };
+
+  const handleVerifyCustomDomain = async (domainId: string) => {
+    try {
+      const res = await verifyCustomDomainApi(domainId);
+      setCustomDomains(res.customDomains);
+      if (cloudUser) {
+        void syncDomainToFirestore(cloudUser, res.domain).catch(() => {});
+      }
+      showToast(
+        res.domain.dnsStatus === 'verified'
+          ? `DNS Verified for ${res.domain.domain}!`
+          : `DNS check for ${res.domain.domain}: ${res.domain.dnsDetail}`,
+        res.domain.dnsStatus !== 'verified'
+      );
+    } catch (err) {
+      handleApiError(err);
+    }
+  };
+
+  const handleDeleteCustomDomain = async (domainId: string) => {
+    try {
+      const res = await deleteCustomDomainApi(domainId);
+      setCustomDomains(res.customDomains);
+      if (cloudUser) {
+        void deleteDomainFromFirestore(cloudUser, domainId).catch(() => {});
+      }
+      showToast('Custom domain removed.');
+    } catch (err) {
+      handleApiError(err);
+    }
+  };
+
+  const handleSaveBrandSecurity = async (
+    payload: LinkProBrandSecurityConfig
+  ): Promise<boolean> => {
+    try {
+      const res = await updateBrandSecurityApi(payload);
+      setBrandSecurity(res.brandSecurity);
+      showToast(
+        res.brandSecurity.hideDashboardOnCustomDomains
+          ? 'Brand Security ON — Dashboard hidden on custom domains!'
+          : 'Brand Security disabled for custom domains.'
+      );
+      return true;
+    } catch (err) {
+      handleApiError(err);
+      return false;
+    }
+  };
+
+  const handleConnectCloudSync = async () => {
+    if (!activeUser) return;
+    setCloudSyncBusy(true);
+    try {
+      const cred = await signInWithPopup(auth, googleAuthProvider);
+      if (!cred.user.emailVerified) {
+        await signOut(auth);
+        showToast('Please use a verified Google account for Cloud Sync.', true);
+        return;
+      }
+      setCloudUser(cred.user);
+      const workspaceOwner = (activeUser.teamOwnerEmail || activeUser.email).toLowerCase();
+      const myLinks =
+        activeUser.role === 'admin'
+          ? links
+          : links.filter((l) => {
+              const owner = (l.workspaceOwner || l.userEmail).toLowerCase();
+              return owner === workspaceOwner;
+            });
+      await ensureUserCloudProfile(cred.user, activeUser.email);
+      const synced = await syncWorkspaceBatchToFirestore(
+        cred.user,
+        activeUser.email,
+        myLinks,
+        customDomains
+      );
+      showToast(
+        `Cloud Sync Connected (${cred.user.email})! Synced ${synced.syncedLinks} link(s) & ${synced.syncedDomains} domain(s).`
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Google Cloud Sync failed.', true);
+    } finally {
+      setCloudSyncBusy(false);
+    }
+  };
+
+  const handleDisconnectCloudSync = async () => {
+    setCloudSyncBusy(true);
+    try {
+      await signOut(auth);
+      setCloudUser(null);
+      showToast('Cloud Sync disconnected.');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to disconnect Cloud Sync.', true);
+    } finally {
+      setCloudSyncBusy(false);
+    }
+  };
+
+  const handleSyncCloudNow = async () => {
+    if (!cloudUser || !activeUser) return;
+    setCloudSyncBusy(true);
+    try {
+      const workspaceOwner = (activeUser.teamOwnerEmail || activeUser.email).toLowerCase();
+      const myLinks =
+        activeUser.role === 'admin'
+          ? links
+          : links.filter((l) => {
+              const owner = (l.workspaceOwner || l.userEmail).toLowerCase();
+              return owner === workspaceOwner;
+            });
+      const synced = await syncWorkspaceBatchToFirestore(
+        cloudUser,
+        activeUser.email,
+        myLinks,
+        customDomains
+      );
+      showToast(
+        `Cloud Backup updated: ${synced.syncedLinks} link(s) & ${synced.syncedDomains} domain(s) saved!`
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Cloud Sync failed.', true);
+    } finally {
+      setCloudSyncBusy(false);
+    }
+  };
+
+  const handleRestoreCloudNow = async () => {
+    if (!cloudUser) return;
+    setCloudSyncBusy(true);
+    try {
+      const restored = await loadCloudBackupFromFirestore(cloudUser);
+      const res = await cloudRestoreWorkspaceApi(restored);
+      await syncWorkspace(false);
+      showToast(
+        `Restored ${res.restoredLinks} link(s) & ${res.restoredDomains} domain(s) from Cloud Backup!`
+      );
+    } catch (err) {
+      handleApiError(err);
+    } finally {
+      setCloudSyncBusy(false);
+    }
+  };
+
+  const handleAddTeamMember = async (payload: {
+    name: string;
+    email: string;
+    password: string;
+    teamRole: 'manager' | 'member';
+    teamPermissions: TeamPermissions;
+  }): Promise<boolean> => {
+    try {
+      const res = await createTeamMemberApi(payload);
+      setTeamMembers(res.teamMembers);
+      showToast(`Team member "${res.member.name}" added!`);
+      return true;
+    } catch (err) {
+      handleApiError(err);
+      return false;
+    }
+  };
+
+  const handleUpdateTeamMember = async (
+    memberId: string,
+    payload: {
+      teamRole?: 'manager' | 'member';
+      teamPermissions?: TeamPermissions;
+      isBanned?: boolean;
+    }
+  ) => {
+    try {
+      const res = await updateTeamMemberApi(memberId, payload);
+      setTeamMembers(res.teamMembers);
+      showToast(`Updated team member: ${res.member.name}`);
+    } catch (err) {
+      handleApiError(err);
+    }
+  };
+
+  const handleDeleteTeamMember = async (memberId: string) => {
+    try {
+      const res = await deleteTeamMemberApi(memberId);
+      setTeamMembers(res.teamMembers);
+      showToast('Team member removed.');
     } catch (err) {
       handleApiError(err);
     }
@@ -468,6 +776,51 @@ export default function App() {
     } catch (err) {
       handleApiError(err);
       return false;
+    }
+  };
+
+  const handleSaveHealthMonitor = async (payload: {
+    enabled: boolean;
+    intervalMinutes: number;
+    telegramBotToken?: string;
+    telegramChatId?: string;
+    clearTelegramToken?: boolean;
+  }) => {
+    try {
+      const res = await adminUpdateHealthMonitorApi(payload);
+      setHealthMonitor(res.healthMonitor);
+      showToast(
+        res.healthMonitor.enabled
+          ? `Auto Health Monitor enabled (every ${res.healthMonitor.intervalMinutes} min)!`
+          : 'Auto Health Monitor paused.'
+      );
+    } catch (err) {
+      handleApiError(err);
+    }
+  };
+
+  const handleRunHealthSweepNow = async () => {
+    try {
+      const res = await adminRunHealthMonitorNowApi();
+      setHealthMonitor(res.healthMonitor);
+      await syncWorkspace(false);
+      showToast(
+        res.summary.brokenUrls > 0
+          ? `Health sweep: ${res.summary.brokenUrls} broken URL(s) detected across ${res.summary.checkedLinks} links!`
+          : `Health sweep complete: all ${res.summary.checkedUrls} URLs are healthy!`,
+        res.summary.brokenUrls > 0
+      );
+    } catch (err) {
+      handleApiError(err);
+    }
+  };
+
+  const handleTestTelegramAlert = async () => {
+    try {
+      await adminTestTelegramAlertApi();
+      showToast('Test Telegram alert sent successfully!');
+    } catch (err) {
+      handleApiError(err);
     }
   };
 
@@ -646,6 +999,8 @@ export default function App() {
   const pageTitle =
     effectiveTab === 'admin'
       ? 'Admin Command Center'
+      : effectiveTab === 'team'
+      ? 'Team Members & Custom Domains'
       : effectiveTab === 'plans'
       ? 'VIP Plans & Redeem Code'
       : '19-20 LinkPro Console';
@@ -713,7 +1068,24 @@ export default function App() {
               <div>
                 <div>Link Studio</div>
                 <span className="block text-[10px] opacity-80 font-semibold">
-                  Rotate Status • Dropdown
+                  Rotate Status • A/B Split
+                </span>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => openTab('team')}
+              className={`w-full flex items-center gap-2.5 px-3.5 py-3 rounded-[14px] font-bold text-[13px] text-left cursor-pointer mb-2 transition-all ${
+                effectiveTab === 'team'
+                  ? 'bg-gradient-to-r from-[#4f46e5] via-[#7c3aed] to-[#0284c7] text-white shadow-[0_8px_20px_rgba(79,70,229,0.25)]'
+                  : 'bg-transparent text-[#475569] hover:bg-[#f8fafc] hover:text-[#0f172a]'
+              }`}
+            >
+              <div>
+                <div>Team &amp; Custom Domains</div>
+                <span className="block text-[10px] opacity-80 font-semibold">
+                  {customDomains.length} Domain(s) • {teamMembers.length} Member(s)
                 </span>
               </div>
             </button>
@@ -857,11 +1229,13 @@ export default function App() {
             <LinkStudioTab
               user={activeUser}
               links={links}
+              customDomains={customDomains}
               analytics={analytics}
               recentHits={recentHits}
               rotateEnabled={rotateEnabled}
               onToggleGlobalRotate={handleToggleGlobalRotate}
               onGoToPlans={() => openTab('plans')}
+              onGoToTeamDomains={() => openTab('team')}
               onCreateLinks={handleCreateLinks}
               onCopy={handleCopy}
               onHitMain={handleHitMain}
@@ -874,10 +1248,37 @@ export default function App() {
                   openTab('plans');
                   return;
                 }
+                if (activeUser.teamPermissions?.canEditLinks === false) {
+                  showToast('You do not have permission to edit team links.', true);
+                  return;
+                }
                 setEditingLink(item);
               }}
               onDeleteItem={handleDeleteLink}
               onShowToast={showToast}
+            />
+          )}
+
+          {effectiveTab === 'team' && (
+            <TeamAndDomainsTab
+              user={activeUser}
+              customDomains={customDomains}
+              teamMembers={teamMembers}
+              brandSecurity={brandSecurity}
+              cloudUserEmail={cloudUser?.email || null}
+              cloudSyncBusy={cloudSyncBusy}
+              onAddDomain={handleAddCustomDomain}
+              onSetDefaultDomain={handleSetDefaultCustomDomain}
+              onVerifyDomain={handleVerifyCustomDomain}
+              onDeleteDomain={handleDeleteCustomDomain}
+              onSaveBrandSecurity={handleSaveBrandSecurity}
+              onConnectCloudSync={handleConnectCloudSync}
+              onDisconnectCloudSync={handleDisconnectCloudSync}
+              onSyncCloudNow={handleSyncCloudNow}
+              onRestoreCloudNow={handleRestoreCloudNow}
+              onAddMember={handleAddTeamMember}
+              onUpdateMember={handleUpdateTeamMember}
+              onDeleteMember={handleDeleteTeamMember}
             />
           )}
 
@@ -892,10 +1293,14 @@ export default function App() {
               codes={codes}
               adConfig={adConfig}
               noticeBanner={noticeBanner}
+              healthMonitor={healthMonitor}
               adminRecentHits={adminRecentHits}
               onToggleAdRouting={handleToggleAdRouting}
               onSaveAdConfig={handleSaveAdConfig}
               onSaveNotice={handleSaveNotice}
+              onSaveHealthMonitor={handleSaveHealthMonitor}
+              onRunHealthSweepNow={handleRunHealthSweepNow}
+              onTestTelegramAlert={handleTestTelegramAlert}
               onDownloadBackup={handleDownloadBackup}
               onRestoreBackup={handleRestoreBackup}
               onCreateCodes={handleCreateCodes}
@@ -913,6 +1318,7 @@ export default function App() {
 
       <EditLinkModal
         link={editingLink}
+        customDomains={customDomains}
         onClose={() => setEditingLink(null)}
         onCheckHealth={handleCheckLinkHealth}
         onSave={(linkId, updates) => {

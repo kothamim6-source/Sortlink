@@ -1,16 +1,22 @@
 import 'dotenv/config';
+import dns from 'node:dns';
 import fs from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import {
   appRoot,
   checkDestinationUrlHealth,
   checkUrlsHealthBatch,
+  collectAllLinkUrls,
   computeAnalytics,
   db,
+  getLinkWorkspaceEmail,
+  getWorkspaceOwnerEmail,
   hashPassword,
   isoDateKey,
+  normalizeCustomDomain,
   normalizeUrl,
   parseMultiUrls,
   parseUrlPool,
@@ -20,15 +26,25 @@ import {
   randToken,
   replaceDatabase,
   resolveMainHitUrl,
+  sanitizeDeviceRules,
+  sanitizeGeoRules,
+  sanitizeHealthMonitorForClient,
+  sanitizeUrlWeights,
   sanitizeUserForClient,
   saveDatabase,
   serializeLinkForClient,
   todayKey,
   verifyPassword,
+  type DeviceRedirectRules,
+  type DeviceTarget,
+  type GeoRedirectRule,
   type NoticeTone,
   type RouteMode,
+  type ServerCustomDomain,
   type ServerLink,
   type ServerUser,
+  type TeamPermissions,
+  type TeamRole,
   type UrlHealthStatus,
 } from './server/linkpro-store.ts';
 
@@ -117,7 +133,10 @@ function extractAuthFailure(
 
   const userByToken = db.users.find((u) => u.sessionToken === token);
   if (userByToken) {
-    if (userByToken.isBanned) {
+    const owner = userByToken.teamOwnerEmail
+      ? db.users.find((u) => u.email.toLowerCase() === userByToken.teamOwnerEmail!.toLowerCase())
+      : undefined;
+    if (userByToken.isBanned || owner?.isBanned) {
       return {
         ok: false,
         status: 403,
@@ -125,6 +144,7 @@ function extractAuthFailure(
         email: userByToken.email,
         error:
           userByToken.banReason ||
+          owner?.banReason ||
           'Account Suspended by 19-20 LinkPro Admin. Access to this workspace has been restricted.',
       };
     }
@@ -207,39 +227,274 @@ function formatCountryCode(cc: string): string {
   return `${name} ${flag}`;
 }
 
-function detectCountryLabel(req: Request): string {
+const geoIpCache = new Map<string, { code: string; label: string; expiresAt: number }>();
+
+function normalizeCandidateIp(raw: string): string {
+  let clean = raw.trim().replace(/^\[|\]$/g, '');
+  if (!clean) return '';
+  if (clean.includes('.') && clean.includes(':') && !clean.startsWith('::ffff:')) {
+    // Strip IPv4:port
+    clean = clean.split(':')[0] || clean;
+  }
+  clean = clean.replace(/^::ffff:/i, '');
+  return net.isIP(clean) ? clean : '';
+}
+
+function isPublicClientIp(ip: string): boolean {
+  if (net.isIPv4(ip)) {
+    const parts = ip.split('.').map((n) => Number.parseInt(n, 10));
+    if (parts.length !== 4 || parts.some((n) => Number.isNaN(n))) return false;
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127) return false;
+    if (a === 169 && b === 254) return false;
+    if (a === 172 && b >= 16 && b <= 31) return false;
+    if (a === 192 && b === 168) return false;
+    if (a === 100 && b >= 64 && b <= 127) return false;
+    if (a >= 224) return false;
+    return true;
+  }
+  if (net.isIPv6(ip)) {
+    const lower = ip.toLowerCase();
+    if (
+      lower === '::' ||
+      lower === '::1' ||
+      lower.startsWith('fc') ||
+      lower.startsWith('fd') ||
+      lower.startsWith('fe80') ||
+      lower.startsWith('ff')
+    ) {
+      return false;
+    }
+    return true;
+  }
+  return false;
+}
+
+function extractClientPublicIp(req: Request): string {
+  const candidates: string[] = [];
+  const pushVal = (val: unknown) => {
+    if (typeof val === 'string' && val.trim()) {
+      for (const part of val.split(',')) {
+        const ip = normalizeCandidateIp(part);
+        if (ip) candidates.push(ip);
+      }
+    }
+  };
+
+  pushVal(req.headers['cf-connecting-ip']);
+  pushVal(req.headers['true-client-ip']);
+  pushVal(req.headers['x-real-ip']);
+  pushVal(req.headers['x-client-ip']);
+  pushVal(req.headers['x-forwarded-for']);
+  pushVal(req.ip);
+  pushVal(req.socket?.remoteAddress);
+
+  return candidates.find((ip) => isPublicClientIp(ip)) || '';
+}
+
+async function lookupCountryByIp(ip: string): Promise<{ code: string; label: string } | null> {
+  const now = Date.now();
+  const cached = geoIpCache.get(ip);
+  if (cached && cached.expiresAt > now) {
+    return { code: cached.code, label: cached.label };
+  }
+
+  let countryCode = '';
+  try {
+    const res = await fetch(
+      `https://ipwho.is/${encodeURIComponent(ip)}?fields=success,country_code`,
+      { signal: AbortSignal.timeout(1200) }
+    );
+    if (res.ok) {
+      const data = (await res.json()) as { success?: boolean; country_code?: string };
+      if (data?.success !== false && typeof data?.country_code === 'string') {
+        countryCode = data.country_code.trim().toUpperCase();
+      }
+    }
+  } catch {
+    // try secondary GeoIP provider
+  }
+
+  if (!/^[A-Z]{2}$/.test(countryCode)) {
+    try {
+      const res = await fetch(`https://api.country.is/${encodeURIComponent(ip)}`, {
+        signal: AbortSignal.timeout(1200),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { country?: string };
+        if (typeof data?.country === 'string') {
+          countryCode = data.country.trim().toUpperCase();
+        }
+      }
+    } catch {
+      // ignore fallback lookup errors
+    }
+  }
+
+  if (
+    /^[A-Z]{2}$/.test(countryCode) &&
+    countryCode !== 'XX' &&
+    countryCode !== 'T1' &&
+    countryCode !== 'ZZ'
+  ) {
+    const label = formatCountryCode(countryCode);
+    if (geoIpCache.size >= 5000) {
+      const oldestKey = geoIpCache.keys().next().value;
+      if (oldestKey) geoIpCache.delete(oldestKey);
+    }
+    geoIpCache.set(ip, { code: countryCode, label, expiresAt: now + 24 * 60 * 60 * 1000 });
+    return { code: countryCode, label };
+  }
+
+  return null;
+}
+
+async function detectCountryGeo(req: Request): Promise<{ code: string; label: string }> {
   const headerVal =
     (typeof req.headers['cf-ipcountry'] === 'string' && req.headers['cf-ipcountry']) ||
     (typeof req.headers['x-vercel-ip-country'] === 'string' && req.headers['x-vercel-ip-country']) ||
+    (typeof req.headers['x-appengine-country'] === 'string' && req.headers['x-appengine-country']) ||
     (typeof req.headers['x-country-code'] === 'string' && req.headers['x-country-code']) ||
     (typeof req.headers['cloudfront-viewer-country'] === 'string' &&
       req.headers['cloudfront-viewer-country']) ||
+    (typeof req.headers['x-geo-country'] === 'string' && req.headers['x-geo-country']) ||
+    (typeof req.headers['fly-country'] === 'string' && req.headers['fly-country']) ||
     '';
 
   const cc = headerVal.trim().toUpperCase();
-  if (/^[A-Z]{2}$/.test(cc) && cc !== 'XX' && cc !== 'T1') {
-    return formatCountryCode(cc);
+  if (/^[A-Z]{2}$/.test(cc) && cc !== 'XX' && cc !== 'T1' && cc !== 'ZZ') {
+    return { code: cc, label: formatCountryCode(cc) };
   }
 
-  const acceptLang = typeof req.headers['accept-language'] === 'string' ? req.headers['accept-language'] : '';
-  const regionMatch = acceptLang.match(/[a-z]{2,3}[-_]([A-Z]{2})\b/i);
-  if (regionMatch?.[1]) {
-    return formatCountryCode(regionMatch[1].toUpperCase());
+  const publicIp = extractClientPublicIp(req);
+  if (publicIp) {
+    const resolved = await lookupCountryByIp(publicIp);
+    if (resolved) {
+      return resolved;
+    }
   }
 
-  return 'Direct / Unknown 🌐';
+  if (!publicIp) {
+    const acceptLang =
+      typeof req.headers['accept-language'] === 'string' ? req.headers['accept-language'] : '';
+    const regionMatch = acceptLang.match(/[a-z]{2,3}[-_]([A-Z]{2})\b/i);
+    if (regionMatch?.[1]) {
+      const langCc = regionMatch[1].toUpperCase();
+      return { code: langCc, label: formatCountryCode(langCc) };
+    }
+  }
+
+  return { code: '', label: 'Direct / Unknown 🌐' };
 }
 
-function detectDeviceType(req: Request): 'mobile' | 'desktop' {
+function detectDetailedDevice(req: Request): {
+  deviceType: 'mobile' | 'desktop';
+  os: DeviceTarget;
+  browser: string;
+} {
   const ua = typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : '';
-  if (/android|iphone|ipad|ipod|mobile|blackberry|iemobile|opera mini|windows phone/i.test(ua)) {
-    return 'mobile';
+  const isIos = /iphone|ipad|ipod/i.test(ua);
+  const isAndroid = /android/i.test(ua);
+  const isMobile =
+    isIos ||
+    isAndroid ||
+    /mobile|blackberry|iemobile|opera mini|windows phone/i.test(ua);
+
+  const os: DeviceTarget = isIos ? 'ios' : isAndroid ? 'android' : 'desktop';
+
+  let browser = 'Other';
+  if (/edg\//i.test(ua) || /edgios|edga/i.test(ua)) browser = 'Edge';
+  else if (/opr\/|opera/i.test(ua)) browser = 'Opera';
+  else if (/samsungbrowser/i.test(ua)) browser = 'Samsung';
+  else if (/firefox|fxios/i.test(ua)) browser = 'Firefox';
+  else if (/chrome|crios/i.test(ua)) browser = 'Chrome';
+  else if (/safari/i.test(ua)) browser = 'Safari';
+
+  return {
+    deviceType: isMobile ? 'mobile' : 'desktop',
+    os,
+    browser,
+  };
+}
+
+function isBotUserAgent(req: Request): boolean {
+  const ua = typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'].trim() : '';
+  if (!ua) return true;
+  if (
+    /bot\b|crawler|spider|slurp|mediapartners|adsbot|bingpreview|facebookexternalhit|facebot|twitterbot|linkedinbot|whatsapp|telegrambot|discordbot|slackbot|pinterest|embedly|quora link preview|vkshare|w3c_validator|headlesschrome|phantomjs|selenium|webdriver|puppeteer|playwright|python-requests|python-urllib|aiohttp|scrapy|curl\/|wget\/|go-http-client|httpunit|nutch|phpcrawl|msnbot|yandex|baiduspider|duckduckbot|ahrefsbot|semrushbot|mj12bot|dotbot|petalbot|bytespider|gptbot|claudebot|ccbot|applebot|barkrowler|dataforseobot/i.test(
+      ua
+    )
+  ) {
+    return true;
   }
-  return 'desktop';
+  return false;
+}
+
+function getWorkspaceOwnerUser(user: ServerUser): ServerUser | undefined {
+  if (!user.teamOwnerEmail) return user;
+  return db.users.find((u) => u.email.toLowerCase() === user.teamOwnerEmail!.toLowerCase());
 }
 
 function isVipActive(user: ServerUser): boolean {
-  return user.role === 'admin' || (Number(user.planExpiresAt) || 0) > Date.now();
+  if (user.role === 'admin') return true;
+  if (user.teamOwnerEmail) {
+    const owner = getWorkspaceOwnerUser(user);
+    if (!owner || owner.isBanned) return false;
+    return (
+      owner.role === 'admin' ||
+      (Number(owner.planExpiresAt) || 0) > Date.now() ||
+      (Number(user.planExpiresAt) || 0) > Date.now()
+    );
+  }
+  return (Number(user.planExpiresAt) || 0) > Date.now();
+}
+
+function hasTeamPermission(user: ServerUser, perm: keyof TeamPermissions): boolean {
+  if (user.role === 'admin' || !user.teamOwnerEmail) return true;
+  const sanitized = sanitizeUserForClient(user);
+  return Boolean(sanitized.teamPermissions[perm]);
+}
+
+function canManageTeam(user: ServerUser): boolean {
+  if (user.role === 'admin' || !user.teamOwnerEmail) return true;
+  return user.teamRole === 'manager';
+}
+
+async function probeDomainDns(domain: string): Promise<{
+  dnsStatus: 'verified' | 'pending' | 'error';
+  dnsDetail: string;
+}> {
+  const timeoutPromise = <T>(p: Promise<T>, ms = 2500): Promise<T> =>
+    Promise.race([
+      p,
+      new Promise<T>((_, reject) => setTimeout(() => reject(new Error('DNS timeout')), ms)),
+    ]);
+
+  try {
+    const cnames = await timeoutPromise(dns.promises.resolveCname(domain)).catch(() => []);
+    if (Array.isArray(cnames) && cnames.length > 0) {
+      return {
+        dnsStatus: 'verified',
+        dnsDetail: `CNAME → ${cnames[0]}`,
+      };
+    }
+    const ipv4 = await timeoutPromise(dns.promises.resolve4(domain)).catch(() => []);
+    if (Array.isArray(ipv4) && ipv4.length > 0) {
+      return {
+        dnsStatus: 'verified',
+        dnsDetail: `A Record → ${ipv4[0]}`,
+      };
+    }
+    return {
+      dnsStatus: 'pending',
+      dnsDetail: 'No CNAME or A record found yet. Point DNS to this server host.',
+    };
+  } catch {
+    return {
+      dnsStatus: 'pending',
+      dnsDetail: 'DNS pending propagation or unreachable.',
+    };
+  }
 }
 
 const activeBackgroundSweeps = new Set<string>();
@@ -250,18 +505,12 @@ async function refreshLinkPoolHealthBackground(linkId: string): Promise<void> {
   try {
     const target = db.links.find((l) => l.id === linkId);
     if (!target) return;
-    const poolSnapshot =
-      Array.isArray(target.urlPool) && target.urlPool.length > 0
-        ? [...target.urlPool]
-        : [target.destinationUrl];
+    const poolSnapshot = collectAllLinkUrls(target);
     const results = await checkUrlsHealthBatch(poolSnapshot, 10);
 
     const latest = db.links.find((l) => l.id === linkId);
     if (!latest) return;
-    const currentPool =
-      Array.isArray(latest.urlPool) && latest.urlPool.length > 0
-        ? latest.urlPool
-        : [latest.destinationUrl];
+    const currentPool = collectAllLinkUrls(latest);
 
     const mergedHealth: Record<string, UrlHealthStatus> = {
       ...(latest.urlHealth && typeof latest.urlHealth === 'object' ? latest.urlHealth : {}),
@@ -286,6 +535,187 @@ async function refreshLinkPoolHealthBackground(linkId: string): Promise<void> {
   }
 }
 
+let autoSweepRunning = false;
+
+async function sendTelegramAlert(text: string): Promise<{ ok: boolean; error?: string }> {
+  const token = (db.healthMonitor?.telegramBotToken || '').trim();
+  const chatId = (db.healthMonitor?.telegramChatId || '').trim();
+  if (!token || !chatId) {
+    return { ok: false, error: 'Telegram Bot Token or Chat ID is not configured.' };
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 7000);
+  try {
+    const resp = await fetch(`https://api.telegram.org/bot${encodeURIComponent(token)}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: chatId,
+        text: text.slice(0, 3800),
+        disable_web_page_preview: true,
+      }),
+      signal: controller.signal,
+    });
+    if (!resp.ok) {
+      const errBody = await resp.text().catch(() => '');
+      return { ok: false, error: `Telegram HTTP ${resp.status}: ${errBody.slice(0, 120)}` };
+    }
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Telegram request failed' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function runFullHealthSweep(force = false): Promise<{
+  checkedLinks: number;
+  checkedUrls: number;
+  brokenUrls: number;
+  newlyBroken: Array<{ shortKey: string; url: string; reason: string }>;
+}> {
+  if (autoSweepRunning) {
+    return {
+      checkedLinks: db.healthMonitor.lastSweepCheckedLinks || 0,
+      checkedUrls: db.healthMonitor.lastSweepCheckedUrls || 0,
+      brokenUrls: db.healthMonitor.lastSweepBrokenUrls || 0,
+      newlyBroken: [],
+    };
+  }
+  if (!force && !db.healthMonitor.enabled) {
+    return { checkedLinks: 0, checkedUrls: 0, brokenUrls: 0, newlyBroken: [] };
+  }
+
+  autoSweepRunning = true;
+  try {
+    const allUrls = new Set<string>();
+    for (const l of db.links) {
+      for (const u of collectAllLinkUrls(l)) {
+        allUrls.add(u);
+      }
+    }
+
+    const urlArray = Array.from(allUrls);
+    const results = urlArray.length > 0 ? await checkUrlsHealthBatch(urlArray, 10) : {};
+    const now = Date.now();
+    let totalBrokenInstances = 0;
+    const newlyBroken: Array<{ shortKey: string; url: string; reason: string }> = [];
+
+    for (const l of db.links) {
+      const prevBroken = new Set(Array.isArray(l.brokenUrls) ? l.brokenUrls : []);
+      const linkUrls = collectAllLinkUrls(l);
+      const mergedHealth: Record<string, UrlHealthStatus> = {
+        ...(l.urlHealth && typeof l.urlHealth === 'object' ? l.urlHealth : {}),
+      };
+      const nextBroken: string[] = [];
+      for (const u of linkUrls) {
+        if (results[u]) {
+          mergedHealth[u] = results[u];
+        }
+        if (mergedHealth[u]?.status === 'broken') {
+          nextBroken.push(u);
+          if (!prevBroken.has(u)) {
+            newlyBroken.push({
+              shortKey: l.shortKey,
+              url: u,
+              reason: mergedHealth[u]?.reason || 'Unreachable',
+            });
+          }
+        }
+      }
+      l.urlHealth = mergedHealth;
+      l.brokenUrls = nextBroken;
+      l.lastHealthCheckAt = now;
+      totalBrokenInstances += nextBroken.length;
+    }
+
+    db.healthMonitor.lastSweepAt = now;
+    db.healthMonitor.lastSweepCheckedLinks = db.links.length;
+    db.healthMonitor.lastSweepCheckedUrls = urlArray.length;
+    db.healthMonitor.lastSweepBrokenUrls = totalBrokenInstances;
+    saveDatabase();
+
+    if (
+      newlyBroken.length > 0 &&
+      db.healthMonitor.telegramBotToken &&
+      db.healthMonitor.telegramChatId
+    ) {
+      const lines = newlyBroken
+        .slice(0, 10)
+        .map((item) => `• /${item.shortKey}: ${item.url} (${item.reason})`);
+      const msg =
+        `🚨 19-20 LinkPro Auto Health Alert\n` +
+        `${newlyBroken.length} URL(s) went down (auto-failover active):\n\n` +
+        lines.join('\n') +
+        (newlyBroken.length > 10 ? `\n...and ${newlyBroken.length - 10} more.` : '');
+      void sendTelegramAlert(msg);
+    }
+
+    return {
+      checkedLinks: db.links.length,
+      checkedUrls: urlArray.length,
+      brokenUrls: totalBrokenInstances,
+      newlyBroken,
+    };
+  } finally {
+    autoSweepRunning = false;
+  }
+}
+
+function extractRequestHostname(req: Request): string {
+  const raw = String(req.headers['x-forwarded-host'] || req.get('host') || '')
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+  return raw.replace(/:\d+$/, '');
+}
+
+function isPrimaryConsoleHost(hostname: string): boolean {
+  if (!hostname) return true;
+  if (
+    hostname === 'localhost' ||
+    hostname === '127.0.0.1' ||
+    hostname === '0.0.0.0' ||
+    hostname === '::1' ||
+    hostname.endsWith('.run.app') ||
+    hostname.endsWith('.googleusercontent.com') ||
+    hostname.endsWith('.web.app') ||
+    hostname.endsWith('.firebaseapp.com')
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function isCustomDomainStealthRequest(req: Request): boolean {
+  if (!db.brandSecurity?.hideDashboardOnCustomDomains) return false;
+  const host = extractRequestHostname(req);
+  if (isPrimaryConsoleHost(host)) return false;
+  return (db.customDomains || []).some(
+    (d) => d.domain.toLowerCase() === host
+  );
+}
+
+function sendCustomDomainStealthResponse(req: Request, res: Response): void {
+  if (req.path.startsWith('/api/')) {
+    res.status(404).json({ error: 'Not found' });
+    return;
+  }
+  const redirectTarget = db.brandSecurity?.rootRedirectUrl
+    ? normalizeUrl(db.brandSecurity.rootRedirectUrl)
+    : '';
+  if (db.brandSecurity?.rootAction === 'redirect' && redirectTarget) {
+    res.redirect(302, redirectTarget);
+    return;
+  }
+  res
+    .status(404)
+    .type('html')
+    .send(
+      '<!doctype html><html><head><meta charset="utf-8"><meta name="robots" content="noindex,nofollow"><title>404 Not Found</title></head><body style="font-family:system-ui,-apple-system,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;background:#f8fafc;color:#475569;"><div style="text-align:center;padding:24px;"><h1 style="font-size:20px;margin:0 0 6px;color:#0f172a;">404 — Link Not Found</h1><p style="font-size:13px;margin:0;">This short link is unavailable or invalid.</p></div></body></html>'
+    );
+}
+
 async function recordLinkHit(link: ServerLink, req: Request) {
   const now = Date.now();
   const today = todayKey();
@@ -293,6 +723,39 @@ async function recordLinkHit(link: ServerLink, req: Request) {
   if (db.adConfig.todayDate !== today) {
     db.adConfig.todayDate = today;
     db.adConfig.todayAdShows = 0;
+  }
+
+  const geo = await detectCountryGeo(req);
+  const det = detectDetailedDevice(req);
+
+  if (link.blockBots && isBotUserAgent(req)) {
+    link.botsBlocked = (link.botsBlocked || 0) + 1;
+    const safeBotUrl = link.botRedirectUrl ? normalizeUrl(link.botRedirectUrl) : '';
+    pushHitLog({
+      id: `hit_${now}_${randId(4)}`,
+      linkId: link.id,
+      ownerEmail: link.userEmail,
+      shortKey: link.shortKey,
+      targetUrl: safeBotUrl || 'Blocked (403 Bot Shield)',
+      country: geo.label,
+      device: det.deviceType,
+      os: det.os,
+      browser: det.browser,
+      routeSource: 'bot_blocked',
+      routeDetail: 'Bot Shield',
+      adTriggered: false,
+      failoverUsed: false,
+      timestamp: now,
+    });
+    saveDatabase();
+    return {
+      botBlocked: true,
+      botRedirectUrl: safeBotUrl,
+      mainHitUrl: safeBotUrl || '',
+      sponsorUrl: '',
+      triggerAd: false,
+      failoverUsed: false,
+    };
   }
 
   const owner = db.users.find((u) => u.email.toLowerCase() === link.userEmail.toLowerCase());
@@ -307,20 +770,29 @@ async function recordLinkHit(link: ServerLink, req: Request) {
   link.clicks = prevClicks + 1;
   link.todayClicks = (link.todayClicks || 0) + 1;
 
-  const countryLabel = detectCountryLabel(req);
-  const deviceType = detectDeviceType(req);
-  link.lastCountry = countryLabel;
+  link.lastCountry = geo.label;
 
-  link.countryStats = link.countryStats && typeof link.countryStats === 'object' ? link.countryStats : {};
-  link.countryStats[countryLabel] = (link.countryStats[countryLabel] || 0) + 1;
+  link.countryStats =
+    link.countryStats && typeof link.countryStats === 'object' ? link.countryStats : {};
+  link.countryStats[geo.label] = (link.countryStats[geo.label] || 0) + 1;
 
   link.deviceStats =
     link.deviceStats && typeof link.deviceStats === 'object'
       ? link.deviceStats
-      : { mobile: 0, desktop: 0 };
-  link.deviceStats[deviceType] = (link.deviceStats[deviceType] || 0) + 1;
+      : { mobile: 0, desktop: 0, android: 0, ios: 0 };
+  link.deviceStats[det.deviceType] = (link.deviceStats[det.deviceType] || 0) + 1;
+  if (det.os === 'android') {
+    link.deviceStats.android = (link.deviceStats.android || 0) + 1;
+  } else if (det.os === 'ios') {
+    link.deviceStats.ios = (link.deviceStats.ios || 0) + 1;
+  }
 
-  link.dailyHistory = link.dailyHistory && typeof link.dailyHistory === 'object' ? link.dailyHistory : {};
+  link.browserStats =
+    link.browserStats && typeof link.browserStats === 'object' ? link.browserStats : {};
+  link.browserStats[det.browser] = (link.browserStats[det.browser] || 0) + 1;
+
+  link.dailyHistory =
+    link.dailyHistory && typeof link.dailyHistory === 'object' ? link.dailyHistory : {};
   link.dailyHistory[isoToday] = (link.dailyHistory[isoToday] || 0) + 1;
 
   // Keep dailyHistory compact (last 35 days)
@@ -331,71 +803,147 @@ async function recordLinkHit(link: ServerLink, req: Request) {
     }
   }
 
-  // Resolve healthy destination URL with automatic multi-link failover
-  const pool =
-    Array.isArray(link.urlPool) && link.urlPool.length > 0
-      ? link.urlPool
-      : [link.destinationUrl];
-  const startIdx = isRotating ? prevClicks % pool.length : 0;
-  const ordered = Array.from({ length: pool.length }, (_, k) => pool[(startIdx + k) % pool.length]);
-
   const prevHealthSweepAt = link.lastHealthCheckAt || 0;
   const brokenSet = new Set(Array.isArray(link.brokenUrls) ? link.brokenUrls : []);
   const healthMap =
     link.urlHealth && typeof link.urlHealth === 'object' ? { ...link.urlHealth } : {};
   const skippedBroken: string[] = [];
-  const deferredBrokenCandidates: string[] = [];
-  let chosenBaseUrl = '';
 
-  for (const candidate of ordered) {
+  const checkSingleCandidate = async (candidate: string): Promise<boolean> => {
     const cached = healthMap[candidate];
     if (cached && cached.status === 'healthy' && now - cached.checkedAt < 25000) {
-      chosenBaseUrl = candidate;
       brokenSet.delete(candidate);
-      break;
+      return true;
     }
     if (cached && cached.status === 'broken' && now - cached.checkedAt < 60000) {
       brokenSet.add(candidate);
       skippedBroken.push(candidate);
-      deferredBrokenCandidates.push(candidate);
-      continue;
+      return false;
     }
-
     const result = await checkDestinationUrlHealth(candidate);
     healthMap[candidate] = result;
     if (result.status === 'healthy') {
       brokenSet.delete(candidate);
-      chosenBaseUrl = candidate;
-      break;
-    } else {
-      brokenSet.add(candidate);
-      skippedBroken.push(candidate);
+      return true;
+    }
+    brokenSet.add(candidate);
+    skippedBroken.push(candidate);
+    return false;
+  };
+
+  let chosenBaseUrl = '';
+  let routeSource: 'geo' | 'device' | 'pool' = 'pool';
+  let routeDetail = '';
+
+  // 1. Check Geo-Targeting Rule first
+  const matchedGeoRule =
+    geo.code && Array.isArray(link.geoRules)
+      ? link.geoRules.find((r) => r.countryCode.toUpperCase() === geo.code)
+      : undefined;
+  if (matchedGeoRule?.url) {
+    const healthy = await checkSingleCandidate(matchedGeoRule.url);
+    if (healthy) {
+      chosenBaseUrl = matchedGeoRule.url;
+      routeSource = 'geo';
+      routeDetail = geo.code;
     }
   }
 
-  // If every URL was skipped from recent broken cache, re-probe them in case one recovered
-  if (!chosenBaseUrl && deferredBrokenCandidates.length > 0) {
-    for (const candidate of deferredBrokenCandidates) {
-      const result = await checkDestinationUrlHealth(candidate);
-      healthMap[candidate] = result;
-      if (result.status === 'healthy') {
-        brokenSet.delete(candidate);
-        chosenBaseUrl = candidate;
-        break;
+  // 2. Check Device-Targeting Rule next (Android / iOS / Desktop)
+  if (!chosenBaseUrl && link.deviceRules && typeof link.deviceRules === 'object') {
+    const deviceTargetUrl = link.deviceRules[det.os];
+    if (deviceTargetUrl) {
+      const healthy = await checkSingleCandidate(deviceTargetUrl);
+      if (healthy) {
+        chosenBaseUrl = deviceTargetUrl;
+        routeSource = 'device';
+        routeDetail = det.os;
       }
     }
   }
 
-  const failoverUsed = Boolean(chosenBaseUrl && skippedBroken.length > 0);
+  // 3. Fallback to Healthy Multi-URL Pool rotation (Weighted A/B Split or Equal Round-Robin)
+  const pool =
+    Array.isArray(link.urlPool) && link.urlPool.length > 0
+      ? link.urlPool
+      : [link.destinationUrl];
+
+  const weightMap =
+    link.urlWeights && typeof link.urlWeights === 'object' ? link.urlWeights : {};
+  const hasCustomWeights =
+    pool.length > 1 &&
+    Object.keys(weightMap).length > 0 &&
+    pool.some((u) => Number(weightMap[u] || 0) > 0);
+
   if (!chosenBaseUrl) {
-    chosenBaseUrl = ordered[0] || link.destinationUrl;
+    const startIdx = isRotating ? prevClicks % pool.length : 0;
+    let ordered: string[];
+    if (isRotating && hasCustomWeights) {
+      const statsMap =
+        link.urlClickStats && typeof link.urlClickStats === 'object' ? link.urlClickStats : {};
+      ordered = [...pool].sort((a, b) => {
+        const wA = Math.max(1, Number(weightMap[a] || 1));
+        const wB = Math.max(1, Number(weightMap[b] || 1));
+        const ratioA = Number(statsMap[a] || 0) / wA;
+        const ratioB = Number(statsMap[b] || 0) / wB;
+        if (Math.abs(ratioA - ratioB) > 1e-6) return ratioA - ratioB;
+        const idxA = (pool.indexOf(a) - startIdx + pool.length) % pool.length;
+        const idxB = (pool.indexOf(b) - startIdx + pool.length) % pool.length;
+        return idxA - idxB;
+      });
+    } else {
+      ordered = Array.from({ length: pool.length }, (_, k) => pool[(startIdx + k) % pool.length]);
+    }
+    const deferredBrokenCandidates: string[] = [];
+
+    for (const candidate of ordered) {
+      const cached = healthMap[candidate];
+      if (cached && cached.status === 'broken' && now - cached.checkedAt < 60000) {
+        brokenSet.add(candidate);
+        skippedBroken.push(candidate);
+        deferredBrokenCandidates.push(candidate);
+        continue;
+      }
+      const healthy = await checkSingleCandidate(candidate);
+      if (healthy) {
+        chosenBaseUrl = candidate;
+        break;
+      }
+    }
+
+    if (!chosenBaseUrl && deferredBrokenCandidates.length > 0) {
+      for (const candidate of deferredBrokenCandidates) {
+        const result = await checkDestinationUrlHealth(candidate);
+        healthMap[candidate] = result;
+        if (result.status === 'healthy') {
+          brokenSet.delete(candidate);
+          chosenBaseUrl = candidate;
+          break;
+        }
+      }
+    }
+
+    if (!chosenBaseUrl) {
+      chosenBaseUrl = ordered[0] || link.destinationUrl;
+    }
+  }
+
+  const failoverUsed = Boolean(chosenBaseUrl && skippedBroken.length > 0);
+  if (routeSource === 'pool') {
+    routeDetail = failoverUsed ? 'failover' : hasCustomWeights ? 'split' : '';
+  }
+
+  if (chosenBaseUrl) {
+    link.urlClickStats =
+      link.urlClickStats && typeof link.urlClickStats === 'object' ? link.urlClickStats : {};
+    link.urlClickStats[chosenBaseUrl] = (link.urlClickStats[chosenBaseUrl] || 0) + 1;
   }
 
   link.brokenUrls = Array.from(brokenSet);
   link.urlHealth = healthMap;
   link.lastHealthCheckAt = now;
 
-  if (pool.length > 1 && now - prevHealthSweepAt > 60000) {
+  if (collectAllLinkUrls(link).length > 1 && now - prevHealthSweepAt > 60000) {
     void refreshLinkPoolHealthBackground(link.id);
   }
 
@@ -406,7 +954,9 @@ async function recordLinkHit(link: ServerLink, req: Request) {
     prevClicks,
     false
   );
-  link.destinationUrl = mainHitUrl;
+  if (routeSource === 'pool') {
+    link.destinationUrl = mainHitUrl;
+  }
 
   const interval = Math.max(1, Number.parseInt(String(db.adConfig.clickInterval), 10) || 3);
   const nextCycle = (link.cycleCounter || 0) + 1;
@@ -440,8 +990,12 @@ async function recordLinkHit(link: ServerLink, req: Request) {
     ownerEmail: link.userEmail,
     shortKey: link.shortKey,
     targetUrl: mainHitUrl,
-    country: countryLabel,
-    device: deviceType,
+    country: geo.label,
+    device: det.deviceType,
+    os: det.os,
+    browser: det.browser,
+    routeSource,
+    routeDetail,
     adTriggered: triggerAd,
     failoverUsed,
     brokenUrlsFound: skippedBroken.length ? skippedBroken : undefined,
@@ -450,6 +1004,8 @@ async function recordLinkHit(link: ServerLink, req: Request) {
 
   saveDatabase();
   return {
+    botBlocked: false,
+    botRedirectUrl: '',
     mainHitUrl,
     sponsorUrl: triggerAd ? sponsorUrl : '',
     triggerAd,
@@ -489,7 +1045,32 @@ async function handleShortRedirect(
   res: Response,
   link: ServerLink
 ): Promise<void> {
-  const { mainHitUrl, sponsorUrl, triggerAd } = await recordLinkHit(link, req);
+  const { botBlocked, botRedirectUrl, mainHitUrl, sponsorUrl, triggerAd } = await recordLinkHit(
+    link,
+    req
+  );
+  if (botBlocked) {
+    if (botRedirectUrl) {
+      res.redirect(302, botRedirectUrl);
+      return;
+    }
+    res
+      .status(403)
+      .setHeader('Content-Type', 'text/html; charset=utf-8')
+      .setHeader('Cache-Control', 'no-store, no-cache, must-revalidate')
+      .send(`<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><title>Access Restricted</title></head>
+<body style="font-family:system-ui,sans-serif;background:#f8fafc;color:#0f172a;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;">
+  <div style="background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:28px;max-width:420px;text-align:center;box-shadow:0 10px 25px rgba(15,23,42,0.08);">
+    <div style="font-size:28px;margin-bottom:8px;">🛡️</div>
+    <h1 style="font-size:17px;font-weight:800;margin:0 0 6px;">Automated Traffic Blocked</h1>
+    <p style="font-size:13px;color:#64748b;margin:0;">This link is protected by Bot &amp; Fake Traffic Shield.</p>
+  </div>
+</body>
+</html>`);
+    return;
+  }
   if (!triggerAd || !sponsorUrl) {
     res.redirect(302, mainHitUrl);
     return;
@@ -580,6 +1161,27 @@ async function startServer() {
       return;
     }
     await handleShortRedirect(req, res, link);
+  });
+
+  // Brand Security: Hide Dashboard & Console APIs when accessed via a Custom Redirect Domain
+  app.use((req: AuthedRequest, res, next) => {
+    if (!isCustomDomainStealthRequest(req)) {
+      next();
+      return;
+    }
+    if (req.method === 'GET' && !req.path.startsWith('/api/')) {
+      const slugCandidate = req.path.replace(/^\/+/, '').split('/')[0] || '';
+      if (
+        slugCandidate &&
+        !slugCandidate.includes('.') &&
+        !RESERVED_SLUGS.has(slugCandidate.toLowerCase()) &&
+        db.links.some((l) => l.shortKey.toLowerCase() === slugCandidate.toLowerCase())
+      ) {
+        next();
+        return;
+      }
+    }
+    sendCustomDomainStealthResponse(req, res);
   });
 
   // Auth: Login
@@ -692,33 +1294,48 @@ async function startServer() {
 
     const baseUrl = getRequestBaseUrl(req);
     const isAdmin = user.role === 'admin';
-    const visibleLinks = isAdmin
-      ? db.links
-      : db.links.filter((l) => l.userEmail.toLowerCase() === user.email.toLowerCase());
-
-    const userVisibleLinks = db.links.filter(
-      (l) => l.userEmail.toLowerCase() === user.email.toLowerCase()
+    const workspaceEmail = getWorkspaceOwnerEmail(user);
+    const workspaceLinks = db.links.filter(
+      (l) => getLinkWorkspaceEmail(l) === workspaceEmail
     );
+    const visibleLinks = isAdmin ? db.links : workspaceLinks;
+    const workspaceLinkIds = new Set(workspaceLinks.map((l) => l.id));
 
     const userRecentHits = (db.recentHits || [])
-      .filter((h) => h.ownerEmail.toLowerCase() === user.email.toLowerCase())
+      .filter(
+        (h) =>
+          workspaceLinkIds.has(h.linkId) ||
+          h.ownerEmail.toLowerCase() === workspaceEmail ||
+          h.ownerEmail.toLowerCase() === user.email.toLowerCase()
+      )
       .slice(0, 30);
+
+    const workspaceDomains = (db.customDomains || []).filter(
+      (d) => d.workspaceOwner.toLowerCase() === workspaceEmail
+    );
+    const workspaceMembers = db.users
+      .filter((u) => (u.teamOwnerEmail || '').toLowerCase() === workspaceEmail)
+      .map((u) => sanitizeUserForClient(u));
 
     res.json({
       user: sanitizeUserForClient(user),
       rotateEnabled: user.rotateEnabled !== false,
       links: visibleLinks.map((l) => serializeLinkForClient(l, baseUrl)),
-      analytics: computeAnalytics(userVisibleLinks),
+      customDomains: workspaceDomains,
+      teamMembers: workspaceMembers,
+      analytics: computeAnalytics(workspaceLinks),
       recentHits: userRecentHits,
       adminRecentHits: isAdmin ? (db.recentHits || []).slice(0, 50) : [],
       noticeBanner: db.noticeBanner,
+      healthMonitor: sanitizeHealthMonitorForClient(db.healthMonitor, isAdmin),
+      brandSecurity: db.brandSecurity,
       adConfig: isAdmin
         ? db.adConfig
         : {
             enabled: db.adConfig.enabled,
             clickInterval: db.adConfig.clickInterval,
           },
-      users: isAdmin ? db.users.map(sanitizeUserForClient) : [],
+      users: isAdmin ? db.users.map((u) => sanitizeUserForClient(u)) : [],
       codes: isAdmin ? db.codes : [],
     });
   });
@@ -748,6 +1365,10 @@ async function startServer() {
       });
       return;
     }
+    if (!hasTeamPermission(user, 'canCreateLinks')) {
+      res.status(403).json({ error: 'Your team role does not allow creating links.' });
+      return;
+    }
     const body = req.body as {
       genMode?: unknown;
       rawDest?: unknown;
@@ -758,6 +1379,12 @@ async function startServer() {
       note?: unknown;
       routeMode?: unknown;
       qty?: unknown;
+      customDomain?: unknown;
+      urlWeights?: unknown;
+      geoRules?: unknown;
+      deviceRules?: unknown;
+      blockBots?: unknown;
+      botRedirectUrl?: unknown;
     };
 
     const genMode = body.genMode === 'bulk' ? 'bulk' : 'single';
@@ -790,6 +1417,30 @@ async function startServer() {
           : 'general';
     }
 
+    const workspaceOwner = getWorkspaceOwnerEmail(user);
+    const requestedDomain =
+      typeof body.customDomain === 'string' ? normalizeCustomDomain(body.customDomain) : '';
+    let resolvedDomain = '';
+    if (requestedDomain) {
+      const allowed = (db.customDomains || []).find(
+        (d) =>
+          d.workspaceOwner.toLowerCase() === workspaceOwner &&
+          d.domain.toLowerCase() === requestedDomain.toLowerCase()
+      );
+      if (!allowed) {
+        res.status(400).json({ error: 'Selected custom domain is not added to your workspace.' });
+        return;
+      }
+      resolvedDomain = allowed.domain;
+    }
+
+    const urlWeights = sanitizeUrlWeights(body.urlWeights, poolList);
+    const geoRules: GeoRedirectRule[] = sanitizeGeoRules(body.geoRules);
+    const deviceRules: DeviceRedirectRules = sanitizeDeviceRules(body.deviceRules);
+    const blockBots = Boolean(body.blockBots);
+    const botRedirectUrl =
+      typeof body.botRedirectUrl === 'string' ? normalizeUrl(body.botRedirectUrl) : '';
+
     const customSlugRaw =
       typeof body.customSlug === 'string'
         ? body.customSlug.trim().replace(/[^a-zA-Z0-9-_]/g, '').slice(0, 40)
@@ -798,9 +1449,17 @@ async function startServer() {
     const parsedQty = Math.min(50, Math.max(1, Number.parseInt(String(body.qty ?? 1), 10) || 1));
     const countToCreate = genMode === 'bulk' ? 1 : parsedQty;
 
-    // Immediately verify URL pool health so any already-broken URLs are flagged on the dashboard
-    const initialHealth = await checkUrlsHealthBatch(poolList, 10);
-    const initialBroken = poolList.filter((u) => initialHealth[u]?.status === 'broken');
+    const allUrlsToVerify = Array.from(
+      new Set([
+        ...poolList,
+        ...geoRules.map((r) => r.url),
+        ...(Object.values(deviceRules).filter(Boolean) as string[]),
+      ])
+    );
+
+    // Immediately verify URL pool + targeting rule health so any already-broken URLs are flagged
+    const initialHealth = await checkUrlsHealthBatch(allUrlsToVerify, 10);
+    const initialBroken = allUrlsToVerify.filter((u) => initialHealth[u]?.status === 'broken');
     const healthyPool = poolList.filter((u) => initialHealth[u]?.status !== 'broken');
     const activePool = healthyPool.length > 0 ? healthyPool : poolList;
 
@@ -823,9 +1482,13 @@ async function startServer() {
         id: `lnk_${now}_${i}_${randId(4)}`,
         userEmail: user.email,
         userName: user.name,
+        workspaceOwner,
+        customDomain: resolvedDomain,
         shortKey: slug,
         routeMode,
         urlPool: poolList,
+        urlWeights,
+        urlClickStats: {},
         rotateItem: true,
         destinationUrl: mainTarget,
         campaignTag: tag,
@@ -839,6 +1502,11 @@ async function startServer() {
         adminTodayDate: today,
         cycleCounter: 0,
         lastCountry: null,
+        geoRules,
+        deviceRules,
+        blockBots,
+        botRedirectUrl,
+        botsBlocked: 0,
         brokenUrls: [...initialBroken],
         urlHealth: { ...initialHealth },
         lastHealthCheckAt: now,
@@ -857,16 +1525,16 @@ async function startServer() {
     });
   });
 
-  // Bulk Check Health for all user links
+  // Bulk Check Health for all user workspace links
   app.post('/api/linkpro/links/check-all-health', requireAuth, async (req: AuthedRequest, res) => {
     const user = req.authUser!;
+    const workspaceEmail = getWorkspaceOwnerEmail(user);
     const targetLinks = db.links.filter(
-      (l) => l.userEmail.toLowerCase() === user.email.toLowerCase()
+      (l) => getLinkWorkspaceEmail(l) === workspaceEmail
     );
     const allUrls = new Set<string>();
     for (const l of targetLinks) {
-      const pool = Array.isArray(l.urlPool) && l.urlPool.length > 0 ? l.urlPool : [l.destinationUrl];
-      for (const u of pool) {
+      for (const u of collectAllLinkUrls(l)) {
         if (u) allUrls.add(u);
       }
     }
@@ -881,16 +1549,17 @@ async function startServer() {
         Array.isArray(link.urlPool) && link.urlPool.length > 0
           ? link.urlPool
           : [link.destinationUrl];
+      const allLinkUrls = collectAllLinkUrls(link);
       const nextHealth: Record<string, UrlHealthStatus> = {};
       const nextBroken: string[] = [];
       let firstHealthy = '';
-      for (const u of pool) {
+      for (const u of allLinkUrls) {
         const st = healthResults[u];
         if (st) {
           nextHealth[u] = st;
           if (st.status === 'broken') {
             nextBroken.push(u);
-          } else if (!firstHealthy) {
+          } else if (!firstHealthy && pool.includes(u)) {
             firstHealthy = u;
           }
         }
@@ -932,7 +1601,7 @@ async function startServer() {
       res.status(404).json({ error: 'Link not found.' });
       return;
     }
-    if (user.role !== 'admin' && link.userEmail.toLowerCase() !== user.email.toLowerCase()) {
+    if (user.role !== 'admin' && getLinkWorkspaceEmail(link) !== getWorkspaceOwnerEmail(user)) {
       res.status(403).json({ error: 'Access denied.' });
       return;
     }
@@ -945,7 +1614,7 @@ async function startServer() {
     });
   });
 
-  // On-demand Health Check for all URLs in a Link Pool
+  // On-demand Health Check for all URLs in a Link Pool & Rules
   app.post('/api/linkpro/links/:id/check-health', requireAuth, async (req: AuthedRequest, res) => {
     const user = req.authUser!;
     const link = db.links.find((l) => l.id === req.params.id);
@@ -953,7 +1622,7 @@ async function startServer() {
       res.status(404).json({ error: 'Link not found.' });
       return;
     }
-    if (user.role !== 'admin' && link.userEmail.toLowerCase() !== user.email.toLowerCase()) {
+    if (user.role !== 'admin' && getLinkWorkspaceEmail(link) !== getWorkspaceOwnerEmail(user)) {
       res.status(403).json({ error: 'Access denied.' });
       return;
     }
@@ -962,19 +1631,20 @@ async function startServer() {
       Array.isArray(link.urlPool) && link.urlPool.length > 0
         ? link.urlPool
         : [link.destinationUrl];
+    const allLinkUrls = collectAllLinkUrls(link);
 
-    const batchResults = await checkUrlsHealthBatch(pool, 10);
+    const batchResults = await checkUrlsHealthBatch(allLinkUrls, 10);
     const nextHealth: Record<string, UrlHealthStatus> = {};
     const nextBroken: string[] = [];
     let firstHealthy = '';
 
-    for (const url of pool) {
+    for (const url of allLinkUrls) {
       const status = batchResults[url];
       if (!status) continue;
       nextHealth[url] = status;
       if (status.status === 'broken') {
         nextBroken.push(url);
-      } else if (!firstHealthy) {
+      } else if (!firstHealthy && pool.includes(url)) {
         firstHealthy = url;
       }
     }
@@ -995,7 +1665,7 @@ async function startServer() {
     saveDatabase();
     const baseUrl = getRequestBaseUrl(req);
     res.json({
-      checkedCount: pool.length,
+      checkedCount: allLinkUrls.length,
       brokenCount: nextBroken.length,
       link: serializeLinkForClient(link, baseUrl),
     });
@@ -1011,12 +1681,16 @@ async function startServer() {
       });
       return;
     }
+    if (!hasTeamPermission(user, 'canEditLinks')) {
+      res.status(403).json({ error: 'Your team role does not allow editing links.' });
+      return;
+    }
     const link = db.links.find((l) => l.id === req.params.id);
     if (!link) {
       res.status(404).json({ error: 'Link not found.' });
       return;
     }
-    if (user.role !== 'admin' && link.userEmail.toLowerCase() !== user.email.toLowerCase()) {
+    if (user.role !== 'admin' && getLinkWorkspaceEmail(link) !== getWorkspaceOwnerEmail(user)) {
       res.status(403).json({ error: 'Access denied.' });
       return;
     }
@@ -1026,7 +1700,7 @@ async function startServer() {
     res.json({ link: serializeLinkForClient(link, baseUrl) });
   });
 
-  // Edit link (including deleting or replacing broken URLs)
+  // Edit link (including deleting/replacing broken URLs, A/B weights, custom domain, and Geo/Device/Bot rules)
   app.patch('/api/linkpro/links/:id', requireAuth, async (req: AuthedRequest, res) => {
     const user = req.authUser!;
     if (!isVipActive(user)) {
@@ -1036,12 +1710,16 @@ async function startServer() {
       });
       return;
     }
+    if (!hasTeamPermission(user, 'canEditLinks')) {
+      res.status(403).json({ error: 'Your team role does not allow editing links.' });
+      return;
+    }
     const link = db.links.find((l) => l.id === req.params.id);
     if (!link) {
       res.status(404).json({ error: 'Link not found.' });
       return;
     }
-    if (user.role !== 'admin' && link.userEmail.toLowerCase() !== user.email.toLowerCase()) {
+    if (user.role !== 'admin' && getLinkWorkspaceEmail(link) !== getWorkspaceOwnerEmail(user)) {
       res.status(403).json({ error: 'Access denied.' });
       return;
     }
@@ -1052,6 +1730,12 @@ async function startServer() {
       rotateItem?: unknown;
       campaignTag?: unknown;
       note?: unknown;
+      customDomain?: unknown;
+      urlWeights?: unknown;
+      geoRules?: unknown;
+      deviceRules?: unknown;
+      blockBots?: unknown;
+      botRedirectUrl?: unknown;
     };
 
     const pool = parseMultiUrls(typeof body.rawDest === 'string' ? body.rawDest : '');
@@ -1065,16 +1749,63 @@ async function startServer() {
     const nextRot = Boolean(body.rotateItem);
     const rotateOn = user.rotateEnabled !== false && nextRot;
 
+    const workspaceOwner = getLinkWorkspaceEmail(link);
+    let nextCustomDomain = link.customDomain || '';
+    if (body.customDomain !== undefined) {
+      const requested =
+        typeof body.customDomain === 'string' ? normalizeCustomDomain(body.customDomain) : '';
+      if (!requested) {
+        nextCustomDomain = '';
+      } else {
+        const allowed = (db.customDomains || []).find(
+          (d) =>
+            d.workspaceOwner.toLowerCase() === workspaceOwner &&
+            d.domain.toLowerCase() === requested.toLowerCase()
+        );
+        if (!allowed) {
+          res.status(400).json({ error: 'Selected custom domain is not added to this workspace.' });
+          return;
+        }
+        nextCustomDomain = allowed.domain;
+      }
+    }
+
+    const nextUrlWeights =
+      body.urlWeights !== undefined
+        ? sanitizeUrlWeights(body.urlWeights, pool)
+        : sanitizeUrlWeights(link.urlWeights, pool);
+
+    const nextGeoRules =
+      body.geoRules !== undefined ? sanitizeGeoRules(body.geoRules) : link.geoRules || [];
+    const nextDeviceRules =
+      body.deviceRules !== undefined
+        ? sanitizeDeviceRules(body.deviceRules)
+        : link.deviceRules || {};
+    const nextBlockBots =
+      body.blockBots !== undefined ? Boolean(body.blockBots) : Boolean(link.blockBots);
+    const nextBotRedirectUrl =
+      body.botRedirectUrl !== undefined
+        ? normalizeUrl(typeof body.botRedirectUrl === 'string' ? body.botRedirectUrl : '')
+        : link.botRedirectUrl || '';
+
+    const allUrlsToVerify = Array.from(
+      new Set([
+        ...pool,
+        ...nextGeoRules.map((r) => r.url),
+        ...(Object.values(nextDeviceRules).filter(Boolean) as string[]),
+      ])
+    );
+
     const prevHealth = link.urlHealth && typeof link.urlHealth === 'object' ? link.urlHealth : {};
     const now = Date.now();
-    const urlsToVerify = pool.filter(
+    const urlsToVerify = allUrlsToVerify.filter(
       (u) => !prevHealth[u] || now - (prevHealth[u].checkedAt || 0) > 60000
     );
     const freshResults = urlsToVerify.length ? await checkUrlsHealthBatch(urlsToVerify, 10) : {};
 
     const nextHealth: Record<string, UrlHealthStatus> = {};
     const nextBroken: string[] = [];
-    for (const u of pool) {
+    for (const u of allUrlsToVerify) {
       const status = freshResults[u] || prevHealth[u];
       if (status) {
         nextHealth[u] = status;
@@ -1096,7 +1827,13 @@ async function startServer() {
 
     link.routeMode = nextMode;
     link.urlPool = pool;
+    link.urlWeights = nextUrlWeights;
+    link.customDomain = nextCustomDomain;
     link.rotateItem = nextRot;
+    link.geoRules = nextGeoRules;
+    link.deviceRules = nextDeviceRules;
+    link.blockBots = nextBlockBots;
+    link.botRedirectUrl = nextBotRedirectUrl;
     link.brokenUrls = nextBroken;
     link.urlHealth = nextHealth;
     link.lastHealthCheckAt = now;
@@ -1115,19 +1852,506 @@ async function startServer() {
   // Delete link
   app.delete('/api/linkpro/links/:id', requireAuth, (req: AuthedRequest, res) => {
     const user = req.authUser!;
+    if (!hasTeamPermission(user, 'canDeleteLinks')) {
+      res.status(403).json({ error: 'Your team role does not allow deleting links.' });
+      return;
+    }
     const idx = db.links.findIndex((l) => l.id === req.params.id);
     if (idx === -1) {
       res.status(404).json({ error: 'Link not found.' });
       return;
     }
     const link = db.links[idx];
-    if (user.role !== 'admin' && link.userEmail.toLowerCase() !== user.email.toLowerCase()) {
+    if (user.role !== 'admin' && getLinkWorkspaceEmail(link) !== getWorkspaceOwnerEmail(user)) {
       res.status(403).json({ error: 'Access denied.' });
       return;
     }
     db.links.splice(idx, 1);
     saveDatabase();
     res.json({ ok: true });
+  });
+
+  // Team Management: Add Team Member
+  app.post('/api/linkpro/team/members', requireAuth, (req: AuthedRequest, res) => {
+    const user = req.authUser!;
+    if (!isVipActive(user)) {
+      res.status(403).json({ code: 'VIP_EXPIRED', error: 'VIP access required to add team members.' });
+      return;
+    }
+    if (!canManageTeam(user)) {
+      res.status(403).json({ error: 'Only the workspace owner or manager can add team members.' });
+      return;
+    }
+
+    const body = req.body as {
+      name?: unknown;
+      email?: unknown;
+      password?: unknown;
+      teamRole?: unknown;
+      teamPermissions?: Partial<TeamPermissions>;
+    };
+    if (typeof body.email !== 'string' || typeof body.password !== 'string') {
+      res.status(400).json({ error: 'Member login/email and password are required.' });
+      return;
+    }
+    const idVal = body.email.trim().toLowerCase().slice(0, 120);
+    if (!idVal || !body.password || body.password.length < 3 || body.password.length > 120) {
+      res.status(400).json({ error: 'Valid login/email and password (3-120 chars) required.' });
+      return;
+    }
+    if (db.users.some((u) => u.email.toLowerCase() === idVal)) {
+      res.status(409).json({ error: 'An account with this login/email already exists.' });
+      return;
+    }
+
+    const workspaceEmail = getWorkspaceOwnerEmail(user);
+    const ownerUser = db.users.find((u) => u.email.toLowerCase() === workspaceEmail) || user;
+    const roleChoice: TeamRole = body.teamRole === 'manager' ? 'manager' : 'member';
+    const permsInput = body.teamPermissions && typeof body.teamPermissions === 'object' ? body.teamPermissions : {};
+    const teamPermissions: TeamPermissions = {
+      canCreateLinks: permsInput.canCreateLinks !== false,
+      canEditLinks: permsInput.canEditLinks !== false,
+      canDeleteLinks: Boolean(permsInput.canDeleteLinks),
+      canManageDomains: Boolean(permsInput.canManageDomains),
+    };
+
+    const now = Date.now();
+    const cleanName =
+      typeof body.name === 'string' && body.name.trim()
+        ? body.name.trim().slice(0, 60)
+        : idVal.split('@')[0] || idVal;
+
+    const newMember: ServerUser = {
+      id: `usr_${now}_${randId(4)}`,
+      email: idVal,
+      passwordHash: hashPassword(body.password),
+      name: cleanName,
+      role: 'user',
+      planName: `Team (${ownerUser.planName})`,
+      planExpiresAt: ownerUser.planExpiresAt,
+      createdAt: now,
+      isBanned: false,
+      sessionToken: randToken(),
+      rotateEnabled: ownerUser.rotateEnabled !== false,
+      teamOwnerEmail: workspaceEmail,
+      teamRole: roleChoice,
+      teamPermissions,
+    };
+
+    db.users.unshift(newMember);
+    saveDatabase();
+
+    const teamMembers = db.users
+      .filter((u) => (u.teamOwnerEmail || '').toLowerCase() === workspaceEmail)
+      .map((u) => sanitizeUserForClient(u));
+    res.status(201).json({ member: sanitizeUserForClient(newMember), teamMembers });
+  });
+
+  // Team Management: Update Team Member permissions, password, role, or ban
+  app.patch('/api/linkpro/team/members/:id', requireAuth, (req: AuthedRequest, res) => {
+    const user = req.authUser!;
+    if (!canManageTeam(user)) {
+      res.status(403).json({ error: 'Only the workspace owner or manager can update team members.' });
+      return;
+    }
+    const workspaceEmail = getWorkspaceOwnerEmail(user);
+    const member = db.users.find(
+      (u) => u.id === req.params.id && (u.teamOwnerEmail || '').toLowerCase() === workspaceEmail
+    );
+    if (!member) {
+      res.status(404).json({ error: 'Team member not found in this workspace.' });
+      return;
+    }
+
+    const body = req.body as {
+      name?: unknown;
+      password?: unknown;
+      teamRole?: unknown;
+      teamPermissions?: Partial<TeamPermissions>;
+      isBanned?: unknown;
+    };
+
+    if (typeof body.name === 'string' && body.name.trim()) {
+      member.name = body.name.trim().slice(0, 60);
+    }
+    if (typeof body.password === 'string' && body.password.trim()) {
+      if (body.password.length < 3 || body.password.length > 120) {
+        res.status(400).json({ error: 'Password must be 3-120 characters.' });
+        return;
+      }
+      member.passwordHash = hashPassword(body.password);
+      member.sessionToken = null;
+    }
+    if (body.teamRole === 'manager' || body.teamRole === 'member') {
+      member.teamRole = body.teamRole;
+    }
+    if (body.teamPermissions && typeof body.teamPermissions === 'object') {
+      const cur = sanitizeUserForClient(member).teamPermissions;
+      member.teamPermissions = {
+        canCreateLinks:
+          body.teamPermissions.canCreateLinks !== undefined
+            ? Boolean(body.teamPermissions.canCreateLinks)
+            : cur.canCreateLinks,
+        canEditLinks:
+          body.teamPermissions.canEditLinks !== undefined
+            ? Boolean(body.teamPermissions.canEditLinks)
+            : cur.canEditLinks,
+        canDeleteLinks:
+          body.teamPermissions.canDeleteLinks !== undefined
+            ? Boolean(body.teamPermissions.canDeleteLinks)
+            : cur.canDeleteLinks,
+        canManageDomains:
+          body.teamPermissions.canManageDomains !== undefined
+            ? Boolean(body.teamPermissions.canManageDomains)
+            : cur.canManageDomains,
+      };
+    }
+    if (typeof body.isBanned === 'boolean') {
+      member.isBanned = body.isBanned;
+      if (member.isBanned) {
+        member.banReason = 'Disabled by Workspace Owner.';
+        member.sessionToken = null;
+      } else {
+        member.banReason = '';
+      }
+    }
+
+    saveDatabase();
+    const teamMembers = db.users
+      .filter((u) => (u.teamOwnerEmail || '').toLowerCase() === workspaceEmail)
+      .map((u) => sanitizeUserForClient(u));
+    res.json({ member: sanitizeUserForClient(member), teamMembers });
+  });
+
+  // Team Management: Remove Team Member (keeps workspace links intact)
+  app.delete('/api/linkpro/team/members/:id', requireAuth, (req: AuthedRequest, res) => {
+    const user = req.authUser!;
+    if (!canManageTeam(user)) {
+      res.status(403).json({ error: 'Only the workspace owner or manager can remove team members.' });
+      return;
+    }
+    const workspaceEmail = getWorkspaceOwnerEmail(user);
+    const idx = db.users.findIndex(
+      (u) => u.id === req.params.id && (u.teamOwnerEmail || '').toLowerCase() === workspaceEmail
+    );
+    if (idx === -1) {
+      res.status(404).json({ error: 'Team member not found.' });
+      return;
+    }
+    db.users.splice(idx, 1);
+    saveDatabase();
+    const teamMembers = db.users
+      .filter((u) => (u.teamOwnerEmail || '').toLowerCase() === workspaceEmail)
+      .map((u) => sanitizeUserForClient(u));
+    res.json({ ok: true, teamMembers });
+  });
+
+  // Custom Domains: Add shared workspace domain
+  app.post('/api/linkpro/domains', requireAuth, async (req: AuthedRequest, res) => {
+    const user = req.authUser!;
+    if (!isVipActive(user)) {
+      res.status(403).json({ code: 'VIP_EXPIRED', error: 'VIP pass required to add custom domains.' });
+      return;
+    }
+    if (!hasTeamPermission(user, 'canManageDomains')) {
+      res.status(403).json({ error: 'Your team role does not allow managing custom domains.' });
+      return;
+    }
+
+    const body = req.body as { domain?: unknown; isDefault?: unknown };
+    const cleanDomain = normalizeCustomDomain(
+      typeof body.domain === 'string' ? body.domain : ''
+    );
+    if (!cleanDomain) {
+      res.status(400).json({
+        error: 'Please enter a valid domain or subdomain (e.g. go.yourbrand.com).',
+      });
+      return;
+    }
+
+    if (!Array.isArray(db.customDomains)) db.customDomains = [];
+    const workspaceEmail = getWorkspaceOwnerEmail(user);
+    const existing = db.customDomains.find(
+      (d) => d.domain.toLowerCase() === cleanDomain.toLowerCase()
+    );
+    if (existing) {
+      res.status(409).json({
+        error:
+          existing.workspaceOwner.toLowerCase() === workspaceEmail
+            ? 'This custom domain is already added to your workspace.'
+            : 'This custom domain is already registered by another workspace.',
+      });
+      return;
+    }
+
+    const dnsResult = await probeDomainDns(cleanDomain);
+    const workspaceExisting = db.customDomains.filter(
+      (d) => d.workspaceOwner.toLowerCase() === workspaceEmail
+    );
+    const shouldBeDefault = Boolean(body.isDefault) || workspaceExisting.length === 0;
+    if (shouldBeDefault) {
+      for (const d of workspaceExisting) d.isDefault = false;
+    }
+
+    const now = Date.now();
+    const newDomain: ServerCustomDomain = {
+      id: `dom_${now}_${randId(4)}`,
+      domain: cleanDomain,
+      workspaceOwner: workspaceEmail,
+      addedByEmail: user.email,
+      addedByName: user.name,
+      isDefault: shouldBeDefault,
+      dnsStatus: dnsResult.dnsStatus,
+      dnsDetail: dnsResult.dnsDetail,
+      lastCheckedAt: now,
+      createdAt: now,
+    };
+
+    db.customDomains.unshift(newDomain);
+    saveDatabase();
+
+    const customDomains = db.customDomains.filter(
+      (d) => d.workspaceOwner.toLowerCase() === workspaceEmail
+    );
+    res.status(201).json({ domain: newDomain, customDomains });
+  });
+
+  // Custom Domains: Set Default
+  app.post('/api/linkpro/domains/:id/default', requireAuth, (req: AuthedRequest, res) => {
+    const user = req.authUser!;
+    if (!hasTeamPermission(user, 'canManageDomains')) {
+      res.status(403).json({ error: 'Your team role does not allow managing custom domains.' });
+      return;
+    }
+    const workspaceEmail = getWorkspaceOwnerEmail(user);
+    const target = (db.customDomains || []).find(
+      (d) => d.id === req.params.id && d.workspaceOwner.toLowerCase() === workspaceEmail
+    );
+    if (!target) {
+      res.status(404).json({ error: 'Custom domain not found.' });
+      return;
+    }
+    for (const d of db.customDomains) {
+      if (d.workspaceOwner.toLowerCase() === workspaceEmail) {
+        d.isDefault = d.id === target.id;
+      }
+    }
+    saveDatabase();
+    const customDomains = db.customDomains.filter(
+      (d) => d.workspaceOwner.toLowerCase() === workspaceEmail
+    );
+    res.json({ domain: target, customDomains });
+  });
+
+  // Custom Domains: Verify DNS live
+  app.post('/api/linkpro/domains/:id/verify', requireAuth, async (req: AuthedRequest, res) => {
+    const user = req.authUser!;
+    const workspaceEmail = getWorkspaceOwnerEmail(user);
+    const target = (db.customDomains || []).find(
+      (d) => d.id === req.params.id && d.workspaceOwner.toLowerCase() === workspaceEmail
+    );
+    if (!target) {
+      res.status(404).json({ error: 'Custom domain not found.' });
+      return;
+    }
+    const dnsResult = await probeDomainDns(target.domain);
+    target.dnsStatus = dnsResult.dnsStatus;
+    target.dnsDetail = dnsResult.dnsDetail;
+    target.lastCheckedAt = Date.now();
+    saveDatabase();
+    const customDomains = db.customDomains.filter(
+      (d) => d.workspaceOwner.toLowerCase() === workspaceEmail
+    );
+    res.json({ domain: target, customDomains });
+  });
+
+  // Custom Domains: Delete
+  app.delete('/api/linkpro/domains/:id', requireAuth, (req: AuthedRequest, res) => {
+    const user = req.authUser!;
+    if (!hasTeamPermission(user, 'canManageDomains')) {
+      res.status(403).json({ error: 'Your team role does not allow managing custom domains.' });
+      return;
+    }
+    const workspaceEmail = getWorkspaceOwnerEmail(user);
+    const idx = (db.customDomains || []).findIndex(
+      (d) => d.id === req.params.id && d.workspaceOwner.toLowerCase() === workspaceEmail
+    );
+    if (idx === -1) {
+      res.status(404).json({ error: 'Custom domain not found.' });
+      return;
+    }
+    const removed = db.customDomains[idx];
+    db.customDomains.splice(idx, 1);
+
+    // Clear removed customDomain from workspace links so they cleanly fall back to server domain
+    for (const lnk of db.links) {
+      if (
+        getLinkWorkspaceEmail(lnk) === workspaceEmail &&
+        lnk.customDomain?.toLowerCase() === removed.domain.toLowerCase()
+      ) {
+        lnk.customDomain = '';
+      }
+    }
+    if (removed.isDefault) {
+      const nextDom = db.customDomains.find(
+        (d) => d.workspaceOwner.toLowerCase() === workspaceEmail
+      );
+      if (nextDom) nextDom.isDefault = true;
+    }
+
+    saveDatabase();
+    const customDomains = db.customDomains.filter(
+      (d) => d.workspaceOwner.toLowerCase() === workspaceEmail
+    );
+    res.json({ ok: true, customDomains });
+  });
+
+  // Brand Security: Hide dashboard on custom domains (Admin or Team Owner/Manager)
+  app.post('/api/linkpro/brand-security', requireAuth, (req: AuthedRequest, res) => {
+    const user = req.authUser!;
+    if (user.role !== 'admin' && !canManageTeam(user) && !hasTeamPermission(user, 'canManageDomains')) {
+      res.status(403).json({ error: 'Only workspace owners, managers, or admins can update Brand Security.' });
+      return;
+    }
+    const body = req.body as {
+      hideDashboardOnCustomDomains?: unknown;
+      rootAction?: unknown;
+      rootRedirectUrl?: unknown;
+    };
+    const nextHide =
+      typeof body.hideDashboardOnCustomDomains === 'boolean'
+        ? body.hideDashboardOnCustomDomains
+        : db.brandSecurity.hideDashboardOnCustomDomains;
+    const nextAction = body.rootAction === 'redirect' ? 'redirect' : 'blank';
+    const nextUrl =
+      typeof body.rootRedirectUrl === 'string'
+        ? normalizeUrl(body.rootRedirectUrl)
+        : db.brandSecurity.rootRedirectUrl;
+
+    if (nextAction === 'redirect' && !nextUrl) {
+      res.status(400).json({ error: 'Please enter a valid safe Redirect URL when Root Action is set to Redirect.' });
+      return;
+    }
+
+    db.brandSecurity = {
+      hideDashboardOnCustomDomains: nextHide,
+      rootAction: nextAction,
+      rootRedirectUrl: nextUrl,
+    };
+    saveDatabase();
+    res.json({ brandSecurity: db.brandSecurity });
+  });
+
+  // Restore / merge workspace links & domains synced from Cloud Firestore
+  app.post('/api/linkpro/cloud-restore', requireAuth, (req: AuthedRequest, res) => {
+    const user = req.authUser!;
+    const workspaceEmail = getWorkspaceOwnerEmail(user);
+    const body = req.body as {
+      links?: Array<{
+        id?: unknown;
+        shortKey?: unknown;
+        destinationUrl?: unknown;
+        customDomain?: unknown;
+        campaignTag?: unknown;
+        note?: unknown;
+        routeMode?: unknown;
+        rotateItem?: unknown;
+        urlPool?: unknown;
+      }>;
+      domains?: unknown;
+    };
+
+    let restoredDomains = 0;
+    if (Array.isArray(body.domains)) {
+      if (!Array.isArray(db.customDomains)) db.customDomains = [];
+      for (const rawDom of body.domains.slice(0, 50)) {
+        const cleanDom = normalizeCustomDomain(String(rawDom || ''));
+        if (!cleanDom) continue;
+        const already = db.customDomains.some(
+          (d) => d.domain.toLowerCase() === cleanDom.toLowerCase()
+        );
+        if (!already) {
+          const hasDefault = db.customDomains.some(
+            (d) => d.workspaceOwner.toLowerCase() === workspaceEmail && d.isDefault
+          );
+          db.customDomains.unshift({
+            id: `dom_${Date.now()}_${randId(4)}`,
+            domain: cleanDom,
+            workspaceOwner: workspaceEmail,
+            addedByEmail: user.email,
+            addedByName: user.name,
+            isDefault: !hasDefault,
+            dnsStatus: 'pending',
+            dnsDetail: 'Restored from Cloud Sync — verify DNS CNAME/A record.',
+            createdAt: Date.now(),
+          });
+          restoredDomains += 1;
+        }
+      }
+    }
+
+    let restoredLinks = 0;
+    if (Array.isArray(body.links)) {
+      const existingKeys = new Set(db.links.map((l) => l.shortKey.toLowerCase()));
+      for (const item of body.links.slice(0, 100)) {
+        if (!item || typeof item !== 'object') continue;
+        const key =
+          typeof item.shortKey === 'string'
+            ? item.shortKey.trim().replace(/[^a-zA-Z0-9-_]/g, '').slice(0, 40)
+            : '';
+        if (!key || RESERVED_SLUGS.has(key.toLowerCase()) || existingKeys.has(key.toLowerCase())) {
+          continue;
+        }
+        const pool = Array.isArray(item.urlPool)
+          ? item.urlPool.map((u) => normalizeUrl(String(u))).filter(Boolean)
+          : [];
+        const fallbackDest =
+          typeof item.destinationUrl === 'string' ? normalizeUrl(item.destinationUrl) : '';
+        const finalPool = pool.length ? Array.from(new Set(pool)) : fallbackDest ? [fallbackDest] : [];
+        if (!finalPool.length) continue;
+
+        const cleanCustomDom =
+          typeof item.customDomain === 'string' ? normalizeCustomDomain(item.customDomain) : '';
+        const now = Date.now();
+        existingKeys.add(key.toLowerCase());
+        db.links.unshift({
+          id:
+            typeof item.id === 'string' && item.id.trim()
+              ? item.id.trim().slice(0, 64)
+              : `lnk_${now}_${randId(4)}`,
+          userEmail: user.email,
+          userName: user.name,
+          workspaceOwner: workspaceEmail,
+          customDomain: cleanCustomDom,
+          shortKey: key,
+          routeMode: item.routeMode === 'live_redirect_tag' ? 'live_redirect_tag' : 'live_redirect',
+          urlPool: finalPool,
+          rotateItem: item.rotateItem !== false,
+          destinationUrl: finalPool[0],
+          campaignTag:
+            typeof item.campaignTag === 'string' && item.campaignTag.trim()
+              ? item.campaignTag.trim().slice(0, 40)
+              : 'general',
+          note: typeof item.note === 'string' ? item.note.trim().slice(0, 160) : '',
+          status: 'ACTIVE',
+          clicks: 0,
+          todayClicks: 0,
+          userTodayDate: todayKey(),
+          adminClicks: 0,
+          adminTodayShows: 0,
+          adminTodayDate: todayKey(),
+          cycleCounter: 0,
+          lastCountry: null,
+          createdAt: now,
+        });
+        restoredLinks += 1;
+      }
+    }
+
+    if (restoredDomains > 0 || restoredLinks > 0) {
+      saveDatabase();
+    }
+    res.json({ ok: true, restoredLinks, restoredDomains });
   });
 
   // Redeem VIP Voucher
@@ -1234,6 +2458,57 @@ async function startServer() {
     };
     saveDatabase();
     res.json({ noticeBanner: db.noticeBanner });
+  });
+
+  // Admin: Background Auto Health Monitor & Telegram Alert Config
+  app.post('/api/linkpro/admin/health-monitor', requireAdmin, (req, res) => {
+    const body = req.body as {
+      enabled?: unknown;
+      intervalMinutes?: unknown;
+      telegramBotToken?: unknown;
+      telegramChatId?: unknown;
+      clearTelegramToken?: unknown;
+    };
+    if (typeof body.enabled === 'boolean') {
+      db.healthMonitor.enabled = body.enabled;
+    }
+    if (body.intervalMinutes !== undefined) {
+      db.healthMonitor.intervalMinutes = Math.max(
+        1,
+        Math.min(120, Number.parseInt(String(body.intervalMinutes), 10) || 5)
+      );
+    }
+    if (body.clearTelegramToken === true) {
+      db.healthMonitor.telegramBotToken = '';
+    } else if (typeof body.telegramBotToken === 'string' && body.telegramBotToken.trim()) {
+      db.healthMonitor.telegramBotToken = body.telegramBotToken.trim().slice(0, 120);
+    }
+    if (typeof body.telegramChatId === 'string') {
+      db.healthMonitor.telegramChatId = body.telegramChatId.trim().slice(0, 64);
+    }
+    saveDatabase();
+    res.json({ healthMonitor: sanitizeHealthMonitorForClient(db.healthMonitor, true) });
+  });
+
+  // Admin: Trigger Immediate Background Health Sweep
+  app.post('/api/linkpro/admin/health-monitor/run', requireAdmin, async (_req, res) => {
+    const summary = await runFullHealthSweep(true);
+    res.json({
+      summary,
+      healthMonitor: sanitizeHealthMonitorForClient(db.healthMonitor, true),
+    });
+  });
+
+  // Admin: Test Telegram Alert Bot
+  app.post('/api/linkpro/admin/health-monitor/test-telegram', requireAdmin, async (_req, res) => {
+    const result = await sendTelegramAlert(
+      '✅ 19-20 LinkPro: Telegram Auto Health Alert is connected and active!'
+    );
+    if (!result.ok) {
+      res.status(400).json({ error: result.error || 'Failed to send Telegram test alert.' });
+      return;
+    }
+    res.json({ ok: true });
   });
 
   // Admin: Download full JSON Database Backup
@@ -1544,6 +2819,13 @@ async function startServer() {
 
   const onListen = () => {
     console.log(`19-20 LinkPro server running on http://0.0.0.0:${PORT}`);
+    setInterval(() => {
+      if (!db.healthMonitor?.enabled || autoSweepRunning) return;
+      const intervalMs = Math.max(1, db.healthMonitor.intervalMinutes || 5) * 60_000;
+      if (Date.now() - (db.healthMonitor.lastSweepAt || 0) >= intervalMs) {
+        void runFullHealthSweep(false);
+      }
+    }, 60_000);
   };
   if (typeof PORT === 'number') {
     httpServer.listen(PORT, '0.0.0.0', onListen);

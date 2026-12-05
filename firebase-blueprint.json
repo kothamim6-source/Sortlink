@@ -1,0 +1,185 @@
+{
+  "entities": {
+    "UserCloudProfile": {
+      "title": "UserCloudProfile",
+      "description": "Cloud sync profile linking a verified Google account to a LinkPro workspace.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "linkProEmail": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "displayName", "linkProEmail", "createdAt", "updatedAt"]
+    },
+    "SyncedLink": {
+      "title": "SyncedLink",
+      "description": "Smart multi-URL redirect link persisted in Firestore for cloud backup and cross-session recovery.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "shortKey": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "shortUrl": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "destinationUrl": {
+          "type": "string",
+          "maxLength": 2048
+        },
+        "customDomain": {
+          "type": "string",
+          "maxLength": 253
+        },
+        "campaignTag": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "routeMode": {
+          "type": "string",
+          "enum": ["live_redirect", "live_redirect_tag"],
+          "maxLength": 32
+        },
+        "rotateItem": {
+          "type": "boolean"
+        },
+        "urlPool": {
+          "type": "array"
+        },
+        "clicks": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "shortKey",
+        "shortUrl",
+        "destinationUrl",
+        "customDomain",
+        "campaignTag",
+        "note",
+        "routeMode",
+        "rotateItem",
+        "urlPool",
+        "clicks",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SyncedDomain": {
+      "title": "SyncedDomain",
+      "description": "Custom branded redirect domain persisted in Firestore.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "domain": {
+          "type": "string",
+          "maxLength": 253
+        },
+        "isDefault": {
+          "type": "boolean"
+        },
+        "dnsStatus": {
+          "type": "string",
+          "enum": ["pending", "verified", "error"],
+          "maxLength": 24
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "ownerUid", "domain", "isDefault", "dnsStatus", "createdAt", "updatedAt"]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Server-managed marker document granting admin privileges.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        }
+      },
+      "required": ["uid"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserCloudProfile" },
+      "description": "Private cloud sync profile owned by the authenticated user."
+    },
+    "/users/{userId}/links/{linkId}": {
+      "schema": { "$ref": "#/entities/SyncedLink" },
+      "description": "Smart redirect links synced to Firestore for durable persistence."
+    },
+    "/users/{userId}/domains/{domainId}": {
+      "schema": { "$ref": "#/entities/SyncedDomain" },
+      "description": "Custom branded domains synced to Firestore."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Admin role lookup collection."
+    }
+  }
+}

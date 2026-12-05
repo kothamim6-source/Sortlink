@@ -1,8 +1,30 @@
 export type AuthMode = 'login' | 'register';
 export type GeneratorMode = 'single' | 'bulk';
-export type LinkProTab = 'generator' | 'plans' | 'admin';
+export type LinkProTab = 'generator' | 'team' | 'plans' | 'admin';
 export type RouteMode = 'live_redirect' | 'live_redirect_tag';
 export type LinkFilter = 'ALL' | 'ROTATING' | 'HIGH' | 'BROKEN';
+
+export type TeamRole = 'owner' | 'manager' | 'member';
+
+export interface TeamPermissions {
+  canCreateLinks: boolean;
+  canEditLinks: boolean;
+  canDeleteLinks: boolean;
+  canManageDomains: boolean;
+}
+
+export interface LinkProCustomDomain {
+  id: string;
+  domain: string;
+  workspaceOwner: string;
+  addedByEmail: string;
+  addedByName: string;
+  isDefault: boolean;
+  dnsStatus: 'pending' | 'verified' | 'error';
+  dnsDetail: string;
+  lastCheckedAt?: number;
+  createdAt: number;
+}
 
 export interface LinkProUser {
   id: string;
@@ -17,6 +39,10 @@ export interface LinkProUser {
   banReason?: string;
   sessionToken: string | null;
   rotateEnabled?: boolean;
+  teamOwnerEmail?: string;
+  workspaceOwnerEmail?: string;
+  teamRole?: TeamRole;
+  teamPermissions?: TeamPermissions;
 }
 
 export interface UrlHealthStatus {
@@ -26,6 +52,15 @@ export interface UrlHealthStatus {
   checkedAt: number;
 }
 
+export type DeviceTarget = 'android' | 'ios' | 'desktop';
+
+export interface GeoRedirectRule {
+  countryCode: string;
+  url: string;
+}
+
+export type DeviceRedirectRules = Partial<Record<DeviceTarget, string>>;
+
 export interface LinkProHitLog {
   id: string;
   linkId: string;
@@ -34,6 +69,10 @@ export interface LinkProHitLog {
   targetUrl: string;
   country: string;
   device: 'mobile' | 'desktop';
+  os?: DeviceTarget;
+  browser?: string;
+  routeSource?: 'geo' | 'device' | 'pool' | 'bot_blocked';
+  routeDetail?: string;
   adTriggered: boolean;
   failoverUsed: boolean;
   brokenUrlsFound?: string[];
@@ -44,9 +83,14 @@ export interface LinkProLink {
   id: string;
   userEmail: string;
   userName: string;
+  workspaceOwner?: string;
+  customDomain?: string;
+  directUrl?: string;
   shortKey: string;
   routeMode: RouteMode;
   urlPool: string[];
+  urlWeights?: Record<string, number>;
+  urlClickStats?: Record<string, number>;
   rotateItem: boolean;
   shortUrl: string;
   destinationUrl: string;
@@ -61,6 +105,11 @@ export interface LinkProLink {
   adminTodayDate: string;
   cycleCounter: number;
   lastCountry: string | null;
+  geoRules?: GeoRedirectRule[];
+  deviceRules?: DeviceRedirectRules;
+  blockBots?: boolean;
+  botRedirectUrl?: string;
+  botsBlocked?: number;
   brokenUrls?: string[];
   urlHealth?: Record<string, UrlHealthStatus>;
   lastHealthCheckAt?: number;
@@ -99,6 +148,24 @@ export interface LinkProNoticeBanner {
   updatedAt: number;
 }
 
+export interface LinkProHealthMonitorConfig {
+  enabled: boolean;
+  intervalMinutes: number;
+  lastSweepAt: number;
+  lastSweepCheckedLinks: number;
+  lastSweepCheckedUrls: number;
+  lastSweepBrokenUrls: number;
+  telegramConfigured: boolean;
+  telegramChatId?: string;
+  hasTelegramToken?: boolean;
+}
+
+export interface LinkProBrandSecurityConfig {
+  hideDashboardOnCustomDomains: boolean;
+  rootAction: 'blank' | 'redirect';
+  rootRedirectUrl: string;
+}
+
 export interface DailyClickPoint {
   date: string;
   label: string;
@@ -110,9 +177,16 @@ export interface CountryStatPoint {
   clicks: number;
 }
 
+export interface BrowserStatPoint {
+  browser: string;
+  clicks: number;
+}
+
 export interface LinkProAnalytics {
   last7Days: DailyClickPoint[];
-  devices: { mobile: number; desktop: number };
+  devices: { mobile: number; desktop: number; android?: number; ios?: number };
+  browsers?: BrowserStatPoint[];
+  botsBlocked?: number;
   topCountries: CountryStatPoint[];
 }
 
@@ -125,10 +199,14 @@ export interface LinkProWorkspacePayload {
   user: LinkProUser;
   rotateEnabled: boolean;
   links: LinkProLink[];
+  customDomains: LinkProCustomDomain[];
+  teamMembers: LinkProUser[];
   analytics: LinkProAnalytics;
   recentHits: LinkProHitLog[];
   adminRecentHits: LinkProHitLog[];
   noticeBanner: LinkProNoticeBanner;
+  healthMonitor?: LinkProHealthMonitorConfig;
+  brandSecurity?: LinkProBrandSecurityConfig;
   adConfig: LinkProAdConfig;
   users: LinkProUser[];
   codes: LinkProCode[];

@@ -9,23 +9,29 @@ import {
   todayKey,
 } from '../../linkpro/storage';
 import type {
+  DeviceRedirectRules,
   GeneratorMode,
+  GeoRedirectRule,
   LinkFilter,
   LinkProAnalytics,
+  LinkProCustomDomain,
   LinkProHitLog,
   LinkProLink,
   LinkProUser,
   RouteMode,
 } from '../../linkpro/types';
+import { TargetingRulesPanel } from './TargetingRulesPanel';
 
 interface LinkStudioTabProps {
   user: LinkProUser;
   links: LinkProLink[];
+  customDomains: LinkProCustomDomain[];
   analytics: LinkProAnalytics;
   recentHits: LinkProHitLog[];
   rotateEnabled: boolean;
   onToggleGlobalRotate: () => void | Promise<void>;
   onGoToPlans: () => void;
+  onGoToTeamDomains: () => void;
   onCreateLinks: (payload: {
     genMode: GeneratorMode;
     rawDest: string;
@@ -36,6 +42,12 @@ interface LinkStudioTabProps {
     note: string;
     routeMode: RouteMode;
     qty: number;
+    customDomain?: string;
+    urlWeights?: Record<string, number>;
+    geoRules?: GeoRedirectRule[];
+    deviceRules?: DeviceRedirectRules;
+    blockBots?: boolean;
+    botRedirectUrl?: string;
   }) => Promise<boolean>;
   onCopy: (val: string) => void;
   onHitMain: (linkId: string) => void | Promise<void>;
@@ -50,11 +62,13 @@ interface LinkStudioTabProps {
 export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
   user,
   links,
+  customDomains,
   analytics,
   recentHits,
   rotateEnabled,
   onToggleGlobalRotate,
   onGoToPlans,
+  onGoToTeamDomains,
   onCreateLinks,
   onCopy,
   onHitMain,
@@ -74,6 +88,15 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
   const [bulkUrls, setBulkUrls] = useState('');
   const [bulkTag, setBulkTag] = useState('');
   const [note, setNote] = useState('');
+  const [selectedDomain, setSelectedDomain] = useState('');
+  const [domainDirty, setDomainDirty] = useState(false);
+  const [urlWeights, setUrlWeights] = useState<Record<string, number>>({});
+  const [showWeights, setShowWeights] = useState(false);
+  const [geoRules, setGeoRules] = useState<GeoRedirectRule[]>([]);
+  const [deviceRules, setDeviceRules] = useState<DeviceRedirectRules>({});
+  const [blockBots, setBlockBots] = useState(false);
+  const [botRedirectUrl, setBotRedirectUrl] = useState('');
+  const [showTargeting, setShowTargeting] = useState(false);
   const [selectedDropdownId, setSelectedDropdownId] = useState('');
   const [filterMode, setFilterMode] = useState<LinkFilter>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
@@ -82,12 +105,27 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
   const [checkingAll, setCheckingAll] = useState(false);
   const [fallbackPreviewSlug] = useState(() => randId(7));
 
+  const workspaceEmail = (user.workspaceOwnerEmail || user.email).toLowerCase();
+  const canCreateLinks = user.teamPermissions?.canCreateLinks !== false;
+  const canDeleteLinks = user.teamPermissions?.canDeleteLinks !== false;
+
+  const defaultWorkspaceDomain = useMemo(
+    () => customDomains.find((d) => d.isDefault)?.domain || '',
+    [customDomains]
+  );
+
+  const effectiveDomain = useMemo(() => {
+    const chosen = domainDirty ? selectedDomain : defaultWorkspaceDomain;
+    if (!chosen) return '';
+    return customDomains.some((d) => d.domain === chosen) ? chosen : defaultWorkspaceDomain;
+  }, [domainDirty, selectedDomain, defaultWorkspaceDomain, customDomains]);
+
   const myLinks = useMemo(
     () =>
       links
-        .filter((l) => l.userEmail.toLowerCase() === user.email.toLowerCase())
+        .filter((l) => (l.workspaceOwner || l.userEmail).toLowerCase() === workspaceEmail)
         .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)),
-    [links, user.email]
+    [links, workspaceEmail]
   );
 
   const stats = useMemo(() => {
@@ -116,7 +154,8 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
         (l.shortUrl && l.shortUrl.toLowerCase().includes(q)) ||
         (l.destinationUrl && l.destinationUrl.toLowerCase().includes(q)) ||
         (l.campaignTag && l.campaignTag.toLowerCase().includes(q)) ||
-        (l.shortKey && l.shortKey.toLowerCase().includes(q));
+        (l.shortKey && l.shortKey.toLowerCase().includes(q)) ||
+        (l.customDomain && l.customDomain.toLowerCase().includes(q));
       const isRot = rotateEnabled && l.rotateItem !== false;
       const hasBroken = Array.isArray(l.brokenUrls) && l.brokenUrls.length > 0;
       const matchF =
@@ -129,17 +168,23 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
   }, [myLinks, searchQuery, filterMode, rotateEnabled]);
 
   const bulkDetectedUrls = useMemo(() => parseMultiUrls(bulkUrls), [bulkUrls]);
+  const singlePoolUrls = useMemo(() => parseUrlPool(destUrl), [destUrl]);
+  const weightPoolUrls = genMode === 'bulk' ? bulkDetectedUrls : singlePoolUrls;
+
+  const previewBaseOrigin = effectiveDomain
+    ? `https://${effectiveDomain}`
+    : typeof window !== 'undefined'
+    ? window.location.origin
+    : '';
 
   const linkPreviewText = useMemo(() => {
-    const pool = parseUrlPool(destUrl);
-    if (!pool.length) {
+    if (!singlePoolUrls.length) {
       return 'Link Preview → Enter a Main URL above';
     }
     const slug = customSlug.trim().replace(/[^a-zA-Z0-9-_]/g, '') || fallbackPreviewSlug;
-    const target = resolveMainHitUrl(pool, routeMode, slug, 0, rotateEnabled);
-    const origin = typeof window !== 'undefined' ? window.location.origin : '';
-    return `Working Link → https://search.app/?link=${origin}/${slug} (Main: ${target})`;
-  }, [destUrl, customSlug, fallbackPreviewSlug, routeMode, rotateEnabled]);
+    const target = resolveMainHitUrl(singlePoolUrls, routeMode, slug, 0, rotateEnabled);
+    return `Working Link → https://search.app/?link=${previewBaseOrigin}/${slug} (Main: ${target})`;
+  }, [singlePoolUrls, customSlug, fallbackPreviewSlug, routeMode, rotateEnabled, previewBaseOrigin]);
 
   const topGeo = analytics.topCountries[0]?.country || stats.topGeo;
   const dLeft = daysLeft(user.planExpiresAt);
@@ -162,14 +207,41 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
     setQty(num);
   };
 
+  const handleEqualizeWeights = () => {
+    if (!weightPoolUrls.length) return;
+    const base = Math.max(1, Math.floor(100 / weightPoolUrls.length));
+    let rem = Math.max(0, 100 - base * weightPoolUrls.length);
+    const next: Record<string, number> = {};
+    for (const u of weightPoolUrls) {
+      const extra = rem > 0 ? 1 : 0;
+      if (rem > 0) rem -= 1;
+      next[u] = base + extra;
+    }
+    setUrlWeights(next);
+  };
+
   const handleSubmitCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canCreateLinks) {
+      onShowToast('Your team role does not have permission to create links.', true);
+      return;
+    }
     if (isVipLocked) {
       onShowToast('VIP membership expired! Redeem a VIP code to unlock link creation.', true);
       onGoToPlans();
       return;
     }
     if (creating) return;
+
+    const cleanWeights: Record<string, number> = {};
+    if (weightPoolUrls.length >= 2 && (showWeights || Object.keys(urlWeights).length > 0)) {
+      const defW = Math.max(1, Math.round(100 / weightPoolUrls.length));
+      for (const u of weightPoolUrls) {
+        const w = Number(urlWeights[u]);
+        cleanWeights[u] = Number.isFinite(w) && w > 0 ? Math.min(1000, Math.round(w)) : defW;
+      }
+    }
+
     setCreating(true);
     try {
       const ok = await onCreateLinks({
@@ -182,6 +254,12 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
         note,
         routeMode,
         qty,
+        customDomain: effectiveDomain || undefined,
+        urlWeights: Object.keys(cleanWeights).length > 0 ? cleanWeights : undefined,
+        geoRules,
+        deviceRules,
+        blockBots,
+        botRedirectUrl,
       });
       if (ok) {
         setDestUrl('');
@@ -189,6 +267,13 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
         setCustomSlug('');
         setNote('');
         setQty(1);
+        setUrlWeights({});
+        setShowWeights(false);
+        setGeoRules([]);
+        setDeviceRules({});
+        setBlockBots(false);
+        setBotRedirectUrl('');
+        setShowTargeting(false);
       }
     } finally {
       setCreating(false);
@@ -209,6 +294,10 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
     else if (act === 'open') void onHitMain(item.id);
     else if (act === 'rotate') void onToggleItemRotate(item.id);
     else if (act === 'delete') {
+      if (!canDeleteLinks) {
+        onShowToast('Your team role does not allow deleting links.', true);
+        return;
+      }
       void onDeleteItem(item.id);
       setSelectedDropdownId('');
     }
@@ -414,11 +503,36 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
             </div>
 
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-xs font-extrabold text-[#4338ca]">Redirect Mode:</span>
+              <span className="text-xs font-extrabold text-[#4338ca]">Domain:</span>
+              <select
+                value={effectiveDomain}
+                onChange={(e) => {
+                  setSelectedDomain(e.target.value);
+                  setDomainDirty(true);
+                }}
+                className="min-w-[190px] px-3 py-2.5 border-2 border-[#a7f3d0] rounded-xl text-[12.5px] font-bold bg-[#ecfdf5]/80 text-[#065f46] outline-none focus:border-[#059669] focus:bg-white transition-all"
+              >
+                <option value="">Default Server Domain</option>
+                {customDomains.map((dom) => (
+                  <option key={dom.id} value={dom.domain}>
+                    🌐 {dom.domain}
+                    {dom.isDefault ? ' (Default)' : ''}
+                    {dom.dnsStatus === 'verified' ? ' ✓' : ''}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={onGoToTeamDomains}
+                className="px-2.5 py-2.5 rounded-xl border border-[#c7d2fe] bg-white text-[#4f46e5] font-extrabold text-[11px] hover:bg-[#eef2ff] cursor-pointer"
+                title="Add Custom Domain or Team Member"
+              >
+                + Domain
+              </button>
               <select
                 value={routeMode}
                 onChange={(e) => setRouteMode(e.target.value as RouteMode)}
-                className="min-w-[220px] px-3.5 py-2.5 border-2 border-[#c7d2fe] rounded-xl text-[13px] font-bold bg-[#eef2ff]/80 text-[#1e1b4b] outline-none focus:border-[#4f46e5] focus:bg-white transition-all"
+                className="min-w-[200px] px-3.5 py-2.5 border-2 border-[#c7d2fe] rounded-xl text-[13px] font-bold bg-[#eef2ff]/80 text-[#1e1b4b] outline-none focus:border-[#4f46e5] focus:bg-white transition-all"
               >
                 <option value="live_redirect">Live Redirect Link (No 404)</option>
                 <option value="live_redirect_tag">Live Redirect + Click Tag</option>
@@ -581,8 +695,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                 />
                 {bulkDetectedUrls.length > 0 && (
                   <div className="mt-2 bg-gradient-to-r from-[#ecfdf5] via-[#f0f9ff] to-[#f5f3ff] border border-[#a7f3d0] text-[#065f46] px-3.5 py-2 rounded-xl text-[11.5px] font-extrabold break-all">
-                    Smart Link Preview → https://search.app/?link=
-                    {typeof window !== 'undefined' ? window.location.origin : ''}/
+                    Smart Link Preview → https://search.app/?link={previewBaseOrigin}/
                     {customSlug.trim().replace(/[^a-zA-Z0-9-_]/g, '') || fallbackPreviewSlug}{' '}
                     (Auto-picks healthy URL from {bulkDetectedUrls.length} destination(s))
                   </div>
@@ -623,6 +736,118 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
             </div>
           )}
 
+          {/* Optional A/B Split Traffic Weights (%) */}
+          {weightPoolUrls.length >= 2 && (
+            <div className="mb-3">
+              <button
+                type="button"
+                onClick={() => setShowWeights((v) => !v)}
+                className="w-full flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-xl border border-[#ddd6fe] bg-gradient-to-r from-[#faf5ff] via-[#fdf2f8] to-[#eef2ff] text-[#5b21b6] font-extrabold text-xs cursor-pointer hover:brightness-98 transition-all"
+              >
+                <span>
+                  ⚖️ A/B Split Traffic Weights (%) — {weightPoolUrls.length} URLs{' '}
+                  {Object.keys(urlWeights).length > 0 ? '(Custom Split Configured)' : '(Equal Split)'}
+                </span>
+                <span>{showWeights ? '▲ Hide Split Weights' : '▼ Customize % Split'}</span>
+              </button>
+
+              {showWeights && (
+                <div className="mt-2.5 p-3.5 rounded-2xl border border-[#ddd6fe] bg-white/95 shadow-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                    <div className="text-[11px] font-bold text-[#475569]">
+                      Set higher numbers for URLs that should receive more traffic (e.g. 70 / 30 or 50 / 30 / 20):
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleEqualizeWeights}
+                      className="px-2.5 py-1 rounded-lg border border-[#ddd6fe] bg-[#f5f3ff] text-[#6d28d9] font-extrabold text-[10.5px] cursor-pointer hover:bg-[#ede9fe]"
+                    >
+                      Reset Equal Split
+                    </button>
+                  </div>
+                  <div className="space-y-1.5 max-h-[210px] overflow-y-auto pr-1">
+                    {(() => {
+                      const defW = Math.max(1, Math.round(100 / weightPoolUrls.length));
+                      const totalW = weightPoolUrls.reduce(
+                        (s, u) => s + Math.max(1, Number(urlWeights[u] || defW)),
+                        0
+                      );
+                      return weightPoolUrls.map((u, idx) => {
+                        const w = Math.max(1, Number(urlWeights[u] || defW));
+                        const pct = totalW > 0 ? Math.round((w / totalW) * 100) : 0;
+                        return (
+                          <div
+                            key={`${idx}_${u}`}
+                            className="flex flex-wrap items-center justify-between gap-2 bg-[#f8fafc] border border-[#e2e8f0] rounded-xl px-3 py-1.5"
+                          >
+                            <div className="min-w-0 flex-1 font-mono-code text-[11px] text-[#334155] truncate">
+                              <span className="font-extrabold text-[#6d28d9] mr-1.5">#{idx + 1}</span>
+                              {u}
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <input
+                                type="number"
+                                min={1}
+                                max={1000}
+                                value={w}
+                                onChange={(e) => {
+                                  const nextVal = Math.min(
+                                    1000,
+                                    Math.max(1, Number.parseInt(e.target.value, 10) || 1)
+                                  );
+                                  setUrlWeights((prev) => ({ ...prev, [u]: nextVal }));
+                                }}
+                                className="w-16 px-2 py-1 border border-[#c4b5fd] rounded-lg text-center font-black text-xs text-[#4c1d95] bg-white outline-none focus:border-[#7c3aed]"
+                              />
+                              <span className="min-w-[42px] text-right font-extrabold text-[11px] text-[#7c3aed]">
+                                {pct}%
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      });
+                    })()}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Optional Geo-Targeting, Device/OS Targeting & Bot Shield */}
+          <div className="mb-4">
+            <button
+              type="button"
+              onClick={() => setShowTargeting((v) => !v)}
+              className="w-full flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-xl border border-[#c7d2fe] bg-gradient-to-r from-[#eef2ff]/90 via-[#f5f3ff]/90 to-[#fffbeb]/90 text-[#3730a3] font-extrabold text-xs cursor-pointer hover:brightness-98 transition-all"
+            >
+              <span>
+                🎯 Geo-Targeting, Device Rules (Android / iOS / Desktop) &amp; Bot Shield{' '}
+                {(geoRules.length > 0 ||
+                  Object.values(deviceRules).some(Boolean) ||
+                  blockBots) &&
+                  `(${geoRules.length} Geo • ${
+                    Object.values(deviceRules).filter(Boolean).length
+                  } Device${blockBots ? ' • 🛡️ Bot Shield ON' : ''})`}
+              </span>
+              <span>{showTargeting ? '▲ Hide Rules' : '▼ Optional Rules'}</span>
+            </button>
+
+            {showTargeting && (
+              <div className="mt-3">
+                <TargetingRulesPanel
+                  geoRules={geoRules}
+                  onChangeGeoRules={setGeoRules}
+                  deviceRules={deviceRules}
+                  onChangeDeviceRules={setDeviceRules}
+                  blockBots={blockBots}
+                  onChangeBlockBots={setBlockBots}
+                  botRedirectUrl={botRedirectUrl}
+                  onChangeBotRedirectUrl={setBotRedirectUrl}
+                />
+              </div>
+            )}
+          </div>
+
           <div className="flex flex-wrap gap-3 items-center">
             <input
               type="text"
@@ -633,10 +858,14 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
             />
             <button
               type="submit"
-              disabled={creating || isVipLocked}
+              disabled={creating || isVipLocked || !canCreateLinks}
               className="py-3.5 px-7 rounded-xl font-extrabold text-[13.5px] text-white bg-gradient-to-r from-[#4f46e5] via-[#ec4899] to-[#f97316] shadow-[0_10px_24px_rgba(236,72,153,0.3)] hover:brightness-105 hover:-translate-y-0.5 transition-all duration-200 disabled:opacity-50 disabled:hover:translate-y-0 cursor-pointer"
             >
-              {isVipLocked ? '🔒 VIP Expired — Unlock in Plans' : createBtnLabel}
+              {isVipLocked
+                ? '🔒 VIP Expired — Unlock in Plans'
+                : !canCreateLinks
+                ? '🔒 Create Disabled by Team Owner'
+                : createBtnLabel}
             </button>
           </div>
         </div>
@@ -737,7 +966,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                   🖥 Desktop: {analytics.devices?.desktop || 0} ({desktopPct}%)
                 </span>
               </div>
-              <svg viewBox="0 0 300 12" className="w-full h-3 rounded-full overflow-hidden">
+              <svg viewBox="0 0 300 12" className="w-full h-3 rounded-full overflow-hidden mb-2.5">
                 <rect x="0" y="0" width="300" height="12" rx="6" fill="#e2e8f0" />
                 {totalDeviceClicks > 0 && (
                   <>
@@ -758,6 +987,32 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                   </>
                 )}
               </svg>
+              <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] font-bold">
+                <span className="bg-white border border-[#e2e8f0] px-2 py-0.5 rounded-md text-[#047857]">
+                  🤖 Android: {analytics.devices?.android || 0}
+                </span>
+                <span className="bg-white border border-[#e2e8f0] px-2 py-0.5 rounded-md text-[#1e293b]">
+                  🍎 iOS: {analytics.devices?.ios || 0}
+                </span>
+                <span className="bg-[#fffbeb] border border-[#fde68a] px-2 py-0.5 rounded-md text-[#92400e]">
+                  🛡️ Bots Blocked: {analytics.botsBlocked || 0}
+                </span>
+              </div>
+              {Array.isArray(analytics.browsers) && analytics.browsers.length > 0 && (
+                <div className="mt-2 pt-2 border-t border-[#e2e8f0] flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                  <span className="font-extrabold text-[#64748b] uppercase text-[9.5px]">
+                    Browsers:
+                  </span>
+                  {analytics.browsers.map((b) => (
+                    <span
+                      key={b.browser}
+                      className="bg-white border border-[#e2e8f0] px-2 py-0.5 rounded-md font-bold text-[#334155]"
+                    >
+                      {b.browser}: {b.clicks}
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 
@@ -773,17 +1028,29 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
               </div>
             ) : (
               <div className="flex flex-wrap gap-1.5">
-                {analytics.topCountries.map((c) => (
-                  <span
-                    key={c.country}
-                    className="inline-flex items-center gap-1.5 bg-[#f8fafc] border border-[#e2e8f0] px-2.5 py-1.5 rounded-xl text-[11.5px] font-bold text-[#0f172a]"
-                  >
-                    <span>{c.country}</span>
-                    <span className="bg-[#f3e8ff] text-[#6d28d9] px-1.5 py-0.5 rounded-md text-[10px] font-black">
-                      {c.clicks}
-                    </span>
-                  </span>
-                ))}
+                {(() => {
+                  const totalCountryClicks = analytics.topCountries.reduce(
+                    (sum, item) => sum + (item.clicks || 0),
+                    0
+                  );
+                  return analytics.topCountries.map((c) => {
+                    const pct =
+                      totalCountryClicks > 0
+                        ? Math.round(((c.clicks || 0) / totalCountryClicks) * 100)
+                        : 0;
+                    return (
+                      <span
+                        key={c.country}
+                        className="inline-flex items-center gap-1.5 bg-[#f8fafc] border border-[#e2e8f0] px-2.5 py-1.5 rounded-xl text-[11.5px] font-bold text-[#0f172a]"
+                      >
+                        <span>{c.country}</span>
+                        <span className="bg-[#f3e8ff] text-[#6d28d9] px-1.5 py-0.5 rounded-md text-[10px] font-black tabular-nums">
+                          {c.clicks} ({pct}%)
+                        </span>
+                      </span>
+                    );
+                  });
+                })()}
               </div>
             )}
           </div>
@@ -947,6 +1214,20 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                         >
                           {item.shortUrl}
                         </a>
+                        {item.customDomain && item.directUrl && (
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                            <span className="bg-[#ecfdf5] text-[#047857] border border-[#a7f3d0] px-1.5 py-0.5 rounded-md text-[10px] font-extrabold">
+                              🌐 {item.customDomain}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => onCopy(item.directUrl || item.shortUrl)}
+                              className="text-[10px] font-bold text-[#0369a1] hover:underline cursor-pointer"
+                            >
+                              Copy Direct ({item.directUrl})
+                            </button>
+                          </div>
+                        )}
                         <div className="font-mono-code text-[11px] text-[#475569] mt-0.5 break-all">
                           Main Hit: {item.destinationUrl}
                         </div>
@@ -954,12 +1235,71 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                           <span>
                             Pool: {poolCount} URL(s) • {Math.max(0, poolCount - brokenList.length)} Healthy • {fmtDate(item.createdAt)}
                           </span>
+                          {item.userEmail.toLowerCase() !== user.email.toLowerCase() && (
+                            <span className="bg-[#f1f5f9] text-[#334155] border border-[#cbd5e1] px-1.5 py-0.5 rounded-md font-bold">
+                              👤 {item.userName}
+                            </span>
+                          )}
+                          {poolCount > 1 &&
+                            item.urlWeights &&
+                            Object.keys(item.urlWeights).length > 0 && (
+                              <span className="bg-[#faf5ff] text-[#7c3aed] border border-[#e9d5ff] px-1.5 py-0.5 rounded-md font-extrabold">
+                                ⚖️ A/B Split
+                              </span>
+                            )}
+                          {Array.isArray(item.geoRules) && item.geoRules.length > 0 && (
+                            <span className="bg-[#eef2ff] text-[#4338ca] border border-[#c7d2fe] px-1.5 py-0.5 rounded-md font-extrabold">
+                              🌍 {item.geoRules.length} Geo Rule(s)
+                            </span>
+                          )}
+                          {item.deviceRules && Object.values(item.deviceRules).some(Boolean) && (
+                            <span className="bg-[#f0f9ff] text-[#0369a1] border border-[#bae6fd] px-1.5 py-0.5 rounded-md font-extrabold">
+                              📱 {Object.values(item.deviceRules).filter(Boolean).length} Device Rule(s)
+                            </span>
+                          )}
+                          {item.blockBots && (
+                            <span className="bg-[#fffbeb] text-[#92400e] border border-[#fde68a] px-1.5 py-0.5 rounded-md font-extrabold">
+                              🛡️ Bot Shield{item.botsBlocked ? ` (${item.botsBlocked} blocked)` : ''}
+                            </span>
+                          )}
                           {hasBroken && (
                             <span className="bg-[#fee2e2] text-[#dc2626] border border-[#fecaca] px-1.5 py-0.5 rounded-md font-extrabold">
                               ⚠ {brokenList.length} Disabled / Broken
                             </span>
                           )}
                         </div>
+                        {poolCount > 1 &&
+                          ((item.urlWeights && Object.keys(item.urlWeights).length > 0) ||
+                            (item.urlClickStats && Object.keys(item.urlClickStats).length > 0)) && (
+                            <div className="mt-1.5 flex flex-wrap gap-1">
+                              {(item.urlPool || []).slice(0, 6).map((u, uIdx) => {
+                                const wMap = item.urlWeights || {};
+                                const wTotal = (item.urlPool || []).reduce(
+                                  (s, x) => s + Math.max(1, Number(wMap[x] || 1)),
+                                  0
+                                );
+                                const wPct =
+                                  wTotal > 0
+                                    ? Math.round((Math.max(1, Number(wMap[u] || 1)) / wTotal) * 100)
+                                    : 0;
+                                const uClicks = Number(item.urlClickStats?.[u] || 0);
+                                return (
+                                  <span
+                                    key={`${item.id}_w_${uIdx}`}
+                                    title={u}
+                                    className="bg-[#f8fafc] border border-[#e2e8f0] rounded-md px-1.5 py-0.5 text-[9.5px] font-bold text-[#475569]"
+                                  >
+                                    #{uIdx + 1}: {wPct}% ({uClicks}c)
+                                  </span>
+                                );
+                              })}
+                              {(item.urlPool?.length || 0) > 6 && (
+                                <span className="text-[9.5px] font-bold text-[#94a3b8] px-1">
+                                  +{(item.urlPool?.length || 0) - 6} more
+                                </span>
+                              )}
+                            </div>
+                          )}
                         {hasBroken && (
                           <div className="mt-1.5 space-y-1">
                             {brokenList.map((bUrl) => (
@@ -1046,8 +1386,14 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                         </button>
                         <button
                           type="button"
+                          disabled={!canDeleteLinks}
                           onClick={() => void onDeleteItem(item.id)}
-                          className="px-2.5 py-1.5 rounded-lg border border-[#fecaca] bg-[#fef2f2] text-[#dc2626] font-bold text-[11px] cursor-pointer hover:bg-[#fee2e2]"
+                          title={
+                            !canDeleteLinks
+                              ? 'Delete permission disabled for your team role'
+                              : 'Delete link'
+                          }
+                          className="px-2.5 py-1.5 rounded-lg border border-[#fecaca] bg-[#fef2f2] text-[#dc2626] font-bold text-[11px] cursor-pointer hover:bg-[#fee2e2] disabled:opacity-40 disabled:cursor-not-allowed"
                         >
                           Del
                         </button>
@@ -1119,17 +1465,44 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                     </td>
                     <td className="px-3.5 py-2.5 whitespace-nowrap">
                       <span className="font-bold text-[#0f172a] mr-1.5">{hit.country}</span>
-                      <span className="bg-[#f1f5f9] text-[#475569] px-1.5 py-0.5 rounded text-[10px] font-extrabold uppercase">
-                        {hit.device === 'mobile' ? '📱 Mobile' : '🖥 Desktop'}
+                      <span className="bg-[#f1f5f9] text-[#475569] px-1.5 py-0.5 rounded text-[10px] font-extrabold uppercase mr-1">
+                        {hit.os === 'android'
+                          ? '🤖 Android'
+                          : hit.os === 'ios'
+                          ? '🍎 iOS'
+                          : hit.device === 'mobile'
+                          ? '📱 Mobile'
+                          : '🖥 Desktop'}
                       </span>
+                      {hit.browser && (
+                        <span className="bg-[#eef2ff] text-[#4338ca] px-1.5 py-0.5 rounded text-[10px] font-bold">
+                          {hit.browser}
+                        </span>
+                      )}
                     </td>
                     <td className="px-3.5 py-2.5 font-mono-code text-[11px] text-[#334155] max-w-[300px] truncate">
                       {hit.targetUrl}
                     </td>
                     <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
-                      {hit.failoverUsed ? (
+                      {hit.routeSource === 'bot_blocked' ? (
+                        <span className="bg-[#fef2f2] text-[#dc2626] border border-[#fecaca] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
+                          🛡️ Bot Blocked
+                        </span>
+                      ) : hit.routeSource === 'geo' ? (
+                        <span className="bg-[#eef2ff] text-[#4338ca] border border-[#c7d2fe] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
+                          🌍 Geo: {hit.routeDetail}
+                        </span>
+                      ) : hit.routeSource === 'device' ? (
+                        <span className="bg-[#f0f9ff] text-[#0369a1] border border-[#bae6fd] px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase">
+                          📱 {hit.routeDetail}
+                        </span>
+                      ) : hit.failoverUsed ? (
                         <span className="bg-[#fffbeb] text-[#b45309] border border-[#fde68a] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
                           ⚡ Failover Switch
+                        </span>
+                      ) : hit.routeSource === 'pool' && hit.routeDetail === 'split' ? (
+                        <span className="bg-[#faf5ff] text-[#7c3aed] border border-[#ddd6fe] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
+                          ⚖️ A/B Split
                         </span>
                       ) : (
                         <span className="bg-[#ecfdf5] text-[#047857] border border-[#a7f3d0] px-2 py-0.5 rounded-full text-[10px] font-extrabold">

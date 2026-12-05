@@ -1,7 +1,12 @@
 import type {
+  DeviceRedirectRules,
   GeneratorMode,
+  GeoRedirectRule,
   LinkProAdConfig,
+  LinkProBrandSecurityConfig,
   LinkProCode,
+  LinkProCustomDomain,
+  LinkProHealthMonitorConfig,
   LinkProLink,
   LinkProNoticeBanner,
   LinkProSession,
@@ -9,6 +14,7 @@ import type {
   LinkProWorkspacePayload,
   NoticeTone,
   RouteMode,
+  TeamPermissions,
 } from './types';
 
 const SESSION_KEY = 'linkpro_node_session_v1';
@@ -129,6 +135,12 @@ export async function createLinksApi(payload: {
   note: string;
   routeMode: RouteMode;
   qty: number;
+  customDomain?: string;
+  urlWeights?: Record<string, number>;
+  geoRules?: GeoRedirectRule[];
+  deviceRules?: DeviceRedirectRules;
+  blockBots?: boolean;
+  botRedirectUrl?: string;
 }): Promise<{ created: LinkProLink[]; brokenCount?: number }> {
   return request('/api/linkpro/links', {
     method: 'POST',
@@ -161,6 +173,12 @@ export async function editLinkApi(
     rotateItem: boolean;
     campaignTag: string;
     note: string;
+    customDomain?: string;
+    urlWeights?: Record<string, number>;
+    geoRules?: GeoRedirectRule[];
+    deviceRules?: DeviceRedirectRules;
+    blockBots?: boolean;
+    botRedirectUrl?: string;
   }
 ): Promise<{ link: LinkProLink }> {
   return request(`/api/linkpro/links/${encodeURIComponent(linkId)}`, {
@@ -336,3 +354,139 @@ export async function adminRestoreBackupApi(backupData: unknown): Promise<{
     body: JSON.stringify(backupData),
   });
 }
+
+export async function createTeamMemberApi(payload: {
+  name: string;
+  email: string;
+  password: string;
+  teamRole: 'manager' | 'member';
+  teamPermissions: TeamPermissions;
+}): Promise<{ member: LinkProUser; teamMembers: LinkProUser[] }> {
+  return request('/api/linkpro/team/members', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateTeamMemberApi(
+  memberId: string,
+  payload: {
+    name?: string;
+    password?: string;
+    teamRole?: 'manager' | 'member';
+    teamPermissions?: TeamPermissions;
+    isBanned?: boolean;
+  }
+): Promise<{ member: LinkProUser; teamMembers: LinkProUser[] }> {
+  return request(`/api/linkpro/team/members/${encodeURIComponent(memberId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function deleteTeamMemberApi(
+  memberId: string
+): Promise<{ ok: boolean; teamMembers: LinkProUser[] }> {
+  return request(`/api/linkpro/team/members/${encodeURIComponent(memberId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function addCustomDomainApi(
+  domain: string,
+  isDefault = false
+): Promise<{ domain: LinkProCustomDomain; customDomains: LinkProCustomDomain[] }> {
+  return request('/api/linkpro/domains', {
+    method: 'POST',
+    body: JSON.stringify({ domain, isDefault }),
+  });
+}
+
+export async function setDefaultCustomDomainApi(
+  domainId: string
+): Promise<{ domain: LinkProCustomDomain; customDomains: LinkProCustomDomain[] }> {
+  return request(`/api/linkpro/domains/${encodeURIComponent(domainId)}/default`, {
+    method: 'POST',
+  });
+}
+
+export async function verifyCustomDomainApi(
+  domainId: string
+): Promise<{ domain: LinkProCustomDomain; customDomains: LinkProCustomDomain[] }> {
+  return request(`/api/linkpro/domains/${encodeURIComponent(domainId)}/verify`, {
+    method: 'POST',
+  });
+}
+
+export async function deleteCustomDomainApi(
+  domainId: string
+): Promise<{ ok: boolean; customDomains: LinkProCustomDomain[] }> {
+  return request(`/api/linkpro/domains/${encodeURIComponent(domainId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function updateBrandSecurityApi(payload: {
+  hideDashboardOnCustomDomains: boolean;
+  rootAction: 'blank' | 'redirect';
+  rootRedirectUrl: string;
+}): Promise<{ brandSecurity: LinkProBrandSecurityConfig }> {
+  return request('/api/linkpro/brand-security', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function adminUpdateHealthMonitorApi(payload: {
+  enabled?: boolean;
+  intervalMinutes?: number;
+  telegramBotToken?: string;
+  telegramChatId?: string;
+  clearTelegramToken?: boolean;
+}): Promise<{ healthMonitor: LinkProHealthMonitorConfig }> {
+  return request('/api/linkpro/admin/health-monitor', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function adminRunHealthMonitorNowApi(): Promise<{
+  summary: {
+    checkedLinks: number;
+    checkedUrls: number;
+    brokenUrls: number;
+    newlyBroken: Array<{ shortKey: string; url: string; reason: string }>;
+  };
+  healthMonitor: LinkProHealthMonitorConfig;
+}> {
+  return request('/api/linkpro/admin/health-monitor/run', {
+    method: 'POST',
+  });
+}
+
+export async function adminTestTelegramAlertApi(): Promise<{ ok: boolean }> {
+  return request('/api/linkpro/admin/health-monitor/test-telegram', {
+    method: 'POST',
+  });
+}
+
+export async function cloudRestoreWorkspaceApi(payload: {
+  links: Array<{
+    id: string;
+    shortKey: string;
+    destinationUrl: string;
+    customDomain: string;
+    campaignTag: string;
+    note: string;
+    routeMode: 'live_redirect' | 'live_redirect_tag';
+    rotateItem: boolean;
+    urlPool: string[];
+  }>;
+  domains: string[];
+}): Promise<{ ok: boolean; restoredLinks: number; restoredDomains: number }> {
+  return request('/api/linkpro/cloud-restore', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+

@@ -1,16 +1,25 @@
 import React, { useEffect, useState } from 'react';
 import { parseMultiUrls } from '../../linkpro/storage';
-import type { LinkProLink, RouteMode } from '../../linkpro/types';
+import type {
+  DeviceRedirectRules,
+  GeoRedirectRule,
+  LinkProCustomDomain,
+  LinkProLink,
+  RouteMode,
+} from '../../linkpro/types';
+import { TargetingRulesPanel } from './TargetingRulesPanel';
 
 interface UrlRowItem {
   key: string;
   url: string;
   originalUrl: string;
   originalIndex: number;
+  weight: number;
 }
 
 interface EditLinkModalProps {
   link: LinkProLink | null;
+  customDomains: LinkProCustomDomain[];
   onClose: () => void;
   onCheckHealth?: (linkId: string) => void | Promise<void>;
   onSave: (
@@ -21,12 +30,19 @@ interface EditLinkModalProps {
       rotateItem: boolean;
       campaignTag: string;
       note: string;
+      customDomain: string;
+      urlWeights: Record<string, number>;
+      geoRules: GeoRedirectRule[];
+      deviceRules: DeviceRedirectRules;
+      blockBots: boolean;
+      botRedirectUrl: string;
     }
   ) => void | Promise<void>;
 }
 
 export const EditLinkModal: React.FC<EditLinkModalProps> = ({
   link,
+  customDomains,
   onClose,
   onCheckHealth,
   onSave,
@@ -36,6 +52,12 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
   const [rotateStatus, setRotateStatus] = useState<'ON' | 'OFF'>('ON');
   const [campaignTag, setCampaignTag] = useState('general');
   const [note, setNote] = useState('');
+  const [selectedDomain, setSelectedDomain] = useState('');
+  const [geoRules, setGeoRules] = useState<GeoRedirectRule[]>([]);
+  const [deviceRules, setDeviceRules] = useState<DeviceRedirectRules>({});
+  const [blockBots, setBlockBots] = useState(false);
+  const [botRedirectUrl, setBotRedirectUrl] = useState('');
+  const [showTargeting, setShowTargeting] = useState(false);
   const [showBulkAdd, setShowBulkAdd] = useState(false);
   const [bulkAppendText, setBulkAppendText] = useState('');
   const [checking, setChecking] = useState(false);
@@ -49,11 +71,17 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
         ? [...link.urlPool]
         : [link.destinationUrl || ''];
     const brokenLookup = new Set(Array.isArray(link.brokenUrls) ? link.brokenUrls : []);
+    const savedWeights = link.urlWeights && typeof link.urlWeights === 'object' ? link.urlWeights : {};
+    const defaultWeight = Math.max(1, Math.round(100 / Math.max(1, pool.length)));
     const mapped: UrlRowItem[] = (pool.length ? pool : ['']).map((u, idx) => ({
       key: `${link.id}_${idx}_${u.slice(0, 16)}`,
       url: u,
       originalUrl: u,
       originalIndex: idx + 1,
+      weight:
+        typeof savedWeights[u] === 'number' && savedWeights[u] > 0
+          ? savedWeights[u]
+          : defaultWeight,
     }));
     // Surface broken/disabled links at the top so they are immediately visible for delete/replace
     mapped.sort((a, b) => {
@@ -65,6 +93,15 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
     setRotateStatus(link.rotateItem !== false ? 'ON' : 'OFF');
     setCampaignTag(link.campaignTag || 'general');
     setNote(link.note || '');
+    setSelectedDomain(link.customDomain || '');
+    const initGeo = Array.isArray(link.geoRules) ? link.geoRules : [];
+    const initDev = link.deviceRules && typeof link.deviceRules === 'object' ? link.deviceRules : {};
+    const initBots = Boolean(link.blockBots);
+    setGeoRules(initGeo);
+    setDeviceRules(initDev);
+    setBlockBots(initBots);
+    setBotRedirectUrl(link.botRedirectUrl || '');
+    setShowTargeting(initGeo.length > 0 || Object.keys(initDev).length > 0 || initBots);
     setShowBulkAdd(false);
     setBulkAppendText('');
   }, [link]);
@@ -80,8 +117,38 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
     return t && !brokenSet.has(t) && urlHealth[t]?.status === 'healthy';
   }).length;
 
+  const urlClickStats = link.urlClickStats || {};
+  const totalRowWeight = urlRows.reduce(
+    (sum, r) => (r.url.trim() ? sum + Math.max(1, Number(r.weight) || 1) : sum),
+    0
+  );
+  const totalRecordedPoolClicks = Object.values(urlClickStats).reduce(
+    (sum, v) => sum + (Number(v) || 0),
+    0
+  );
+
   const handleRowChange = (rowKey: string, val: string) => {
     setUrlRows((prev) => prev.map((item) => (item.key === rowKey ? { ...item, url: val } : item)));
+  };
+
+  const handleRowWeightChange = (rowKey: string, val: number) => {
+    const cleanW = Math.min(1000, Math.max(1, Number.isFinite(val) ? Math.round(val) : 1));
+    setUrlRows((prev) =>
+      prev.map((item) => (item.key === rowKey ? { ...item, weight: cleanW } : item))
+    );
+  };
+
+  const handleEqualizeWeights = () => {
+    setUrlRows((prev) => {
+      const count = Math.max(1, prev.length);
+      const base = Math.max(1, Math.floor(100 / count));
+      let rem = Math.max(0, 100 - base * count);
+      return prev.map((item) => {
+        const extra = rem > 0 ? 1 : 0;
+        if (rem > 0) rem -= 1;
+        return { ...item, weight: base + extra };
+      });
+    });
   };
 
   const handleRemoveRow = (rowKey: string) => {
@@ -103,6 +170,7 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
           url: '',
           originalUrl: '',
           originalIndex: 1,
+          weight: 100,
         },
       ];
     });
@@ -115,6 +183,7 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
         url: '',
         originalUrl: '',
         originalIndex: prev.length + 1,
+        weight: Math.max(1, Math.round(100 / Math.max(1, prev.length + 1))),
       },
       ...prev,
     ]);
@@ -135,6 +204,7 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
             url: u,
             originalUrl: '',
             originalIndex: nextIdx++,
+            weight: 50,
           });
         }
       }
@@ -158,8 +228,17 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (saving) return;
-    const cleaned = urlRows.map((r) => r.url.trim()).filter(Boolean);
+    const validRows = urlRows.filter((r) => r.url.trim() !== '');
+    const cleaned = validRows.map((r) => r.url.trim());
     if (!cleaned.length) return;
+
+    const weightsPayload: Record<string, number> = {};
+    if (validRows.length > 1) {
+      for (const r of validRows) {
+        weightsPayload[r.url.trim()] = Math.max(1, Math.round(r.weight || 1));
+      }
+    }
+
     setSaving(true);
     try {
       await onSave(link.id, {
@@ -168,11 +247,19 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
         rotateItem: rotateStatus === 'ON',
         campaignTag,
         note,
+        customDomain: selectedDomain,
+        urlWeights: weightsPayload,
+        geoRules,
+        deviceRules,
+        blockBots,
+        botRedirectUrl,
       });
     } finally {
       setSaving(false);
     }
   };
+
+  const deviceRuleCount = Object.values(deviceRules).filter((v) => Boolean(v && v.trim())).length;
 
   return (
     <div
@@ -183,7 +270,7 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
     >
       <form
         onSubmit={(e) => void handleSubmit(e)}
-        className="bg-white rounded-[22px] max-w-[680px] w-full p-6 shadow-[0_24px_60px_rgba(0,0,0,0.25)] my-auto"
+        className="bg-white rounded-[22px] max-w-[760px] w-full p-6 shadow-[0_24px_60px_rgba(0,0,0,0.25)] my-auto max-h-[92vh] overflow-y-auto"
       >
         <div className="flex justify-between items-start gap-3 mb-3.5">
           <div>
@@ -210,12 +297,41 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
           </button>
         </div>
 
-        <div className="mb-3">
-          <label className="block text-xs font-bold text-[#334155] mb-1">
-            Generated Smart Link (Fixed — does not change when editing)
-          </label>
-          <div className="font-mono-code font-bold text-[#6d28d9] text-xs break-all bg-[#f1f5f9] p-2.5 rounded-[10px] border border-[#e2e8f0]">
-            {link.shortUrl}
+        <div className="mb-3 grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+          <div className="sm:col-span-7">
+            <label className="block text-xs font-bold text-[#334155] mb-1">
+              Generated Smart Link (Fixed slug — never breaks when editing)
+            </label>
+            <div className="font-mono-code font-bold text-[#6d28d9] text-xs break-all bg-[#f1f5f9] p-2.5 rounded-[10px] border border-[#e2e8f0]">
+              {link.shortUrl}
+              {link.customDomain && link.directUrl && (
+                <div className="text-[10.5px] text-[#047857] mt-1">
+                  🌐 Direct Domain URL: {link.directUrl}
+                </div>
+              )}
+            </div>
+          </div>
+          <div className="sm:col-span-5">
+            <label className="block text-xs font-bold text-[#334155] mb-1">
+              Custom Domain (Team Shared)
+            </label>
+            <select
+              value={selectedDomain}
+              onChange={(e) => setSelectedDomain(e.target.value)}
+              className="w-full px-3 py-2.5 border border-[#cbd5e1] rounded-[10px] text-xs font-bold bg-[#f8fafc] text-[#0f172a] outline-none focus:border-[#7c3aed] focus:bg-white"
+            >
+              <option value="">Default Server Domain</option>
+              {customDomains.map((dom) => (
+                <option key={dom.id} value={dom.domain}>
+                  🌐 {dom.domain}
+                  {dom.isDefault ? ' (Default)' : ''}
+                </option>
+              ))}
+              {selectedDomain &&
+                !customDomains.some(
+                  (d) => d.domain.toLowerCase() === selectedDomain.toLowerCase()
+                ) && <option value={selectedDomain}>🌐 {selectedDomain}</option>}
+            </select>
           </div>
         </div>
 
@@ -238,6 +354,15 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
+              {urlRows.length >= 2 && (
+                <button
+                  type="button"
+                  onClick={handleEqualizeWeights}
+                  className="px-2.5 py-1 rounded-lg border border-[#e9d5ff] bg-[#faf5ff] text-[#7e22ce] font-extrabold text-[11px] cursor-pointer hover:bg-[#f3e8ff]"
+                >
+                  ⚖️ Equal Split
+                </button>
+              )}
               {onCheckHealth && (
                 <button
                   type="button"
@@ -316,6 +441,15 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
                 trimmed !== row.originalUrl;
               const health = urlHealth[trimmed];
               const isHealthy = !isBroken && health?.status === 'healthy';
+              const rowClicks = trimmed ? Number(urlClickStats[trimmed] || 0) : 0;
+              const rowClickPct =
+                totalRecordedPoolClicks > 0
+                  ? Math.round((rowClicks / totalRecordedPoolClicks) * 100)
+                  : 0;
+              const weightSharePct =
+                totalRowWeight > 0 && trimmed
+                  ? Math.round((Math.max(1, row.weight || 1) / totalRowWeight) * 100)
+                  : 0;
 
               return (
                 <div
@@ -330,7 +464,7 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
                       : 'bg-[#f8fafc] border border-[#e2e8f0]'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <div className="flex items-center justify-between gap-2 mb-1.5 flex-wrap">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <span
                         className={`text-[10.5px] font-extrabold ${
@@ -339,6 +473,11 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
                       >
                         URL #{row.originalIndex}
                       </span>
+                      {rowClicks > 0 && (
+                        <span className="bg-[#eef2ff] text-[#4338ca] border border-[#c7d2fe] px-2 py-0.5 rounded-full text-[9.5px] font-extrabold">
+                          📊 {rowClicks} click(s) ({rowClickPct}%)
+                        </span>
+                      )}
                       {isBroken && (
                         <span className="bg-[#dc2626] text-white px-2 py-0.5 rounded-full text-[9.5px] font-extrabold">
                           ✕ BROKEN / DISABLED: {health?.reason || 'Unreachable'}
@@ -355,17 +494,35 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
                         </span>
                       )}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveRow(row.key)}
-                      className={`px-2 py-0.5 rounded-md text-[10.5px] font-extrabold cursor-pointer ${
-                        isBroken
-                          ? 'bg-[#dc2626] text-white hover:opacity-90'
-                          : 'bg-[#fee2e2] text-[#dc2626] hover:bg-[#fecaca]'
-                      }`}
-                    >
-                      {urlRows.length <= 1 ? 'Clear' : 'Delete'}
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      {urlRows.length >= 2 && (
+                        <label className="inline-flex items-center gap-1 bg-white border border-[#ddd6fe] rounded-lg px-2 py-0.5 text-[10px] font-extrabold text-[#5b21b6]">
+                          <span>⚖️ Weight:</span>
+                          <input
+                            type="number"
+                            min={1}
+                            max={1000}
+                            value={row.weight}
+                            onChange={(e) =>
+                              handleRowWeightChange(row.key, Number.parseInt(e.target.value, 10))
+                            }
+                            className="w-12 text-center font-black text-[#4c1d95] outline-none bg-transparent"
+                          />
+                          <span className="text-[#7c3aed]">({weightSharePct}%)</span>
+                        </label>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveRow(row.key)}
+                        className={`px-2 py-0.5 rounded-md text-[10.5px] font-extrabold cursor-pointer ${
+                          isBroken
+                            ? 'bg-[#dc2626] text-white hover:opacity-90'
+                            : 'bg-[#fee2e2] text-[#dc2626] hover:bg-[#fecaca]'
+                        }`}
+                      >
+                        {urlRows.length <= 1 ? 'Clear' : 'Delete'}
+                      </button>
+                    </div>
                   </div>
                   <input
                     type="text"
@@ -433,6 +590,38 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
               className="w-full px-3.5 py-2.5 border border-[#cbd5e1] rounded-xl text-[13px] bg-[#f8fafc] text-[#0f172a] outline-none focus:border-[#7c3aed] focus:bg-white"
             />
           </div>
+        </div>
+
+        <div className="mb-4">
+          <button
+            type="button"
+            onClick={() => setShowTargeting((v) => !v)}
+            className="w-full flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-xl border border-[#c7d2fe] bg-gradient-to-r from-[#eef2ff] via-[#f5f3ff] to-[#fffbeb] text-[#3730a3] font-extrabold text-xs cursor-pointer hover:brightness-98"
+          >
+            <span>
+              🎯 Geo-Targeting, Device Rules &amp; Bot Shield{' '}
+              {(geoRules.length > 0 || deviceRuleCount > 0 || blockBots) &&
+                `(${geoRules.length} Geo • ${deviceRuleCount} Device${blockBots ? ' • 🛡️ Bot Shield ON' : ''})`}
+            </span>
+            <span>{showTargeting ? '▲ Hide Rules' : '▼ Configure Rules'}</span>
+          </button>
+
+          {showTargeting && (
+            <div className="mt-3">
+              <TargetingRulesPanel
+                geoRules={geoRules}
+                onChangeGeoRules={setGeoRules}
+                deviceRules={deviceRules}
+                onChangeDeviceRules={setDeviceRules}
+                blockBots={blockBots}
+                onChangeBlockBots={setBlockBots}
+                botRedirectUrl={botRedirectUrl}
+                onChangeBotRedirectUrl={setBotRedirectUrl}
+                brokenUrls={link.brokenUrls}
+                urlHealth={link.urlHealth}
+              />
+            </div>
+          )}
         </div>
 
         <div className="flex justify-end gap-2">
