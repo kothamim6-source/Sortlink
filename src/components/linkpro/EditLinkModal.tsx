@@ -326,17 +326,22 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
               {disallowHostDomain && !selectedDomain && (
                 <option value="">Select a Custom Domain</option>
               )}
-              {customDomains.map((dom) => (
-                <option key={dom.id} value={dom.domain}>
-                  🌐 {dom.domain}
-                  {dom.isGlobal ? ' [Global]' : ''}
-                  {dom.isDefault ? ' (Default)' : ''}
-                </option>
-              ))}
+              {customDomains.map((dom) => {
+                const hostVal = dom.effectiveDomain || dom.domain;
+                return (
+                  <option key={dom.id} value={hostVal}>
+                    🌐 {hostVal}
+                    {dom.dailySubdomainEnabled ? ' [Daily Auto]' : ''}
+                    {dom.isGlobal ? ' [Global]' : ''}
+                    {dom.isDefault ? ' (Default)' : ''}
+                  </option>
+                );
+              })}
               {selectedDomain &&
                 !customDomains.some(
-                  (d) => d.domain.toLowerCase() === selectedDomain.toLowerCase()
-                ) && <option value={selectedDomain}>🌐 {selectedDomain}</option>}
+                  (d) =>
+                    (d.effectiveDomain || d.domain).toLowerCase() === selectedDomain.toLowerCase()
+                ) && <option value={selectedDomain}>🌐 {selectedDomain} (Saved Subdomain)</option>}
             </select>
           </div>
         </div>

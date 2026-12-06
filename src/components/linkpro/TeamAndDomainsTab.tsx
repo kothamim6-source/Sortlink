@@ -275,11 +275,16 @@ export const TeamAndDomainsTab: React.FC<TeamAndDomainsTabProps> = ({
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-mono-code text-sm font-black text-[#0f172a]">
-                          https://{dom.domain}
+                          https://{dom.effectiveDomain || dom.domain}
                         </span>
                         {isGlobalDom && (
                           <span className="bg-[#f3e8ff] text-[#7e22ce] border border-[#d8b4fe] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
                             GLOBAL (ADMIN)
+                          </span>
+                        )}
+                        {dom.dailySubdomainEnabled && (
+                          <span className="bg-[#eef2ff] text-[#4338ca] border border-[#c7d2fe] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
+                            🔄 DAILY SUBDOMAIN (*.{dom.domain})
                           </span>
                         )}
                         {dom.isDefault && (

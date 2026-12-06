@@ -144,6 +144,7 @@ function normalizeCustomDomain(raw) {
   val = val.replace(/^https?:\/\//i, "");
   val = val.split(/[/?#]/)[0] || "";
   val = val.split(":")[0] || "";
+  val = val.replace(/^\*\./, "");
   val = val.replace(/\.+$/, "");
   if (!val || val.length < 3 || val.length > 253) return "";
   if (val === "localhost" || val.endsWith(".localhost") || val.endsWith(".local") || val.endsWith(".internal") || net.isIP(val)) {
@@ -153,6 +154,71 @@ function normalizeCustomDomain(raw) {
     return "";
   }
   return val;
+}
+function generateSubdomainLabel() {
+  const letters = "abcdefghjkmnpqrstuvwxyz";
+  const alnum = "abcdefghjkmnpqrstuvwxyz23456789";
+  let out = letters.charAt(crypto.randomInt(0, letters.length));
+  for (let i = 0; i < 5; i++) {
+    out += alnum.charAt(crypto.randomInt(0, alnum.length));
+  }
+  return out;
+}
+function ensureDailySubdomainFresh(d, forceRotate = false) {
+  if (!d.dailySubdomainEnabled) return false;
+  const today = isoDateKey();
+  if (!forceRotate && d.activeSubdomain && d.activeSubdomainDate === today) {
+    return false;
+  }
+  const prev = (d.activeSubdomain || "").trim().toLowerCase();
+  if (prev) {
+    const history = Array.isArray(d.previousSubdomains) ? d.previousSubdomains : [];
+    if (!history.includes(prev)) {
+      d.previousSubdomains = [prev, ...history].slice(0, 60);
+    }
+  }
+  let next = generateSubdomainLabel();
+  let tries = 0;
+  while (next === prev && tries < 5) {
+    next = generateSubdomainLabel();
+    tries += 1;
+  }
+  d.activeSubdomain = next;
+  d.activeSubdomainDate = today;
+  d.subdomainSeed = (d.subdomainSeed || 0) + 1;
+  return true;
+}
+function refreshAllDailySubdomains() {
+  let changed = false;
+  for (const d of db.customDomains || []) {
+    if (ensureDailySubdomainFresh(d, false)) {
+      changed = true;
+    }
+  }
+  return changed;
+}
+function getEffectiveDomainHost(d) {
+  const changed = ensureDailySubdomainFresh(d, false);
+  if (changed) {
+    saveDatabase();
+  }
+  const base = normalizeCustomDomain(d.domain) || d.domain.toLowerCase();
+  if (d.dailySubdomainEnabled && d.activeSubdomain) {
+    return `${d.activeSubdomain}.${base}`;
+  }
+  return base;
+}
+function matchesCustomDomainRecord(host, d) {
+  const cleanHost = normalizeCustomDomain(host);
+  const base = normalizeCustomDomain(d.domain);
+  if (!cleanHost || !base) return false;
+  return cleanHost === base || cleanHost.endsWith(`.${base}`);
+}
+function serializeCustomDomainForClient(d) {
+  return {
+    ...d,
+    effectiveDomain: getEffectiveDomainHost(d)
+  };
 }
 function getWorkspaceOwnerEmail(user) {
   return (user.teamOwnerEmail || user.email).trim().toLowerCase();
@@ -646,8 +712,11 @@ function sanitizeUserForClient(u, owner) {
   };
 }
 function serializeLinkForClient(l, baseUrl) {
+  if (refreshAllDailySubdomains()) {
+    saveDatabase();
+  }
   const globalDefault = (db.customDomains || []).find((d) => (d.isGlobal || d.workspaceOwner === "__global__") && d.isDefault) || (db.customDomains || []).find((d) => d.isGlobal || d.workspaceOwner === "__global__");
-  const cleanDomain = l.customDomain ? normalizeCustomDomain(l.customDomain) : db.brandSecurity?.disallowHostDomainForLinks && globalDefault ? normalizeCustomDomain(globalDefault.domain) : "";
+  const cleanDomain = l.customDomain ? normalizeCustomDomain(l.customDomain) : db.brandSecurity?.disallowHostDomainForLinks && globalDefault ? getEffectiveDomainHost(globalDefault) : "";
   const cleanBase = cleanDomain ? `https://${cleanDomain}` : baseUrl.replace(/\/+$/, "");
   const directShortUrl = `${cleanBase}/${encodeURIComponent(l.shortKey)}`;
   return {
@@ -1158,23 +1227,26 @@ function isGlobalCustomDomain(d) {
   return Boolean(d.isGlobal || d.workspaceOwner === "__global__");
 }
 function getWorkspaceAndGlobalDomains(workspaceEmail) {
+  if (refreshAllDailySubdomains()) {
+    saveDatabase();
+  }
   const list = db.customDomains || [];
   const globals = list.filter((d) => isGlobalCustomDomain(d));
   const workspace = list.filter(
     (d) => !isGlobalCustomDomain(d) && d.workspaceOwner.toLowerCase() === workspaceEmail
   );
-  return [...globals, ...workspace];
+  return [...globals, ...workspace].map((d) => serializeCustomDomainForClient(d));
 }
 function pickDefaultDomainForWorkspace(workspaceEmail) {
   const available = getWorkspaceAndGlobalDomains(workspaceEmail);
   const wsDefault = available.find((d) => !isGlobalCustomDomain(d) && d.isDefault);
-  if (wsDefault) return wsDefault.domain;
+  if (wsDefault) return wsDefault.effectiveDomain;
   const globalDefault = available.find((d) => isGlobalCustomDomain(d) && d.isDefault);
-  if (globalDefault) return globalDefault.domain;
+  if (globalDefault) return globalDefault.effectiveDomain;
   const firstGlobal = available.find((d) => isGlobalCustomDomain(d));
-  if (firstGlobal) return firstGlobal.domain;
+  if (firstGlobal) return firstGlobal.effectiveDomain;
   const firstWs = available[0];
-  return firstWs ? firstWs.domain : "";
+  return firstWs ? firstWs.effectiveDomain : "";
 }
 function isPrimaryConsoleHost(hostname) {
   if (!hostname) return true;
@@ -1187,9 +1259,7 @@ function isCustomDomainStealthRequest(req) {
   if (!db.brandSecurity?.hideDashboardOnCustomDomains) return false;
   const host = extractRequestHostname(req);
   if (isPrimaryConsoleHost(host)) return false;
-  return (db.customDomains || []).some(
-    (d) => d.domain.toLowerCase() === host
-  );
+  return (db.customDomains || []).some((d) => matchesCustomDomainRecord(host, d));
 }
 function sendCustomDomainStealthResponse(req, res) {
   if (req.path.startsWith("/api/")) {
@@ -1750,13 +1820,13 @@ async function startServer() {
     let resolvedDomain = "";
     if (requestedDomain) {
       const allowed = getWorkspaceAndGlobalDomains(workspaceOwner).find(
-        (d) => d.domain.toLowerCase() === requestedDomain.toLowerCase()
+        (d) => matchesCustomDomainRecord(requestedDomain, d)
       );
       if (!allowed) {
         res.status(400).json({ error: "Selected custom domain is not available in your workspace." });
         return;
       }
-      resolvedDomain = allowed.domain;
+      resolvedDomain = allowed.effectiveDomain || getEffectiveDomainHost(allowed);
     } else {
       resolvedDomain = pickDefaultDomainForWorkspace(workspaceOwner);
     }
@@ -2038,15 +2108,17 @@ async function startServer() {
         } else {
           nextCustomDomain = "";
         }
+      } else if (link.customDomain && normalizeCustomDomain(link.customDomain).toLowerCase() === requested.toLowerCase()) {
+        nextCustomDomain = normalizeCustomDomain(link.customDomain);
       } else {
         const allowed = getWorkspaceAndGlobalDomains(workspaceOwner).find(
-          (d) => d.domain.toLowerCase() === requested.toLowerCase()
+          (d) => matchesCustomDomainRecord(requested, d)
         );
         if (!allowed) {
           res.status(400).json({ error: "Selected custom domain is not available in this workspace." });
           return;
         }
-        nextCustomDomain = allowed.domain;
+        nextCustomDomain = allowed.effectiveDomain || getEffectiveDomainHost(allowed);
       }
     } else if (!nextCustomDomain && db.brandSecurity?.disallowHostDomainForLinks) {
       nextCustomDomain = pickDefaultDomainForWorkspace(workspaceOwner);
@@ -2310,7 +2382,7 @@ async function startServer() {
     db.customDomains.unshift(newDomain);
     saveDatabase();
     const customDomains = getWorkspaceAndGlobalDomains(workspaceEmail);
-    res.status(201).json({ domain: newDomain, customDomains });
+    res.status(201).json({ domain: serializeCustomDomainForClient(newDomain), customDomains });
   });
   app.post("/api/linkpro/domains/:id/default", requireAuth, (req, res) => {
     const user = req.authUser;
@@ -2333,7 +2405,7 @@ async function startServer() {
     }
     saveDatabase();
     const customDomains = getWorkspaceAndGlobalDomains(workspaceEmail);
-    res.json({ domain: target, customDomains });
+    res.json({ domain: serializeCustomDomainForClient(target), customDomains });
   });
   app.post("/api/linkpro/domains/:id/verify", requireAuth, async (req, res) => {
     const user = req.authUser;
@@ -2351,7 +2423,7 @@ async function startServer() {
     target.lastCheckedAt = Date.now();
     saveDatabase();
     const customDomains = getWorkspaceAndGlobalDomains(workspaceEmail);
-    res.json({ domain: target, customDomains });
+    res.json({ domain: serializeCustomDomainForClient(target), customDomains });
   });
   app.delete("/api/linkpro/domains/:id", requireAuth, (req, res) => {
     const user = req.authUser;
@@ -2370,7 +2442,7 @@ async function startServer() {
     const removed = db.customDomains[idx];
     db.customDomains.splice(idx, 1);
     for (const lnk of db.links) {
-      if (getLinkWorkspaceEmail(lnk) === workspaceEmail && lnk.customDomain?.toLowerCase() === removed.domain.toLowerCase()) {
+      if (getLinkWorkspaceEmail(lnk) === workspaceEmail && lnk.customDomain && matchesCustomDomainRecord(lnk.customDomain, removed)) {
         lnk.customDomain = "";
       }
     }
@@ -2416,7 +2488,7 @@ async function startServer() {
     );
     if (!cleanDomain) {
       res.status(400).json({
-        error: "Please enter a valid domain or subdomain (e.g. go.yourbrand.com)."
+        error: "Please enter a valid domain or subdomain (e.g. crispvale.xyz)."
       });
       return;
     }
@@ -2436,6 +2508,7 @@ async function startServer() {
     if (shouldBeDefault) {
       for (const d of existingGlobals) d.isDefault = false;
     }
+    const dailyEnabled = body.dailySubdomainEnabled !== false;
     const now = Date.now();
     const newDomain = {
       id: `gdom_${now}_${randId(4)}`,
@@ -2445,16 +2518,21 @@ async function startServer() {
       addedByName: user.name,
       isDefault: shouldBeDefault,
       isGlobal: true,
+      dailySubdomainEnabled: dailyEnabled,
+      previousSubdomains: [],
       dnsStatus: dnsResult.dnsStatus,
       dnsDetail: dnsResult.dnsDetail,
       lastCheckedAt: now,
       createdAt: now
     };
+    if (dailyEnabled) {
+      ensureDailySubdomainFresh(newDomain, true);
+    }
     db.customDomains.unshift(newDomain);
     saveDatabase();
     const workspaceEmail = getWorkspaceOwnerEmail(user);
     res.status(201).json({
-      domain: newDomain,
+      domain: serializeCustomDomainForClient(newDomain),
       customDomains: getWorkspaceAndGlobalDomains(workspaceEmail)
     });
   });
@@ -2474,8 +2552,57 @@ async function startServer() {
     }
     saveDatabase();
     const workspaceEmail = getWorkspaceOwnerEmail(user);
-    res.json({ domain: target, customDomains: getWorkspaceAndGlobalDomains(workspaceEmail) });
+    res.json({
+      domain: serializeCustomDomainForClient(target),
+      customDomains: getWorkspaceAndGlobalDomains(workspaceEmail)
+    });
   });
+  app.post(
+    "/api/linkpro/admin/domains/:id/rotate-subdomain",
+    requireAdmin,
+    (req, res) => {
+      const user = req.authUser;
+      const target = (db.customDomains || []).find(
+        (d) => d.id === req.params.id && isGlobalCustomDomain(d)
+      );
+      if (!target) {
+        res.status(404).json({ error: "Global custom domain not found." });
+        return;
+      }
+      target.dailySubdomainEnabled = true;
+      ensureDailySubdomainFresh(target, true);
+      saveDatabase();
+      const workspaceEmail = getWorkspaceOwnerEmail(user);
+      res.json({
+        domain: serializeCustomDomainForClient(target),
+        customDomains: getWorkspaceAndGlobalDomains(workspaceEmail)
+      });
+    }
+  );
+  app.post(
+    "/api/linkpro/admin/domains/:id/toggle-daily",
+    requireAdmin,
+    (req, res) => {
+      const user = req.authUser;
+      const target = (db.customDomains || []).find(
+        (d) => d.id === req.params.id && isGlobalCustomDomain(d)
+      );
+      if (!target) {
+        res.status(404).json({ error: "Global custom domain not found." });
+        return;
+      }
+      target.dailySubdomainEnabled = !target.dailySubdomainEnabled;
+      if (target.dailySubdomainEnabled) {
+        ensureDailySubdomainFresh(target, false);
+      }
+      saveDatabase();
+      const workspaceEmail = getWorkspaceOwnerEmail(user);
+      res.json({
+        domain: serializeCustomDomainForClient(target),
+        customDomains: getWorkspaceAndGlobalDomains(workspaceEmail)
+      });
+    }
+  );
   app.post("/api/linkpro/admin/domains/:id/verify", requireAdmin, async (req, res) => {
     const user = req.authUser;
     const target = (db.customDomains || []).find(
@@ -2491,7 +2618,10 @@ async function startServer() {
     target.lastCheckedAt = Date.now();
     saveDatabase();
     const workspaceEmail = getWorkspaceOwnerEmail(user);
-    res.json({ domain: target, customDomains: getWorkspaceAndGlobalDomains(workspaceEmail) });
+    res.json({
+      domain: serializeCustomDomainForClient(target),
+      customDomains: getWorkspaceAndGlobalDomains(workspaceEmail)
+    });
   });
   app.delete("/api/linkpro/admin/domains/:id", requireAdmin, (req, res) => {
     const user = req.authUser;
@@ -2509,8 +2639,8 @@ async function startServer() {
       nextGlobal.isDefault = true;
     }
     for (const lnk of db.links) {
-      if (lnk.customDomain?.toLowerCase() === removed.domain.toLowerCase()) {
-        lnk.customDomain = nextGlobal ? nextGlobal.domain : "";
+      if (lnk.customDomain && matchesCustomDomainRecord(lnk.customDomain, removed)) {
+        lnk.customDomain = nextGlobal ? getEffectiveDomainHost(nextGlobal) : "";
       }
     }
     saveDatabase();

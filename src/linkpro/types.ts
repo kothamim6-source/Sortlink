@@ -21,6 +21,12 @@ export interface LinkProCustomDomain {
   addedByName: string;
   isDefault: boolean;
   isGlobal?: boolean;
+  dailySubdomainEnabled?: boolean;
+  activeSubdomain?: string;
+  activeSubdomainDate?: string;
+  subdomainSeed?: number;
+  previousSubdomains?: string[];
+  effectiveDomain?: string;
   dnsStatus: 'pending' | 'verified' | 'error';
   dnsDetail: string;
   lastCheckedAt?: number;

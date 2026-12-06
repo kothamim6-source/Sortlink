@@ -25,8 +25,14 @@ interface AdminTabProps {
   noticeBanner: LinkProNoticeBanner;
   healthMonitor: LinkProHealthMonitorConfig;
   adminRecentHits: LinkProHitLog[];
-  onAddGlobalDomain: (domain: string, isDefault: boolean) => Promise<boolean>;
+  onAddGlobalDomain: (
+    domain: string,
+    isDefault: boolean,
+    dailySubdomainEnabled: boolean
+  ) => Promise<boolean>;
   onSetDefaultGlobalDomain: (domainId: string) => void | Promise<void>;
+  onRotateGlobalSubdomain: (domainId: string) => void | Promise<void>;
+  onToggleDailySubdomain: (domainId: string) => void | Promise<void>;
   onVerifyGlobalDomain: (domainId: string) => void | Promise<void>;
   onDeleteGlobalDomain: (domainId: string) => void | Promise<void>;
   onToggleDisallowHostDomain: () => void | Promise<void>;
@@ -88,6 +94,8 @@ export const AdminTab: React.FC<AdminTabProps> = ({
   adminRecentHits,
   onAddGlobalDomain,
   onSetDefaultGlobalDomain,
+  onRotateGlobalSubdomain,
+  onToggleDailySubdomain,
   onVerifyGlobalDomain,
   onDeleteGlobalDomain,
   onToggleDisallowHostDomain,
@@ -149,8 +157,10 @@ export const AdminTab: React.FC<AdminTabProps> = ({
   const [savingVip, setSavingVip] = useState(false);
   const [globalDomainInput, setGlobalDomainInput] = useState('');
   const [globalDomainDefault, setGlobalDomainDefault] = useState(true);
+  const [globalDailySubdomain, setGlobalDailySubdomain] = useState(true);
   const [addingGlobalDomain, setAddingGlobalDomain] = useState(false);
   const [verifyingGlobalId, setVerifyingGlobalId] = useState<string | null>(null);
+  const [rotatingGlobalId, setRotatingGlobalId] = useState<string | null>(null);
   const [showCfWorkerGuide, setShowCfWorkerGuide] = useState(false);
 
   const globalDomains = useMemo(
@@ -552,15 +562,15 @@ export const AdminTab: React.FC<AdminTabProps> = ({
           {showCfWorkerGuide && (
             <div className="mb-4 p-4 rounded-2xl border border-[#c7d2fe] bg-[#eef2ff]/70 text-xs text-[#1e1b4b] space-y-2">
               <div className="font-black text-[13px]">
-                ⚡ Connect Unlimited Custom Domains Without cPanel Subdomain Slots (Cloudflare Worker)
+                ⚡ Connect Wildcard Custom Domains Without cPanel Slots (Daily Subdomains + Old Links 100% Live)
               </div>
               <p className="text-[11.5px] text-[#334155] leading-relaxed">
-                If your hosting has 0 subdomain/addon slots left, point your custom domain DNS to
-                Cloudflare (Proxied 🟠), create a free Cloudflare Worker with a route{' '}
+                Point both <code className="font-mono-code bg-white px-1 py-0.5 rounded border border-[#c7d2fe]">@</code> and wildcard{' '}
+                <code className="font-mono-code bg-white px-1 py-0.5 rounded border border-[#c7d2fe]">*</code> DNS records to Cloudflare (Proxied 🟠), set your Cloudflare Worker route to{' '}
                 <code className="font-mono-code bg-white px-1.5 py-0.5 rounded border border-[#c7d2fe]">
-                  your-custom-domain.com/*
+                  *crispvale.xyz/*
                 </code>
-                , and paste this script:
+                , and paste this script once. After this 1-time setup, daily rotating subdomains work automatically and every old subdomain link stays 100% active forever:
               </p>
               <pre className="font-mono-code text-[11px] bg-[#0f172a] text-[#e2e8f0] p-3 rounded-xl overflow-x-auto">{`export default {
   async fetch(request) {
@@ -568,6 +578,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
     const target = "${currentHostOrigin}" + url.pathname + url.search;
     const headers = new Headers(request.headers);
     headers.set("X-LinkPro-Host", url.hostname);
+    headers.delete("host");
     return fetch(target, { method: request.method, headers, redirect: "manual" });
   }
 };`}</pre>
@@ -580,7 +591,11 @@ export const AdminTab: React.FC<AdminTabProps> = ({
               if (!globalDomainInput.trim() || addingGlobalDomain) return;
               setAddingGlobalDomain(true);
               try {
-                const ok = await onAddGlobalDomain(globalDomainInput.trim(), globalDomainDefault);
+                const ok = await onAddGlobalDomain(
+                  globalDomainInput.trim(),
+                  globalDomainDefault,
+                  globalDailySubdomain
+                );
                 if (ok) setGlobalDomainInput('');
               } finally {
                 setAddingGlobalDomain(false);
@@ -593,7 +608,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
               required
               value={globalDomainInput}
               onChange={(e) => setGlobalDomainInput(e.target.value)}
-              placeholder="e.g. go.yourbrand.com or shortlink.xyz"
+              placeholder="e.g. crispvale.xyz or *.crispvale.xyz"
               className="flex-1 min-w-[230px] font-mono-code px-3.5 py-2.5 border-2 border-[#bae6fd] rounded-xl text-[13px] bg-white text-[#0f172a] outline-none focus:border-[#0284c7]"
             />
             <label className="inline-flex items-center gap-2 text-xs font-extrabold text-[#0369a1] cursor-pointer select-none">
@@ -603,7 +618,16 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                 onChange={(e) => setGlobalDomainDefault(e.target.checked)}
                 className="w-4 h-4 accent-[#0284c7]"
               />
-              Set as Default for All Users
+              Set as Default
+            </label>
+            <label className="inline-flex items-center gap-2 text-xs font-extrabold text-[#6d28d9] cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={globalDailySubdomain}
+                onChange={(e) => setGlobalDailySubdomain(e.target.checked)}
+                className="w-4 h-4 accent-[#7c3aed]"
+              />
+              🔄 Daily Subdomain Rotation
             </label>
             <button
               type="submit"
@@ -623,74 +647,119 @@ export const AdminTab: React.FC<AdminTabProps> = ({
             </div>
           ) : (
             <div className="space-y-2.5">
-              {globalDomains.map((dom) => (
-                <div
-                  key={dom.id}
-                  className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-2xl border border-[#e2e8f0] bg-[#f8fafc]"
-                >
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono-code text-sm font-black text-[#0f172a]">
-                        https://{dom.domain}
-                      </span>
-                      <span className="bg-[#f3e8ff] text-[#7e22ce] border border-[#d8b4fe] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
-                        GLOBAL • ALL USERS
-                      </span>
-                      {dom.isDefault && (
-                        <span className="bg-[#dbeafe] text-[#1d4ed8] border border-[#93c5fd] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
-                          ★ DEFAULT
+              {globalDomains.map((dom) => {
+                const activeHost = dom.effectiveDomain || dom.domain;
+                const prevCount = Array.isArray(dom.previousSubdomains)
+                  ? dom.previousSubdomains.length
+                  : 0;
+                return (
+                  <div
+                    key={dom.id}
+                    className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-2xl border border-[#e2e8f0] bg-[#f8fafc]"
+                  >
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono-code text-sm font-black text-[#0f172a]">
+                          https://{activeHost}
                         </span>
-                      )}
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${
-                          dom.dnsStatus === 'verified'
-                            ? 'bg-[#ecfdf5] text-[#047857] border-[#a7f3d0]'
-                            : 'bg-[#fffbeb] text-[#b45309] border-[#fde68a]'
-                        }`}
-                      >
-                        {dom.dnsStatus === 'verified' ? '✓ DNS Resolved' : '⏳ Pending DNS'}
-                      </span>
+                        <span className="bg-[#f3e8ff] text-[#7e22ce] border border-[#d8b4fe] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
+                          GLOBAL • ALL USERS
+                        </span>
+                        {dom.dailySubdomainEnabled && (
+                          <span className="bg-[#eef2ff] text-[#4338ca] border border-[#c7d2fe] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
+                            🔄 DAILY AUTO-SUBDOMAIN
+                          </span>
+                        )}
+                        {dom.isDefault && (
+                          <span className="bg-[#dbeafe] text-[#1d4ed8] border border-[#93c5fd] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
+                            ★ DEFAULT
+                          </span>
+                        )}
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${
+                            dom.dnsStatus === 'verified'
+                              ? 'bg-[#ecfdf5] text-[#047857] border-[#a7f3d0]'
+                              : 'bg-[#fffbeb] text-[#b45309] border-[#fde68a]'
+                          }`}
+                        >
+                          {dom.dnsStatus === 'verified' ? '✓ DNS Resolved' : '⏳ Pending DNS'}
+                        </span>
+                      </div>
+                      <div className="font-mono-code text-[11px] text-[#6d28d9] font-bold mt-1">
+                        Preview: https://search.app/?link=https://{activeHost}/0I3GmP9
+                      </div>
+                      <div className="text-[11px] text-[#64748b] mt-0.5">
+                        Base: <strong>*.{dom.domain}</strong>
+                        {dom.dailySubdomainEnabled && dom.activeSubdomainDate
+                          ? ` • Active Date: ${dom.activeSubdomainDate}`
+                          : ''}
+                        {prevCount > 0 ? ` • ${prevCount} past subdomain(s) 100% live` : ''} •{' '}
+                        {dom.dnsDetail} • Added {fmtDate(dom.createdAt)}
+                      </div>
                     </div>
-                    <div className="text-[11px] text-[#64748b] mt-1">
-                      {dom.dnsDetail} • Added {fmtDate(dom.createdAt)}
-                    </div>
-                  </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      disabled={verifyingGlobalId === dom.id}
-                      onClick={async () => {
-                        setVerifyingGlobalId(dom.id);
-                        try {
-                          await onVerifyGlobalDomain(dom.id);
-                        } finally {
-                          setVerifyingGlobalId(null);
-                        }
-                      }}
-                      className="px-3 py-1.5 rounded-lg border border-[#bae6fd] bg-[#f0f9ff] text-[#0369a1] font-bold text-[11px] cursor-pointer hover:bg-[#e0f2fe] disabled:opacity-60"
-                    >
-                      {verifyingGlobalId === dom.id ? 'Checking...' : 'Verify DNS'}
-                    </button>
-                    {!dom.isDefault && (
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
-                        onClick={() => void onSetDefaultGlobalDomain(dom.id)}
-                        className="px-3 py-1.5 rounded-lg border border-[#c7d2fe] bg-[#eef2ff] text-[#4338ca] font-bold text-[11px] cursor-pointer hover:bg-[#e0e7ff]"
+                        disabled={rotatingGlobalId === dom.id}
+                        onClick={async () => {
+                          setRotatingGlobalId(dom.id);
+                          try {
+                            await onRotateGlobalSubdomain(dom.id);
+                          } finally {
+                            setRotatingGlobalId(null);
+                          }
+                        }}
+                        className="px-3 py-1.5 rounded-lg border border-[#d8b4fe] bg-[#f3e8ff] text-[#6d28d9] font-bold text-[11px] cursor-pointer hover:bg-[#e9d5ff] disabled:opacity-60"
                       >
-                        Set Default
+                        {rotatingGlobalId === dom.id ? 'Rotating...' : '🔄 Rotate Subdomain'}
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => void onDeleteGlobalDomain(dom.id)}
-                      className="px-3 py-1.5 rounded-lg border border-[#fecaca] bg-[#fef2f2] text-[#dc2626] font-bold text-[11px] cursor-pointer hover:bg-[#fee2e2]"
-                    >
-                      Remove
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => void onToggleDailySubdomain(dom.id)}
+                        className={`px-3 py-1.5 rounded-lg border font-bold text-[11px] cursor-pointer ${
+                          dom.dailySubdomainEnabled
+                            ? 'border-[#a7f3d0] bg-[#ecfdf5] text-[#047857]'
+                            : 'border-[#cbd5e1] bg-white text-[#475569]'
+                        }`}
+                      >
+                        {dom.dailySubdomainEnabled ? 'Daily: ON' : 'Daily: OFF'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={verifyingGlobalId === dom.id}
+                        onClick={async () => {
+                          setVerifyingGlobalId(dom.id);
+                          try {
+                            await onVerifyGlobalDomain(dom.id);
+                          } finally {
+                            setVerifyingGlobalId(null);
+                          }
+                        }}
+                        className="px-3 py-1.5 rounded-lg border border-[#bae6fd] bg-[#f0f9ff] text-[#0369a1] font-bold text-[11px] cursor-pointer hover:bg-[#e0f2fe] disabled:opacity-60"
+                      >
+                        {verifyingGlobalId === dom.id ? 'Checking...' : 'Verify DNS'}
+                      </button>
+                      {!dom.isDefault && (
+                        <button
+                          type="button"
+                          onClick={() => void onSetDefaultGlobalDomain(dom.id)}
+                          className="px-3 py-1.5 rounded-lg border border-[#c7d2fe] bg-[#eef2ff] text-[#4338ca] font-bold text-[11px] cursor-pointer hover:bg-[#e0e7ff]"
+                        >
+                          Set Default
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void onDeleteGlobalDomain(dom.id)}
+                        className="px-3 py-1.5 rounded-lg border border-[#fecaca] bg-[#fef2f2] text-[#dc2626] font-bold text-[11px] cursor-pointer hover:bg-[#fee2e2]"
+                      >
+                        Remove
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

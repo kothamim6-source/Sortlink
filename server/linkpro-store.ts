@@ -43,6 +43,11 @@ export interface ServerCustomDomain {
   addedByName: string;
   isDefault: boolean;
   isGlobal?: boolean;
+  dailySubdomainEnabled?: boolean;
+  activeSubdomain?: string;
+  activeSubdomainDate?: string;
+  subdomainSeed?: number;
+  previousSubdomains?: string[];
   dnsStatus: 'pending' | 'verified' | 'error';
   dnsDetail: string;
   lastCheckedAt?: number;
@@ -377,6 +382,7 @@ export function normalizeCustomDomain(raw: string | null | undefined): string {
   val = val.replace(/^https?:\/\//i, '');
   val = val.split(/[/?#]/)[0] || '';
   val = val.split(':')[0] || '';
+  val = val.replace(/^\*\./, '');
   val = val.replace(/\.+$/, '');
   if (!val || val.length < 3 || val.length > 253) return '';
   if (
@@ -392,6 +398,77 @@ export function normalizeCustomDomain(raw: string | null | undefined): string {
     return '';
   }
   return val;
+}
+
+export function generateSubdomainLabel(): string {
+  const letters = 'abcdefghjkmnpqrstuvwxyz';
+  const alnum = 'abcdefghjkmnpqrstuvwxyz23456789';
+  let out = letters.charAt(crypto.randomInt(0, letters.length));
+  for (let i = 0; i < 5; i++) {
+    out += alnum.charAt(crypto.randomInt(0, alnum.length));
+  }
+  return out;
+}
+
+export function ensureDailySubdomainFresh(d: ServerCustomDomain, forceRotate = false): boolean {
+  if (!d.dailySubdomainEnabled) return false;
+  const today = isoDateKey();
+  if (!forceRotate && d.activeSubdomain && d.activeSubdomainDate === today) {
+    return false;
+  }
+  const prev = (d.activeSubdomain || '').trim().toLowerCase();
+  if (prev) {
+    const history = Array.isArray(d.previousSubdomains) ? d.previousSubdomains : [];
+    if (!history.includes(prev)) {
+      d.previousSubdomains = [prev, ...history].slice(0, 60);
+    }
+  }
+  let next = generateSubdomainLabel();
+  let tries = 0;
+  while (next === prev && tries < 5) {
+    next = generateSubdomainLabel();
+    tries += 1;
+  }
+  d.activeSubdomain = next;
+  d.activeSubdomainDate = today;
+  d.subdomainSeed = (d.subdomainSeed || 0) + 1;
+  return true;
+}
+
+export function refreshAllDailySubdomains(): boolean {
+  let changed = false;
+  for (const d of db.customDomains || []) {
+    if (ensureDailySubdomainFresh(d, false)) {
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+export function getEffectiveDomainHost(d: ServerCustomDomain): string {
+  const changed = ensureDailySubdomainFresh(d, false);
+  if (changed) {
+    saveDatabase();
+  }
+  const base = normalizeCustomDomain(d.domain) || d.domain.toLowerCase();
+  if (d.dailySubdomainEnabled && d.activeSubdomain) {
+    return `${d.activeSubdomain}.${base}`;
+  }
+  return base;
+}
+
+export function matchesCustomDomainRecord(host: string, d: ServerCustomDomain): boolean {
+  const cleanHost = normalizeCustomDomain(host);
+  const base = normalizeCustomDomain(d.domain);
+  if (!cleanHost || !base) return false;
+  return cleanHost === base || cleanHost.endsWith(`.${base}`);
+}
+
+export function serializeCustomDomainForClient(d: ServerCustomDomain) {
+  return {
+    ...d,
+    effectiveDomain: getEffectiveDomainHost(d),
+  };
 }
 
 export function getWorkspaceOwnerEmail(
@@ -1029,13 +1106,16 @@ export function sanitizeUserForClient(u: ServerUser, owner?: ServerUser | null) 
 }
 
 export function serializeLinkForClient(l: ServerLink, baseUrl: string) {
+  if (refreshAllDailySubdomains()) {
+    saveDatabase();
+  }
   const globalDefault =
     (db.customDomains || []).find((d) => (d.isGlobal || d.workspaceOwner === '__global__') && d.isDefault) ||
     (db.customDomains || []).find((d) => d.isGlobal || d.workspaceOwner === '__global__');
   const cleanDomain = l.customDomain
     ? normalizeCustomDomain(l.customDomain)
     : db.brandSecurity?.disallowHostDomainForLinks && globalDefault
-    ? normalizeCustomDomain(globalDefault.domain)
+    ? getEffectiveDomainHost(globalDefault)
     : '';
   const cleanBase = cleanDomain ? `https://${cleanDomain}` : baseUrl.replace(/\/+$/, '');
   const directShortUrl = `${cleanBase}/${encodeURIComponent(l.shortKey)}`;

@@ -475,11 +475,12 @@ export async function updateBrandSecurityApi(payload: {
 
 export async function adminAddGlobalDomainApi(
   domain: string,
-  isDefault = false
+  isDefault = false,
+  dailySubdomainEnabled = true
 ): Promise<{ domain: LinkProCustomDomain; customDomains: LinkProCustomDomain[] }> {
   return request('/api/linkpro/admin/domains', {
     method: 'POST',
-    body: JSON.stringify({ domain, isDefault }),
+    body: JSON.stringify({ domain, isDefault, dailySubdomainEnabled }),
   });
 }
 
@@ -487,6 +488,22 @@ export async function adminSetDefaultGlobalDomainApi(
   domainId: string
 ): Promise<{ domain: LinkProCustomDomain; customDomains: LinkProCustomDomain[] }> {
   return request(`/api/linkpro/admin/domains/${encodeURIComponent(domainId)}/default`, {
+    method: 'POST',
+  });
+}
+
+export async function adminRotateGlobalSubdomainApi(
+  domainId: string
+): Promise<{ domain: LinkProCustomDomain; customDomains: LinkProCustomDomain[] }> {
+  return request(`/api/linkpro/admin/domains/${encodeURIComponent(domainId)}/rotate-subdomain`, {
+    method: 'POST',
+  });
+}
+
+export async function adminToggleDailySubdomainApi(
+  domainId: string
+): Promise<{ domain: LinkProCustomDomain; customDomains: LinkProCustomDomain[] }> {
+  return request(`/api/linkpro/admin/domains/${encodeURIComponent(domainId)}/toggle-daily`, {
     method: 'POST',
   });
 }

@@ -115,18 +115,23 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
   const disallowHostDomain = brandSecurity?.disallowHostDomainForLinks !== false;
 
   const defaultWorkspaceDomain = useMemo(() => {
-    const wsDefault = customDomains.find((d) => !d.isGlobal && d.isDefault)?.domain;
-    if (wsDefault) return wsDefault;
-    const globalDefault = customDomains.find((d) => d.isGlobal && d.isDefault)?.domain;
-    if (globalDefault) return globalDefault;
-    if (disallowHostDomain) return customDomains[0]?.domain || '';
+    const wsDefault = customDomains.find((d) => !d.isGlobal && d.isDefault);
+    if (wsDefault) return wsDefault.effectiveDomain || wsDefault.domain;
+    const globalDefault = customDomains.find((d) => d.isGlobal && d.isDefault);
+    if (globalDefault) return globalDefault.effectiveDomain || globalDefault.domain;
+    if (disallowHostDomain) {
+      const first = customDomains[0];
+      return first ? first.effectiveDomain || first.domain : '';
+    }
     return '';
   }, [customDomains, disallowHostDomain]);
 
   const effectiveDomain = useMemo(() => {
     const chosen = domainDirty ? selectedDomain : defaultWorkspaceDomain;
     if (!chosen) return defaultWorkspaceDomain;
-    return customDomains.some((d) => d.domain === chosen) ? chosen : defaultWorkspaceDomain;
+    return customDomains.some((d) => (d.effectiveDomain || d.domain) === chosen)
+      ? chosen
+      : defaultWorkspaceDomain;
   }, [domainDirty, selectedDomain, defaultWorkspaceDomain, customDomains]);
 
   const myLinks = useMemo(
@@ -537,14 +542,18 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                 {disallowHostDomain && customDomains.length === 0 && (
                   <option value="">No Custom Domain Added Yet</option>
                 )}
-                {customDomains.map((dom) => (
-                  <option key={dom.id} value={dom.domain}>
-                    🌐 {dom.domain}
-                    {dom.isGlobal ? ' [Global]' : ''}
-                    {dom.isDefault ? ' (Default)' : ''}
-                    {dom.dnsStatus === 'verified' ? ' ✓' : ''}
-                  </option>
-                ))}
+                {customDomains.map((dom) => {
+                  const hostVal = dom.effectiveDomain || dom.domain;
+                  return (
+                    <option key={dom.id} value={hostVal}>
+                      🌐 {hostVal}
+                      {dom.dailySubdomainEnabled ? ' [Daily Auto]' : ''}
+                      {dom.isGlobal ? ' [Global]' : ''}
+                      {dom.isDefault ? ' (Default)' : ''}
+                      {dom.dnsStatus === 'verified' ? ' ✓' : ''}
+                    </option>
+                  );
+                })}
               </select>
               <button
                 type="button"

@@ -17,10 +17,12 @@ import {
   adminDownloadDistZipApi,
   adminRestoreBackupApi,
   adminRevokeUserTokenApi,
+  adminRotateGlobalSubdomainApi,
   adminRunHealthMonitorNowApi,
   adminSetDefaultGlobalDomainApi,
   adminTestTelegramAlertApi,
   adminToggleBanUserApi,
+  adminToggleDailySubdomainApi,
   adminUpdateAdConfigApi,
   adminUpdateHealthMonitorApi,
   adminUpdateNoticeApi,
@@ -536,13 +538,16 @@ export default function App() {
 
   const handleAdminAddGlobalDomain = async (
     domain: string,
-    isDefault: boolean
+    isDefault: boolean,
+    dailySubdomainEnabled: boolean
   ): Promise<boolean> => {
     try {
-      const res = await adminAddGlobalDomainApi(domain, isDefault);
+      const res = await adminAddGlobalDomainApi(domain, isDefault, dailySubdomainEnabled);
       setCustomDomains(res.customDomains);
       await syncWorkspace(false);
-      showToast(`Global custom domain added for ALL users: ${res.domain.domain}`);
+      showToast(
+        `Global domain added: ${res.domain.effectiveDomain || res.domain.domain}`
+      );
       return true;
     } catch (err) {
       handleApiError(err);
@@ -555,7 +560,37 @@ export default function App() {
       const res = await adminSetDefaultGlobalDomainApi(domainId);
       setCustomDomains(res.customDomains);
       await syncWorkspace(false);
-      showToast(`Default global domain set to ${res.domain.domain}`);
+      showToast(
+        `Default global domain set to ${res.domain.effectiveDomain || res.domain.domain}`
+      );
+    } catch (err) {
+      handleApiError(err);
+    }
+  };
+
+  const handleAdminRotateGlobalSubdomain = async (domainId: string) => {
+    try {
+      const res = await adminRotateGlobalSubdomainApi(domainId);
+      setCustomDomains(res.customDomains);
+      await syncWorkspace(false);
+      showToast(
+        `New active subdomain: ${res.domain.effectiveDomain || res.domain.domain} (all old links stay 100% live)`
+      );
+    } catch (err) {
+      handleApiError(err);
+    }
+  };
+
+  const handleAdminToggleDailySubdomain = async (domainId: string) => {
+    try {
+      const res = await adminToggleDailySubdomainApi(domainId);
+      setCustomDomains(res.customDomains);
+      await syncWorkspace(false);
+      showToast(
+        res.domain.dailySubdomainEnabled
+          ? `Daily auto-subdomain enabled for ${res.domain.domain} (${res.domain.effectiveDomain})`
+          : `Daily auto-subdomain paused for ${res.domain.domain}`
+      );
     } catch (err) {
       handleApiError(err);
     }
@@ -1232,6 +1267,8 @@ export default function App() {
               adminRecentHits={adminRecentHits}
               onAddGlobalDomain={handleAdminAddGlobalDomain}
               onSetDefaultGlobalDomain={handleAdminSetDefaultGlobalDomain}
+              onRotateGlobalSubdomain={handleAdminRotateGlobalSubdomain}
+              onToggleDailySubdomain={handleAdminToggleDailySubdomain}
               onVerifyGlobalDomain={handleAdminVerifyGlobalDomain}
               onDeleteGlobalDomain={handleAdminDeleteGlobalDomain}
               onToggleDisallowHostDomain={handleToggleDisallowHostDomain}
