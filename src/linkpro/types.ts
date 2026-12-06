@@ -27,6 +27,11 @@ export interface LinkProCustomDomain {
   subdomainSeed?: number;
   previousSubdomains?: string[];
   effectiveDomain?: string;
+  provider?: 'manual' | 'cloudflare' | 'vercel';
+  providerStatus?: 'connected' | 'pending' | 'error';
+  providerDetail?: string;
+  nameservers?: string[];
+  providerZoneId?: string;
   dnsStatus: 'pending' | 'verified' | 'error';
   dnsDetail: string;
   lastCheckedAt?: number;
@@ -115,7 +120,11 @@ export interface LinkProLink {
   geoRules?: GeoRedirectRule[];
   deviceRules?: DeviceRedirectRules;
   blockBots?: boolean;
+  fbBridgeEnabled?: boolean;
   botRedirectUrl?: string;
+  ogTitle?: string;
+  ogDescription?: string;
+  ogImage?: string;
   botsBlocked?: number;
   brokenUrls?: string[];
   urlHealth?: Record<string, UrlHealthStatus>;
@@ -174,6 +183,21 @@ export interface LinkProBrandSecurityConfig {
   disallowHostDomainForLinks?: boolean;
 }
 
+export type DomainAutoConnectProvider = 'none' | 'cloudflare' | 'vercel';
+
+export interface LinkProDomainAutoConnectConfig {
+  provider: DomainAutoConnectProvider;
+  originUrl: string;
+  hasCloudflareToken: boolean;
+  cloudflareAccountId: string;
+  hasVercelToken: boolean;
+  vercelTeamId: string;
+  vercelProjectId: string;
+  vercelProjectName: string;
+  lastConnectedAt: number;
+  lastStatusMessage: string;
+}
+
 export interface DailyClickPoint {
   date: string;
   label: string;
@@ -215,6 +239,7 @@ export interface LinkProWorkspacePayload {
   noticeBanner: LinkProNoticeBanner;
   healthMonitor?: LinkProHealthMonitorConfig;
   brandSecurity?: LinkProBrandSecurityConfig;
+  domainAutoConnect?: LinkProDomainAutoConnectConfig;
   adConfig: LinkProAdConfig;
   users: LinkProUser[];
   codes: LinkProCode[];

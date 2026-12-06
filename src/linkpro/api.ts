@@ -6,6 +6,7 @@ import type {
   LinkProBrandSecurityConfig,
   LinkProCode,
   LinkProCustomDomain,
+  LinkProDomainAutoConnectConfig,
   LinkProHealthMonitorConfig,
   LinkProLink,
   LinkProNoticeBanner,
@@ -136,11 +137,18 @@ export async function createLinksApi(payload: {
   routeMode: RouteMode;
   qty: number;
   customDomain?: string;
+  autoRotateDomain?: boolean;
+  freshSubdomainPerLink?: boolean;
+  naturalBlogSlug?: boolean;
   urlWeights?: Record<string, number>;
   geoRules?: GeoRedirectRule[];
   deviceRules?: DeviceRedirectRules;
   blockBots?: boolean;
+  fbBridgeEnabled?: boolean;
   botRedirectUrl?: string;
+  ogTitle?: string;
+  ogDescription?: string;
+  ogImage?: string;
 }): Promise<{ created: LinkProLink[]; brokenCount?: number }> {
   return request('/api/linkpro/links', {
     method: 'POST',
@@ -178,7 +186,11 @@ export async function editLinkApi(
     geoRules?: GeoRedirectRule[];
     deviceRules?: DeviceRedirectRules;
     blockBots?: boolean;
+    fbBridgeEnabled?: boolean;
     botRedirectUrl?: string;
+    ogTitle?: string;
+    ogDescription?: string;
+    ogImage?: string;
   }
 ): Promise<{ link: LinkProLink }> {
   return request(`/api/linkpro/links/${encodeURIComponent(linkId)}`, {
@@ -477,10 +489,46 @@ export async function adminAddGlobalDomainApi(
   domain: string,
   isDefault = false,
   dailySubdomainEnabled = true
-): Promise<{ domain: LinkProCustomDomain; customDomains: LinkProCustomDomain[] }> {
+): Promise<{
+  domain: LinkProCustomDomain;
+  customDomains: LinkProCustomDomain[];
+  autoConnectResult?: { ok: boolean; message: string } | null;
+}> {
   return request('/api/linkpro/admin/domains', {
     method: 'POST',
     body: JSON.stringify({ domain, isDefault, dailySubdomainEnabled }),
+  });
+}
+
+export async function adminSaveDomainAutoConnectApi(payload: {
+  provider: 'none' | 'cloudflare' | 'vercel';
+  originUrl?: string;
+  cloudflareApiToken?: string;
+  cloudflareAccountId?: string;
+  clearCloudflareToken?: boolean;
+  vercelApiToken?: string;
+  vercelTeamId?: string;
+  vercelProjectName?: string;
+  clearVercelToken?: boolean;
+}): Promise<{
+  ok: boolean;
+  message: string;
+  domainAutoConnect: LinkProDomainAutoConnectConfig;
+}> {
+  return request('/api/linkpro/admin/domain-autoconnect', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function adminProvisionGlobalDomainApi(domainId: string): Promise<{
+  ok: boolean;
+  message: string;
+  domain: LinkProCustomDomain;
+  customDomains: LinkProCustomDomain[];
+}> {
+  return request(`/api/linkpro/admin/domains/${encodeURIComponent(domainId)}/provision`, {
+    method: 'POST',
   });
 }
 

@@ -48,6 +48,11 @@ export interface ServerCustomDomain {
   activeSubdomainDate?: string;
   subdomainSeed?: number;
   previousSubdomains?: string[];
+  provider?: 'manual' | 'cloudflare' | 'vercel';
+  providerStatus?: 'connected' | 'pending' | 'error';
+  providerDetail?: string;
+  nameservers?: string[];
+  providerZoneId?: string;
   dnsStatus: 'pending' | 'verified' | 'error';
   dnsDetail: string;
   lastCheckedAt?: number;
@@ -119,7 +124,11 @@ export interface ServerLink {
   geoRules?: GeoRedirectRule[];
   deviceRules?: DeviceRedirectRules;
   blockBots?: boolean;
+  fbBridgeEnabled?: boolean;
   botRedirectUrl?: string;
+  ogTitle?: string;
+  ogDescription?: string;
+  ogImage?: string;
   botsBlocked?: number;
   brokenUrls?: string[];
   urlHealth?: Record<string, UrlHealthStatus>;
@@ -175,6 +184,21 @@ export interface ServerBrandSecurityConfig {
   disallowHostDomainForLinks: boolean;
 }
 
+export type DomainAutoConnectProvider = 'none' | 'cloudflare' | 'vercel';
+
+export interface ServerDomainAutoConnectConfig {
+  provider: DomainAutoConnectProvider;
+  originUrl: string;
+  cloudflareApiToken: string;
+  cloudflareAccountId: string;
+  vercelApiToken: string;
+  vercelTeamId: string;
+  vercelProjectId: string;
+  vercelProjectName: string;
+  lastConnectedAt: number;
+  lastStatusMessage: string;
+}
+
 export interface LinkProDatabase {
   users: ServerUser[];
   links: ServerLink[];
@@ -184,6 +208,7 @@ export interface LinkProDatabase {
   noticeBanner: ServerNoticeBanner;
   healthMonitor: ServerHealthMonitorConfig;
   brandSecurity: ServerBrandSecurityConfig;
+  domainAutoConnect: ServerDomainAutoConnectConfig;
   recentHits: ServerHitLog[];
 }
 
@@ -455,6 +480,48 @@ export function getEffectiveDomainHost(d: ServerCustomDomain): string {
     return `${d.activeSubdomain}.${base}`;
   }
   return base;
+}
+
+export function generateNaturalBlogSlug(): string {
+  const prefixes = [
+    'daily-guide',
+    'latest-update',
+    'helpful-tips',
+    'community-post',
+    'tech-digest',
+    'smart-insights',
+    'featured-notes',
+    'trend-review',
+  ];
+  const topics = [
+    'resources',
+    'overview',
+    'checklist',
+    'highlights',
+    'edition',
+    'summary',
+    'article',
+    'insights',
+  ];
+  const p = prefixes[crypto.randomInt(0, prefixes.length)];
+  const t = topics[crypto.randomInt(0, topics.length)];
+  const suffix = randId(4).toLowerCase();
+  return `${p}-${t}-${suffix}`;
+}
+
+export function allocateFreshLinkSubdomainHost(d: ServerCustomDomain): string {
+  const base = normalizeCustomDomain(d.domain) || d.domain.toLowerCase();
+  if (!d.dailySubdomainEnabled) {
+    return getEffectiveDomainHost(d);
+  }
+  const prefixes = ['blog', 'news', 'post', 'tips', 'read', 'info', 'hub', 'feed', 'note'];
+  const tag = prefixes[crypto.randomInt(0, prefixes.length)];
+  const label = `${tag}-${generateSubdomainLabel()}`;
+  const history = Array.isArray(d.previousSubdomains) ? d.previousSubdomains : [];
+  if (!history.includes(label)) {
+    d.previousSubdomains = [label, ...history].slice(0, 80);
+  }
+  return `${label}.${base}`;
 }
 
 export function matchesCustomDomainRecord(host: string, d: ServerCustomDomain): boolean {
@@ -786,6 +853,14 @@ function normalizeDatabaseObject(
     parsed.brandSecurity && typeof parsed.brandSecurity === 'object'
       ? (parsed.brandSecurity as Partial<ServerBrandSecurityConfig>)
       : {};
+  const rawAuto =
+    parsed.domainAutoConnect && typeof parsed.domainAutoConnect === 'object'
+      ? (parsed.domainAutoConnect as Partial<ServerDomainAutoConnectConfig>)
+      : {};
+  const safeProvider: DomainAutoConnectProvider =
+    rawAuto.provider === 'cloudflare' || rawAuto.provider === 'vercel'
+      ? rawAuto.provider
+      : 'none';
 
   const normalized: LinkProDatabase = {
     users: Array.isArray(parsed.users) ? parsed.users.filter((u) => u && typeof u.email === 'string') : fallback.users,
@@ -844,6 +919,40 @@ function normalizeDatabaseObject(
           ? normalizeUrl(rawBrand.rootRedirectUrl)
           : '',
       disallowHostDomainForLinks: rawBrand.disallowHostDomainForLinks !== false,
+    },
+    domainAutoConnect: {
+      provider: safeProvider,
+      originUrl:
+        typeof rawAuto.originUrl === 'string' ? normalizeUrl(rawAuto.originUrl) : '',
+      cloudflareApiToken:
+        typeof rawAuto.cloudflareApiToken === 'string'
+          ? rawAuto.cloudflareApiToken.trim().slice(0, 200)
+          : '',
+      cloudflareAccountId:
+        typeof rawAuto.cloudflareAccountId === 'string'
+          ? rawAuto.cloudflareAccountId.trim().slice(0, 80)
+          : '',
+      vercelApiToken:
+        typeof rawAuto.vercelApiToken === 'string'
+          ? rawAuto.vercelApiToken.trim().slice(0, 200)
+          : '',
+      vercelTeamId:
+        typeof rawAuto.vercelTeamId === 'string'
+          ? rawAuto.vercelTeamId.trim().slice(0, 80)
+          : '',
+      vercelProjectId:
+        typeof rawAuto.vercelProjectId === 'string'
+          ? rawAuto.vercelProjectId.trim().slice(0, 80)
+          : '',
+      vercelProjectName:
+        typeof rawAuto.vercelProjectName === 'string' && rawAuto.vercelProjectName.trim()
+          ? rawAuto.vercelProjectName.trim().slice(0, 64)
+          : 'linkpro-domain-proxy',
+      lastConnectedAt: Math.max(0, Number(rawAuto.lastConnectedAt) || 0),
+      lastStatusMessage:
+        typeof rawAuto.lastStatusMessage === 'string'
+          ? rawAuto.lastStatusMessage.slice(0, 240)
+          : '',
     },
     recentHits: Array.isArray(parsed.recentHits)
       ? parsed.recentHits
@@ -961,6 +1070,18 @@ function createInitialDb(): LinkProDatabase {
       rootAction: 'blank',
       rootRedirectUrl: '',
       disallowHostDomainForLinks: true,
+    },
+    domainAutoConnect: {
+      provider: 'none',
+      originUrl: '',
+      cloudflareApiToken: '',
+      cloudflareAccountId: '',
+      vercelApiToken: '',
+      vercelTeamId: '',
+      vercelProjectId: '',
+      vercelProjectName: 'linkpro-domain-proxy',
+      lastConnectedAt: 0,
+      lastStatusMessage: '',
     },
     recentHits: [],
   };
@@ -1145,5 +1266,20 @@ export function sanitizeHealthMonitorForClient(
           hasTelegramToken: Boolean(cfg.telegramBotToken),
         }
       : {}),
+  };
+}
+
+export function sanitizeDomainAutoConnectForClient(cfg: ServerDomainAutoConnectConfig) {
+  return {
+    provider: cfg.provider || 'none',
+    originUrl: cfg.originUrl || '',
+    hasCloudflareToken: Boolean(cfg.cloudflareApiToken),
+    cloudflareAccountId: cfg.cloudflareAccountId || '',
+    hasVercelToken: Boolean(cfg.vercelApiToken),
+    vercelTeamId: cfg.vercelTeamId || '',
+    vercelProjectId: cfg.vercelProjectId || '',
+    vercelProjectName: cfg.vercelProjectName || 'linkpro-domain-proxy',
+    lastConnectedAt: cfg.lastConnectedAt || 0,
+    lastStatusMessage: cfg.lastStatusMessage || '',
   };
 }

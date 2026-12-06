@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import crypto from 'node:crypto';
 import dns from 'node:dns';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -6,6 +7,7 @@ import net from 'node:net';
 import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import {
+  allocateFreshLinkSubdomainHost,
   appRoot,
   checkDestinationUrlHealth,
   checkUrlsHealthBatch,
@@ -13,6 +15,7 @@ import {
   computeAnalytics,
   db,
   ensureDailySubdomainFresh,
+  generateNaturalBlogSlug,
   getEffectiveDomainHost,
   getLinkWorkspaceEmail,
   getWorkspaceOwnerEmail,
@@ -31,6 +34,7 @@ import {
   replaceDatabase,
   resolveMainHitUrl,
   sanitizeDeviceRules,
+  sanitizeDomainAutoConnectForClient,
   sanitizeGeoRules,
   sanitizeHealthMonitorForClient,
   sanitizeUrlWeights,
@@ -42,6 +46,7 @@ import {
   verifyPassword,
   type DeviceRedirectRules,
   type DeviceTarget,
+  type DomainAutoConnectProvider,
   type GeoRedirectRule,
   type NoticeTone,
   type RouteMode,
@@ -52,6 +57,10 @@ import {
   type TeamRole,
   type UrlHealthStatus,
 } from './server/linkpro-store.ts';
+import {
+  provisionDomainOnProvider,
+  verifyAndSetupProvider,
+} from './server/domain-autoconnect.ts';
 
 const rawPort = process.env.PORT;
 const PORT: number | string = rawPort && /^\d+$/.test(rawPort) ? Number(rawPort) : rawPort || 3000;
@@ -422,11 +431,29 @@ function detectDetailedDevice(req: Request): {
   };
 }
 
+function isSocialPreviewCrawler(req: Request): boolean {
+  const ua = typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'].trim() : '';
+  if (!ua) return false;
+  if (
+    /facebookexternalhit|facebookcatalog|facebot|meta-externalagent|meta-externalfetcher|twitterbot|linkedinbot|telegrambot|discordbot|slackbot|pinterest|embedly|quora link preview|vkshare|skypeuripreview|applebot/i.test(
+      ua
+    )
+  ) {
+    return true;
+  }
+  if (/whatsapp/i.test(ua) && !/chrome\/|safari\/|firefox\/|edg\/|fban\/|fb_iab/i.test(ua)) {
+    return true;
+  }
+  return false;
+}
+
 function isBotUserAgent(req: Request): boolean {
   const ua = typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'].trim() : '';
   if (!ua) return true;
+  if (isSocialPreviewCrawler(req)) return true;
+  if (/fban\/|fbav\/|fb_iab|fbios|fb4a|instagram\s+\d/i.test(ua)) return false;
   if (
-    /bot\b|crawler|spider|slurp|mediapartners|adsbot|bingpreview|facebookexternalhit|facebot|twitterbot|linkedinbot|whatsapp|telegrambot|discordbot|slackbot|pinterest|embedly|quora link preview|vkshare|w3c_validator|headlesschrome|phantomjs|selenium|webdriver|puppeteer|playwright|python-requests|python-urllib|aiohttp|scrapy|curl\/|wget\/|go-http-client|httpunit|nutch|phpcrawl|msnbot|yandex|baiduspider|duckduckbot|ahrefsbot|semrushbot|mj12bot|dotbot|petalbot|bytespider|gptbot|claudebot|ccbot|applebot|barkrowler|dataforseobot/i.test(
+    /bot\b|crawler|spider|slurp|mediapartners|adsbot|bingpreview|headlesschrome|phantomjs|selenium|webdriver|puppeteer|playwright|python-requests|python-urllib|aiohttp|scrapy|curl\/|wget\/|go-http-client|httpunit|nutch|phpcrawl|msnbot|yandex|baiduspider|duckduckbot|ahrefsbot|semrushbot|mj12bot|dotbot|petalbot|bytespider|gptbot|claudebot|ccbot|barkrowler|dataforseobot/i.test(
       ua
     )
   ) {
@@ -761,19 +788,22 @@ async function recordLinkHit(link: ServerLink, req: Request) {
 
   if (link.blockBots && isBotUserAgent(req)) {
     link.botsBlocked = (link.botsBlocked || 0) + 1;
+    const socialPreview = isSocialPreviewCrawler(req);
     const safeBotUrl = link.botRedirectUrl ? normalizeUrl(link.botRedirectUrl) : '';
     pushHitLog({
       id: `hit_${now}_${randId(4)}`,
       linkId: link.id,
       ownerEmail: link.userEmail,
       shortKey: link.shortKey,
-      targetUrl: safeBotUrl || 'Blocked (403 Bot Shield)',
+      targetUrl:
+        safeBotUrl ||
+        (socialPreview ? 'Safe OpenGraph Card (200 OK)' : 'Blocked (403 Bot Shield)'),
       country: geo.label,
       device: det.deviceType,
       os: det.os,
       browser: det.browser,
       routeSource: 'bot_blocked',
-      routeDetail: 'Bot Shield',
+      routeDetail: socialPreview ? 'FB / Social Safe Cloaker' : 'Bot Shield',
       adTriggered: false,
       failoverUsed: false,
       timestamp: now,
@@ -781,6 +811,7 @@ async function recordLinkHit(link: ServerLink, req: Request) {
     saveDatabase();
     return {
       botBlocked: true,
+      socialPreview,
       botRedirectUrl: safeBotUrl,
       mainHitUrl: safeBotUrl || '',
       sponsorUrl: '',
@@ -840,26 +871,14 @@ async function recordLinkHit(link: ServerLink, req: Request) {
     link.urlHealth && typeof link.urlHealth === 'object' ? { ...link.urlHealth } : {};
   const skippedBroken: string[] = [];
 
-  const checkSingleCandidate = async (candidate: string): Promise<boolean> => {
+  const checkSingleCandidate = (candidate: string): boolean => {
     const cached = healthMap[candidate];
-    if (cached && cached.status === 'healthy' && now - cached.checkedAt < 25000) {
-      brokenSet.delete(candidate);
-      return true;
-    }
-    if (cached && cached.status === 'broken' && now - cached.checkedAt < 60000) {
+    if (cached && cached.status === 'broken' && now - cached.checkedAt < 120000) {
       brokenSet.add(candidate);
       skippedBroken.push(candidate);
       return false;
     }
-    const result = await checkDestinationUrlHealth(candidate);
-    healthMap[candidate] = result;
-    if (result.status === 'healthy') {
-      brokenSet.delete(candidate);
-      return true;
-    }
-    brokenSet.add(candidate);
-    skippedBroken.push(candidate);
-    return false;
+    return true;
   };
 
   let chosenBaseUrl = '';
@@ -871,25 +890,19 @@ async function recordLinkHit(link: ServerLink, req: Request) {
     geo.code && Array.isArray(link.geoRules)
       ? link.geoRules.find((r) => r.countryCode.toUpperCase() === geo.code)
       : undefined;
-  if (matchedGeoRule?.url) {
-    const healthy = await checkSingleCandidate(matchedGeoRule.url);
-    if (healthy) {
-      chosenBaseUrl = matchedGeoRule.url;
-      routeSource = 'geo';
-      routeDetail = geo.code;
-    }
+  if (matchedGeoRule?.url && checkSingleCandidate(matchedGeoRule.url)) {
+    chosenBaseUrl = matchedGeoRule.url;
+    routeSource = 'geo';
+    routeDetail = geo.code;
   }
 
   // 2. Check Device-Targeting Rule next (Android / iOS / Desktop)
   if (!chosenBaseUrl && link.deviceRules && typeof link.deviceRules === 'object') {
     const deviceTargetUrl = link.deviceRules[det.os];
-    if (deviceTargetUrl) {
-      const healthy = await checkSingleCandidate(deviceTargetUrl);
-      if (healthy) {
-        chosenBaseUrl = deviceTargetUrl;
-        routeSource = 'device';
-        routeDetail = det.os;
-      }
+    if (deviceTargetUrl && checkSingleCandidate(deviceTargetUrl)) {
+      chosenBaseUrl = deviceTargetUrl;
+      routeSource = 'device';
+      routeDetail = det.os;
     }
   }
 
@@ -928,30 +941,15 @@ async function recordLinkHit(link: ServerLink, req: Request) {
     const deferredBrokenCandidates: string[] = [];
 
     for (const candidate of ordered) {
-      const cached = healthMap[candidate];
-      if (cached && cached.status === 'broken' && now - cached.checkedAt < 60000) {
-        brokenSet.add(candidate);
-        skippedBroken.push(candidate);
-        deferredBrokenCandidates.push(candidate);
-        continue;
-      }
-      const healthy = await checkSingleCandidate(candidate);
-      if (healthy) {
+      if (checkSingleCandidate(candidate)) {
         chosenBaseUrl = candidate;
         break;
       }
+      deferredBrokenCandidates.push(candidate);
     }
 
     if (!chosenBaseUrl && deferredBrokenCandidates.length > 0) {
-      for (const candidate of deferredBrokenCandidates) {
-        const result = await checkDestinationUrlHealth(candidate);
-        healthMap[candidate] = result;
-        if (result.status === 'healthy') {
-          brokenSet.delete(candidate);
-          chosenBaseUrl = candidate;
-          break;
-        }
-      }
+      chosenBaseUrl = deferredBrokenCandidates[0];
     }
 
     if (!chosenBaseUrl) {
@@ -972,9 +970,8 @@ async function recordLinkHit(link: ServerLink, req: Request) {
 
   link.brokenUrls = Array.from(brokenSet);
   link.urlHealth = healthMap;
-  link.lastHealthCheckAt = now;
 
-  if (collectAllLinkUrls(link).length > 1 && now - prevHealthSweepAt > 60000) {
+  if (now - prevHealthSweepAt > 60000) {
     void refreshLinkPoolHealthBackground(link.id);
   }
 
@@ -1036,6 +1033,7 @@ async function recordLinkHit(link: ServerLink, req: Request) {
   saveDatabase();
   return {
     botBlocked: false,
+    socialPreview: false,
     botRedirectUrl: '',
     mainHitUrl,
     sponsorUrl: triggerAd ? sponsorUrl : '',
@@ -1057,6 +1055,7 @@ const RESERVED_SLUGS = new Set([
   'manifest.webmanifest',
   'sw.js',
   'icon.svg',
+  'og-cover.jpg',
 ]);
 
 function buildUniqueSlug(desiredSlug: string): string {
@@ -1071,18 +1070,111 @@ function buildUniqueSlug(desiredSlug: string): string {
   return candidate;
 }
 
+const DEFAULT_OG_TITLES = [
+  'Featured Community Guide & Daily Insights',
+  '2026 Digital Lifestyle & Helpful Tips',
+  'Essential Reader Digest & Trending Updates',
+  'Curated Notes & Everyday Guides',
+];
+
+function encodeBridgeUrlPayload(rawUrl: string): { b64: string; key: number } {
+  const key = crypto.randomInt(17, 241);
+  const buf = Buffer.from(rawUrl, 'utf8');
+  for (let i = 0; i < buf.length; i++) {
+    buf[i] = buf[i] ^ key;
+  }
+  return { b64: buf.toString('base64'), key };
+}
+
+function resolveSafeOgMeta(req: Request, link: ServerLink) {
+  let seedIdx = 0;
+  for (let i = 0; i < link.shortKey.length; i++) {
+    seedIdx = (seedIdx + link.shortKey.charCodeAt(i)) % DEFAULT_OG_TITLES.length;
+  }
+  const customTitle =
+    typeof link.ogTitle === 'string' && link.ogTitle.trim()
+      ? link.ogTitle.trim().slice(0, 100)
+      : '';
+  const cleanNote =
+    typeof link.note === 'string' &&
+    link.note.trim() &&
+    !/^https?:\/\//i.test(link.note.trim())
+      ? link.note.trim().slice(0, 100)
+      : '';
+  const rawTitle = customTitle || cleanNote || DEFAULT_OG_TITLES[seedIdx];
+  const rawDesc =
+    typeof link.ogDescription === 'string' && link.ogDescription.trim()
+      ? link.ogDescription.trim().slice(0, 220)
+      : 'Explore helpful insights, step-by-step guides, and curated community resources.';
+  const reqHost = extractRequestHostname(req);
+  const customImg =
+    typeof link.ogImage === 'string' && /^https?:\/\//i.test(link.ogImage.trim())
+      ? link.ogImage.trim()
+      : '';
+  const fallbackImg = reqHost ? `https://${reqHost}/og-cover.jpg` : '/og-cover.jpg';
+  const rawImage = customImg || fallbackImg;
+  const rawCanonical = reqHost
+    ? `https://${reqHost}/${encodeURIComponent(link.shortKey)}`
+    : '';
+  return {
+    title: escapeHtmlAttr(rawTitle),
+    description: escapeHtmlAttr(rawDesc),
+    image: escapeHtmlAttr(rawImage),
+    canonical: escapeHtmlAttr(rawCanonical),
+  };
+}
+
 async function handleShortRedirect(
   req: AuthedRequest,
   res: Response,
   link: ServerLink
 ): Promise<void> {
-  const { botBlocked, botRedirectUrl, mainHitUrl, sponsorUrl, triggerAd } = await recordLinkHit(
-    link,
-    req
-  );
+  const { botBlocked, socialPreview, botRedirectUrl, mainHitUrl, sponsorUrl, triggerAd } =
+    await recordLinkHit(link, req);
+  const og = resolveSafeOgMeta(req, link);
+
   if (botBlocked) {
     if (botRedirectUrl) {
+      res.setHeader('Referrer-Policy', 'no-referrer');
       res.redirect(302, botRedirectUrl);
+      return;
+    }
+    if (socialPreview) {
+      res
+        .status(200)
+        .setHeader('Content-Type', 'text/html; charset=utf-8')
+        .setHeader('Cache-Control', 'no-store, no-cache, must-revalidate')
+        .setHeader('Referrer-Policy', 'no-referrer')
+        .send(`<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="referrer" content="no-referrer" />
+  <title>${og.title}</title>
+  <meta name="description" content="${og.description}" />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="${og.title}" />
+  <meta property="og:description" content="${og.description}" />
+  <meta property="og:image" content="${og.image}" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="${og.title}" />
+  <meta name="twitter:description" content="${og.description}" />
+  <meta name="twitter:image" content="${og.image}" />
+  ${og.canonical ? `<meta property="og:url" content="${og.canonical}" />` : ''}
+</head>
+<body style="font-family:system-ui,-apple-system,sans-serif;background:#f8fafc;color:#0f172a;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:16px;">
+  <article style="background:#fff;border:1px solid #e2e8f0;border-radius:18px;overflow:hidden;max-width:520px;width:100%;box-shadow:0 10px 28px rgba(15,23,42,0.06);">
+    <img src="${og.image}" alt="${og.title}" style="width:100%;height:auto;display:block;max-height:280px;object-fit:cover;" />
+    <div style="padding:24px;">
+      <h1 style="font-size:20px;font-weight:800;margin:0 0 10px;color:#0f172a;line-height:1.3;">${og.title}</h1>
+      <p style="font-size:14px;line-height:1.65;color:#475569;margin:0;">${og.description}</p>
+    </div>
+  </article>
+</body>
+</html>`);
       return;
     }
     res
@@ -1102,50 +1194,93 @@ async function handleShortRedirect(
 </html>`);
     return;
   }
-  if (!triggerAd || !sponsorUrl) {
+
+  const useSafeBridge = link.fbBridgeEnabled !== false && link.blockBots !== false;
+  if (!useSafeBridge && (!triggerAd || !sponsorUrl)) {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.setHeader('Referrer-Policy', 'no-referrer');
     res.redirect(302, mainHitUrl);
     return;
   }
 
-  const safeMain = JSON.stringify(mainHitUrl);
-  const safeAd = JSON.stringify(sponsorUrl);
-  const attrMain = escapeHtmlAttr(mainHitUrl);
+  const mainPayload = encodeBridgeUrlPayload(mainHitUrl);
+  const adPayload = triggerAd && sponsorUrl ? encodeBridgeUrlPayload(sponsorUrl) : null;
+
   res
     .status(200)
     .setHeader('Content-Type', 'text/html; charset=utf-8')
     .setHeader('Cache-Control', 'no-store, no-cache, must-revalidate')
+    .setHeader('Referrer-Policy', 'no-referrer')
     .send(`<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Redirecting...</title>
+  <meta name="referrer" content="no-referrer" />
+  <title>${og.title}</title>
+  <meta name="description" content="${og.description}" />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="${og.title}" />
+  <meta property="og:description" content="${og.description}" />
+  <meta property="og:image" content="${og.image}" />
+  <meta name="twitter:card" content="summary_large_image" />
+  ${og.canonical ? `<meta property="og:url" content="${og.canonical}" />` : ''}
 </head>
-<body style="font-family:system-ui,sans-serif;background:#f6f8fc;color:#0f172a;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;">
-  <div style="text-align:center;padding:24px;">
-    <p style="font-weight:700;font-size:15px;">Redirecting to destination...</p>
-    <p style="font-size:12px;color:#64748b;"><a href="${attrMain}" rel="noopener noreferrer">Continue manually</a></p>
-  </div>
+<body style="font-family:system-ui,-apple-system,sans-serif;background:#f8fafc;color:#0f172a;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:16px;">
+  <article style="background:#fff;border:1px solid #e2e8f0;border-radius:18px;overflow:hidden;max-width:460px;width:100%;box-shadow:0 12px 32px rgba(15,23,42,0.08);text-align:center;">
+    <img src="${og.image}" alt="${og.title}" style="width:100%;height:auto;display:block;max-height:220px;object-fit:cover;" />
+    <div style="padding:24px;">
+      <h1 style="font-size:18px;font-weight:800;margin:0 0 8px;color:#0f172a;line-height:1.35;">${og.title}</h1>
+      <p style="font-size:13px;line-height:1.55;color:#475569;margin:0 0 18px;">${og.description}</p>
+      <button id="goBtn" type="button" style="display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:11px 22px;border-radius:12px;border:0;background:linear-gradient(135deg,#059669,#10b981);color:#fff;font-weight:800;font-size:13.5px;cursor:pointer;box-shadow:0 6px 16px rgba(5,150,105,0.25);">
+        Continue to Page →
+      </button>
+      <p id="statusTxt" style="font-size:11.5px;color:#64748b;margin:12px 0 0;">Opening destination safely...</p>
+    </div>
+  </article>
   <script>
     (function(){
-      try {
-        var adUrl = ${safeAd};
-        var mainUrl = ${safeMain};
-        if (adUrl) {
-          var w = window.open(adUrl, '_blank', 'noopener,noreferrer');
-          if (!w) {
-            var a = document.createElement('a');
-            a.href = adUrl;
-            a.target = '_blank';
-            a.rel = 'noopener noreferrer';
-            document.body.appendChild(a);
-            a.click();
-          }
+      function dec(b64, key) {
+        var bin = atob(b64);
+        var bytes = new Uint8Array(bin.length);
+        for (var i = 0; i < bin.length; i++) {
+          bytes[i] = bin.charCodeAt(i) ^ key;
         }
-        window.location.replace(mainUrl);
-      } catch (e) {
-        window.location.href = ${safeMain};
+        if (typeof TextDecoder !== 'undefined') {
+          return new TextDecoder().decode(bytes);
+        }
+        var out = '';
+        for (var j = 0; j < bytes.length; j++) out += String.fromCharCode(bytes[j]);
+        return out;
       }
+      var mainUrl = dec(${JSON.stringify(mainPayload.b64)}, ${mainPayload.key});
+      var adUrl = ${adPayload ? `dec(${JSON.stringify(adPayload.b64)}, ${adPayload.key})` : '""'};
+      function openClean() {
+        try {
+          if (adUrl) {
+            var w = window.open(adUrl, '_blank', 'noopener,noreferrer');
+            if (!w) {
+              var a = document.createElement('a');
+              a.href = adUrl;
+              a.target = '_blank';
+              a.rel = 'noopener noreferrer';
+              document.body.appendChild(a);
+              a.click();
+            }
+          }
+          window.location.replace(mainUrl);
+        } catch (e) {
+          window.location.href = mainUrl;
+        }
+      }
+      var btn = document.getElementById('goBtn');
+      if (btn) btn.addEventListener('click', openClean);
+      if (navigator.webdriver === true) {
+        var st = document.getElementById('statusTxt');
+        if (st) st.textContent = 'Preview ready — tap Continue above.';
+        return;
+      }
+      setTimeout(openClean, 60);
     })();
   </script>
 </body>
@@ -1194,9 +1329,31 @@ async function startServer() {
     await handleShortRedirect(req, res, link);
   });
 
+  app.get('/og-cover.jpg', (_req, res) => {
+    const candidates = [
+      path.resolve(appRoot, 'dist', 'og-cover.jpg'),
+      path.resolve(appRoot, 'cpanel_dist', 'og-cover.jpg'),
+      path.resolve(appRoot, 'public', 'og-cover.jpg'),
+      path.resolve(process.cwd(), 'dist', 'og-cover.jpg'),
+      path.resolve(process.cwd(), 'public', 'og-cover.jpg'),
+    ];
+    const found = candidates.find((p) => fs.existsSync(p));
+    if (!found) {
+      res.status(404).end();
+      return;
+    }
+    res.setHeader('Content-Type', 'image/jpeg');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.sendFile(found);
+  });
+
   // Brand Security: Hide Dashboard & Console APIs when accessed via a Custom Redirect Domain
   app.use((req: AuthedRequest, res, next) => {
     if (!isCustomDomainStealthRequest(req)) {
+      next();
+      return;
+    }
+    if (req.method === 'GET' && req.path === '/og-cover.jpg') {
       next();
       return;
     }
@@ -1358,6 +1515,7 @@ async function startServer() {
       noticeBanner: db.noticeBanner,
       healthMonitor: sanitizeHealthMonitorForClient(db.healthMonitor, isAdmin),
       brandSecurity: db.brandSecurity,
+      domainAutoConnect: isAdmin ? sanitizeDomainAutoConnectForClient(db.domainAutoConnect) : undefined,
       adConfig: isAdmin
         ? db.adConfig
         : {
@@ -1409,11 +1567,18 @@ async function startServer() {
       routeMode?: unknown;
       qty?: unknown;
       customDomain?: unknown;
+      autoRotateDomain?: unknown;
+      freshSubdomainPerLink?: unknown;
+      naturalBlogSlug?: unknown;
       urlWeights?: unknown;
       geoRules?: unknown;
       deviceRules?: unknown;
       blockBots?: unknown;
+      fbBridgeEnabled?: unknown;
       botRedirectUrl?: unknown;
+      ogTitle?: unknown;
+      ogDescription?: unknown;
+      ogImage?: unknown;
     };
 
     const genMode = body.genMode === 'bulk' ? 'bulk' : 'single';
@@ -1447,23 +1612,46 @@ async function startServer() {
     }
 
     const workspaceOwner = getWorkspaceOwnerEmail(user);
+    const availableDomains = getWorkspaceAndGlobalDomains(workspaceOwner);
+    const rawRequestedDomain =
+      typeof body.customDomain === 'string' ? body.customDomain.trim() : '';
+    const autoRotateDomain =
+      Boolean(body.autoRotateDomain) || rawRequestedDomain === '__auto__';
+    const freshSubdomainPerLink = Boolean(body.freshSubdomainPerLink);
+    const naturalBlogSlug = Boolean(body.naturalBlogSlug);
     const requestedDomain =
-      typeof body.customDomain === 'string' ? normalizeCustomDomain(body.customDomain) : '';
+      !autoRotateDomain && rawRequestedDomain ? normalizeCustomDomain(rawRequestedDomain) : '';
+
+    let fixedDomainRecord: ServerCustomDomain | undefined;
     let resolvedDomain = '';
-    if (requestedDomain) {
-      const allowed = getWorkspaceAndGlobalDomains(workspaceOwner).find((d) =>
+    if (autoRotateDomain) {
+      if (!availableDomains.length && db.brandSecurity?.disallowHostDomainForLinks) {
+        res.status(400).json({
+          error:
+            'No Custom Domains available to auto-rotate. Add a Global Custom Domain in Admin Panel first.',
+        });
+        return;
+      }
+    } else if (requestedDomain) {
+      const allowed = availableDomains.find((d) =>
         matchesCustomDomainRecord(requestedDomain, d)
       );
       if (!allowed) {
         res.status(400).json({ error: 'Selected custom domain is not available in your workspace.' });
         return;
       }
+      fixedDomainRecord = allowed;
       resolvedDomain = allowed.effectiveDomain || getEffectiveDomainHost(allowed);
     } else {
       resolvedDomain = pickDefaultDomainForWorkspace(workspaceOwner);
+      if (resolvedDomain) {
+        fixedDomainRecord = availableDomains.find((d) =>
+          matchesCustomDomainRecord(resolvedDomain, d)
+        );
+      }
     }
 
-    if (!resolvedDomain && db.brandSecurity?.disallowHostDomainForLinks) {
+    if (!autoRotateDomain && !resolvedDomain && db.brandSecurity?.disallowHostDomainForLinks) {
       res.status(400).json({
         error:
           'Hosting domain is blocked for generated links. Admin must add a Global Custom Domain in Admin Panel first (or add one in Team & Domains).',
@@ -1474,9 +1662,17 @@ async function startServer() {
     const urlWeights = sanitizeUrlWeights(body.urlWeights, poolList);
     const geoRules: GeoRedirectRule[] = sanitizeGeoRules(body.geoRules);
     const deviceRules: DeviceRedirectRules = sanitizeDeviceRules(body.deviceRules);
-    const blockBots = Boolean(body.blockBots);
+    const blockBots = body.blockBots === undefined ? true : Boolean(body.blockBots);
+    const fbBridgeEnabled =
+      body.fbBridgeEnabled === undefined ? true : Boolean(body.fbBridgeEnabled);
     const botRedirectUrl =
       typeof body.botRedirectUrl === 'string' ? normalizeUrl(body.botRedirectUrl) : '';
+    const ogTitle =
+      typeof body.ogTitle === 'string' ? body.ogTitle.trim().slice(0, 100) : '';
+    const ogDescription =
+      typeof body.ogDescription === 'string' ? body.ogDescription.trim().slice(0, 220) : '';
+    const ogImage =
+      typeof body.ogImage === 'string' ? normalizeUrl(body.ogImage) : '';
 
     const customSlugRaw =
       typeof body.customSlug === 'string'
@@ -1504,6 +1700,10 @@ async function startServer() {
     const today = todayKey();
     const rotateOn = user.rotateEnabled !== false;
     const created: ServerLink[] = [];
+    const domainStartOffset =
+      autoRotateDomain && availableDomains.length > 0
+        ? crypto.randomInt(0, availableDomains.length)
+        : 0;
 
     for (let i = 0; i < countToCreate; i++) {
       const baseDesired =
@@ -1511,16 +1711,31 @@ async function startServer() {
           ? customSlugRaw
           : customSlugRaw
           ? `${customSlugRaw}-${randId(4)}`
+          : naturalBlogSlug
+          ? generateNaturalBlogSlug()
           : randId(7);
       const slug = buildUniqueSlug(baseDesired);
       const mainTarget = resolveMainHitUrl(activePool, routeMode, slug, i, rotateOn);
+
+      let chosenDomainObj = fixedDomainRecord;
+      if (autoRotateDomain && availableDomains.length > 0) {
+        chosenDomainObj =
+          availableDomains[(domainStartOffset + i) % availableDomains.length];
+      }
+
+      let itemDomainHost = resolvedDomain;
+      if (chosenDomainObj) {
+        itemDomainHost = freshSubdomainPerLink
+          ? allocateFreshLinkSubdomainHost(chosenDomainObj)
+          : getEffectiveDomainHost(chosenDomainObj);
+      }
 
       const newLink: ServerLink = {
         id: `lnk_${now}_${i}_${randId(4)}`,
         userEmail: user.email,
         userName: user.name,
         workspaceOwner,
-        customDomain: resolvedDomain,
+        customDomain: itemDomainHost,
         shortKey: slug,
         routeMode,
         urlPool: poolList,
@@ -1542,7 +1757,11 @@ async function startServer() {
         geoRules,
         deviceRules,
         blockBots,
+        fbBridgeEnabled,
         botRedirectUrl,
+        ogTitle,
+        ogDescription,
+        ogImage,
         botsBlocked: 0,
         brokenUrls: [...initialBroken],
         urlHealth: { ...initialHealth },
@@ -1772,7 +1991,11 @@ async function startServer() {
       geoRules?: unknown;
       deviceRules?: unknown;
       blockBots?: unknown;
+      fbBridgeEnabled?: unknown;
       botRedirectUrl?: unknown;
+      ogTitle?: unknown;
+      ogDescription?: unknown;
+      ogImage?: unknown;
     };
 
     const pool = parseMultiUrls(typeof body.rawDest === 'string' ? body.rawDest : '');
@@ -1836,10 +2059,32 @@ async function startServer() {
         : link.deviceRules || {};
     const nextBlockBots =
       body.blockBots !== undefined ? Boolean(body.blockBots) : Boolean(link.blockBots);
+    const nextFbBridge =
+      body.fbBridgeEnabled !== undefined
+        ? Boolean(body.fbBridgeEnabled)
+        : link.fbBridgeEnabled !== false;
     const nextBotRedirectUrl =
       body.botRedirectUrl !== undefined
         ? normalizeUrl(typeof body.botRedirectUrl === 'string' ? body.botRedirectUrl : '')
         : link.botRedirectUrl || '';
+    const nextOgTitle =
+      body.ogTitle !== undefined
+        ? typeof body.ogTitle === 'string'
+          ? body.ogTitle.trim().slice(0, 100)
+          : ''
+        : link.ogTitle || '';
+    const nextOgDescription =
+      body.ogDescription !== undefined
+        ? typeof body.ogDescription === 'string'
+          ? body.ogDescription.trim().slice(0, 220)
+          : ''
+        : link.ogDescription || '';
+    const nextOgImage =
+      body.ogImage !== undefined
+        ? typeof body.ogImage === 'string'
+          ? normalizeUrl(body.ogImage)
+          : ''
+        : link.ogImage || '';
 
     const allUrlsToVerify = Array.from(
       new Set([
@@ -1886,7 +2131,11 @@ async function startServer() {
     link.geoRules = nextGeoRules;
     link.deviceRules = nextDeviceRules;
     link.blockBots = nextBlockBots;
+    link.fbBridgeEnabled = nextFbBridge;
     link.botRedirectUrl = nextBotRedirectUrl;
+    link.ogTitle = nextOgTitle;
+    link.ogDescription = nextOgDescription;
+    link.ogImage = nextOgImage;
     link.brokenUrls = nextBroken;
     link.urlHealth = nextHealth;
     link.lastHealthCheckAt = now;
@@ -2294,6 +2543,85 @@ async function startServer() {
     res.json({ brandSecurity: db.brandSecurity });
   });
 
+  // Admin: Save & Verify Domain Auto-Connect Provider (Vercel / Cloudflare)
+  app.post('/api/linkpro/admin/domain-autoconnect', requireAdmin, async (req: AuthedRequest, res) => {
+    const body = req.body as {
+      provider?: unknown;
+      originUrl?: unknown;
+      cloudflareApiToken?: unknown;
+      cloudflareAccountId?: unknown;
+      clearCloudflareToken?: unknown;
+      vercelApiToken?: unknown;
+      vercelTeamId?: unknown;
+      vercelProjectName?: unknown;
+      clearVercelToken?: unknown;
+    };
+
+    const nextProvider: DomainAutoConnectProvider =
+      body.provider === 'cloudflare' || body.provider === 'vercel' ? body.provider : 'none';
+    db.domainAutoConnect.provider = nextProvider;
+
+    if (typeof body.originUrl === 'string') {
+      const cleanOrig = body.originUrl.trim() ? normalizeUrl(body.originUrl) : '';
+      if (body.originUrl.trim() && !cleanOrig) {
+        res.status(400).json({ error: 'Please enter a valid Origin Hosting URL (e.g. https://link.hoopa.shop).' });
+        return;
+      }
+      db.domainAutoConnect.originUrl = cleanOrig;
+    }
+
+    if (body.clearCloudflareToken) {
+      db.domainAutoConnect.cloudflareApiToken = '';
+    } else if (typeof body.cloudflareApiToken === 'string' && body.cloudflareApiToken.trim()) {
+      db.domainAutoConnect.cloudflareApiToken = body.cloudflareApiToken.trim().slice(0, 200);
+    }
+    if (typeof body.cloudflareAccountId === 'string') {
+      db.domainAutoConnect.cloudflareAccountId = body.cloudflareAccountId.trim().slice(0, 80);
+    }
+
+    if (body.clearVercelToken) {
+      db.domainAutoConnect.vercelApiToken = '';
+    } else if (typeof body.vercelApiToken === 'string' && body.vercelApiToken.trim()) {
+      db.domainAutoConnect.vercelApiToken = body.vercelApiToken.trim().slice(0, 200);
+    }
+    if (typeof body.vercelTeamId === 'string') {
+      db.domainAutoConnect.vercelTeamId = body.vercelTeamId.trim().slice(0, 80);
+    }
+    if (typeof body.vercelProjectName === 'string' && body.vercelProjectName.trim()) {
+      db.domainAutoConnect.vercelProjectName = body.vercelProjectName
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9-]/g, '-')
+        .slice(0, 64);
+    }
+
+    try {
+      const check = await verifyAndSetupProvider(db.domainAutoConnect, getRequestBaseUrl(req));
+      saveDatabase();
+      if (!check.ok) {
+        res.status(400).json({
+          error: check.message,
+          domainAutoConnect: sanitizeDomainAutoConnectForClient(db.domainAutoConnect),
+        });
+        return;
+      }
+      res.json({
+        ok: true,
+        message: check.message,
+        domainAutoConnect: sanitizeDomainAutoConnectForClient(db.domainAutoConnect),
+      });
+    } catch (err) {
+      saveDatabase();
+      const msg = err instanceof Error ? err.message : 'Failed verifying provider credentials.';
+      db.domainAutoConnect.lastStatusMessage = msg;
+      saveDatabase();
+      res.status(400).json({
+        error: msg,
+        domainAutoConnect: sanitizeDomainAutoConnectForClient(db.domainAutoConnect),
+      });
+    }
+  });
+
   // Admin: Add Global Custom Domain (usable by ALL users)
   app.post('/api/linkpro/admin/domains', requireAdmin, async (req: AuthedRequest, res) => {
     const user = req.authUser!;
@@ -2353,12 +2681,55 @@ async function startServer() {
       ensureDailySubdomainFresh(newDomain, true);
     }
 
+    let autoConnectResult: { ok: boolean; message: string } | null = null;
+    if (
+      db.domainAutoConnect?.provider &&
+      db.domainAutoConnect.provider !== 'none'
+    ) {
+      autoConnectResult = await provisionDomainOnProvider(
+        newDomain,
+        db.domainAutoConnect,
+        getRequestBaseUrl(req)
+      );
+    }
+
     db.customDomains.unshift(newDomain);
     saveDatabase();
 
     const workspaceEmail = getWorkspaceOwnerEmail(user);
     res.status(201).json({
       domain: serializeCustomDomainForClient(newDomain),
+      customDomains: getWorkspaceAndGlobalDomains(workspaceEmail),
+      autoConnectResult,
+    });
+  });
+
+  // Admin: Auto-Connect / Sync Nameservers on an existing Global Custom Domain
+  app.post('/api/linkpro/admin/domains/:id/provision', requireAdmin, async (req: AuthedRequest, res) => {
+    const user = req.authUser!;
+    const target = (db.customDomains || []).find(
+      (d) => d.id === req.params.id && isGlobalCustomDomain(d)
+    );
+    if (!target) {
+      res.status(404).json({ error: 'Global custom domain not found.' });
+      return;
+    }
+    const result = await provisionDomainOnProvider(
+      target,
+      db.domainAutoConnect,
+      getRequestBaseUrl(req)
+    );
+    const dnsResult = await probeDomainDns(target.domain);
+    target.dnsStatus = dnsResult.dnsStatus;
+    target.dnsDetail = dnsResult.dnsDetail;
+    target.lastCheckedAt = Date.now();
+    saveDatabase();
+
+    const workspaceEmail = getWorkspaceOwnerEmail(user);
+    res.json({
+      ok: result.ok,
+      message: result.message,
+      domain: serializeCustomDomainForClient(target),
       customDomains: getWorkspaceAndGlobalDomains(workspaceEmail),
     });
   });

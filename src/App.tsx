@@ -15,10 +15,12 @@ import {
   adminDeleteUserApi,
   adminDownloadBackupApi,
   adminDownloadDistZipApi,
+  adminProvisionGlobalDomainApi,
   adminRestoreBackupApi,
   adminRevokeUserTokenApi,
   adminRotateGlobalSubdomainApi,
   adminRunHealthMonitorNowApi,
+  adminSaveDomainAutoConnectApi,
   adminSetDefaultGlobalDomainApi,
   adminTestTelegramAlertApi,
   adminToggleBanUserApi,
@@ -61,6 +63,7 @@ import type {
   LinkProBrandSecurityConfig,
   LinkProCode,
   LinkProCustomDomain,
+  LinkProDomainAutoConnectConfig,
   LinkProHealthMonitorConfig,
   LinkProHitLog,
   LinkProLink,
@@ -134,6 +137,18 @@ export default function App() {
     rootRedirectUrl: '',
     disallowHostDomainForLinks: true,
   });
+  const [domainAutoConnect, setDomainAutoConnect] = useState<LinkProDomainAutoConnectConfig>({
+    provider: 'none',
+    originUrl: '',
+    hasCloudflareToken: false,
+    cloudflareAccountId: '',
+    hasVercelToken: false,
+    vercelTeamId: '',
+    vercelProjectId: '',
+    vercelProjectName: 'linkpro-domain-proxy',
+    lastConnectedAt: 0,
+    lastStatusMessage: '',
+  });
   const [activeTab, setActiveTab] = useState<LinkProTab>('generator');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [editingLink, setEditingLink] = useState<LinkProLink | null>(null);
@@ -205,6 +220,7 @@ export default function App() {
         setTeamMembers(Array.isArray(data.teamMembers) ? data.teamMembers : []);
         if (data.healthMonitor) setHealthMonitor(data.healthMonitor);
         if (data.brandSecurity) setBrandSecurity(data.brandSecurity);
+        if (data.domainAutoConnect) setDomainAutoConnect(data.domainAutoConnect);
         if (selectDefaultTab) {
           setActiveTab(data.user.role === 'admin' ? 'admin' : 'generator');
         }
@@ -342,11 +358,18 @@ export default function App() {
     routeMode: RouteMode;
     qty: number;
     customDomain?: string;
+    autoRotateDomain?: boolean;
+    freshSubdomainPerLink?: boolean;
+    naturalBlogSlug?: boolean;
     urlWeights?: Record<string, number>;
     geoRules?: GeoRedirectRule[];
     deviceRules?: DeviceRedirectRules;
     blockBots?: boolean;
+    fbBridgeEnabled?: boolean;
     botRedirectUrl?: string;
+    ogTitle?: string;
+    ogDescription?: string;
+    ogImage?: string;
   }): Promise<boolean> => {
     try {
       const res = await createLinksApi(payload);
@@ -439,7 +462,11 @@ export default function App() {
       geoRules?: GeoRedirectRule[];
       deviceRules?: DeviceRedirectRules;
       blockBots?: boolean;
+      fbBridgeEnabled?: boolean;
       botRedirectUrl?: string;
+      ogTitle?: string;
+      ogDescription?: string;
+      ogImage?: string;
     }
   ) => {
     try {
@@ -545,13 +572,58 @@ export default function App() {
       const res = await adminAddGlobalDomainApi(domain, isDefault, dailySubdomainEnabled);
       setCustomDomains(res.customDomains);
       await syncWorkspace(false);
-      showToast(
-        `Global domain added: ${res.domain.effectiveDomain || res.domain.domain}`
-      );
+      if (res.autoConnectResult) {
+        const nsList = res.domain.nameservers?.length
+          ? ` Nameservers: ${res.domain.nameservers.join(', ')}`
+          : '';
+        showToast(
+          res.autoConnectResult.ok
+            ? `Added & Auto-Connected ${res.domain.domain}!${nsList}`
+            : `Domain added, auto-connect note: ${res.autoConnectResult.message}`,
+          !res.autoConnectResult.ok
+        );
+      } else {
+        showToast(
+          `Global domain added: ${res.domain.effectiveDomain || res.domain.domain}`
+        );
+      }
       return true;
     } catch (err) {
       handleApiError(err);
       return false;
+    }
+  };
+
+  const handleAdminSaveDomainAutoConnect = async (payload: {
+    provider: 'none' | 'cloudflare' | 'vercel';
+    originUrl?: string;
+    cloudflareApiToken?: string;
+    cloudflareAccountId?: string;
+    clearCloudflareToken?: boolean;
+    vercelApiToken?: string;
+    vercelTeamId?: string;
+    vercelProjectName?: string;
+    clearVercelToken?: boolean;
+  }): Promise<boolean> => {
+    try {
+      const res = await adminSaveDomainAutoConnectApi(payload);
+      setDomainAutoConnect(res.domainAutoConnect);
+      showToast(res.message || 'Auto-Connect settings saved!');
+      return true;
+    } catch (err) {
+      handleApiError(err);
+      return false;
+    }
+  };
+
+  const handleAdminProvisionGlobalDomain = async (domainId: string) => {
+    try {
+      const res = await adminProvisionGlobalDomainApi(domainId);
+      setCustomDomains(res.customDomains);
+      await syncWorkspace(false);
+      showToast(res.message, !res.ok);
+    } catch (err) {
+      handleApiError(err);
     }
   };
 
@@ -1261,11 +1333,14 @@ export default function App() {
               codes={codes}
               customDomains={customDomains}
               brandSecurity={brandSecurity}
+              domainAutoConnect={domainAutoConnect}
               adConfig={adConfig}
               noticeBanner={noticeBanner}
               healthMonitor={healthMonitor}
               adminRecentHits={adminRecentHits}
+              onSaveDomainAutoConnect={handleAdminSaveDomainAutoConnect}
               onAddGlobalDomain={handleAdminAddGlobalDomain}
+              onProvisionGlobalDomain={handleAdminProvisionGlobalDomain}
               onSetDefaultGlobalDomain={handleAdminSetDefaultGlobalDomain}
               onRotateGlobalSubdomain={handleAdminRotateGlobalSubdomain}
               onToggleDailySubdomain={handleAdminToggleDailySubdomain}

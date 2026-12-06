@@ -45,11 +45,18 @@ interface LinkStudioTabProps {
     routeMode: RouteMode;
     qty: number;
     customDomain?: string;
+    autoRotateDomain?: boolean;
+    freshSubdomainPerLink?: boolean;
+    naturalBlogSlug?: boolean;
     urlWeights?: Record<string, number>;
     geoRules?: GeoRedirectRule[];
     deviceRules?: DeviceRedirectRules;
     blockBots?: boolean;
+    fbBridgeEnabled?: boolean;
     botRedirectUrl?: string;
+    ogTitle?: string;
+    ogDescription?: string;
+    ogImage?: string;
   }) => Promise<boolean>;
   onCopy: (val: string) => void;
   onHitMain: (linkId: string) => void | Promise<void>;
@@ -97,8 +104,14 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
   const [showWeights, setShowWeights] = useState(false);
   const [geoRules, setGeoRules] = useState<GeoRedirectRule[]>([]);
   const [deviceRules, setDeviceRules] = useState<DeviceRedirectRules>({});
-  const [blockBots, setBlockBots] = useState(false);
+  const [blockBots, setBlockBots] = useState(true);
+  const [fbBridgeEnabled, setFbBridgeEnabled] = useState(true);
   const [botRedirectUrl, setBotRedirectUrl] = useState('');
+  const [ogTitle, setOgTitle] = useState('');
+  const [ogDescription, setOgDescription] = useState('');
+  const [ogImage, setOgImage] = useState('');
+  const [freshSubdomainPerLink, setFreshSubdomainPerLink] = useState(true);
+  const [naturalBlogSlug, setNaturalBlogSlug] = useState(true);
   const [showTargeting, setShowTargeting] = useState(false);
   const [selectedDropdownId, setSelectedDropdownId] = useState('');
   const [filterMode, setFilterMode] = useState<LinkFilter>('ALL');
@@ -107,6 +120,33 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
   const [checkingLinkId, setCheckingLinkId] = useState<string | null>(null);
   const [checkingAll, setCheckingAll] = useState(false);
   const [fallbackPreviewSlug] = useState(() => randId(7));
+  const [linkFormatMode, setLinkFormatMode] = useState<'direct' | 'search_app'>(() => {
+    try {
+      return typeof window !== 'undefined' &&
+        window.localStorage.getItem('linkpro_output_format') === 'search_app'
+        ? 'search_app'
+        : 'direct';
+    } catch {
+      return 'direct';
+    }
+  });
+
+  const handleChangeLinkFormat = (next: 'direct' | 'search_app') => {
+    setLinkFormatMode(next);
+    try {
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem('linkpro_output_format', next);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  const getPrimaryShareUrl = (item: LinkProLink): string =>
+    linkFormatMode === 'direct' ? item.directUrl || item.shortUrl : item.shortUrl;
+
+  const getAltShareUrl = (item: LinkProLink): string =>
+    linkFormatMode === 'direct' ? item.shortUrl : item.directUrl || item.shortUrl;
 
   const workspaceEmail = (user.workspaceOwnerEmail || user.email).toLowerCase();
   const canCreateLinks = user.teamPermissions?.canCreateLinks !== false;
@@ -115,6 +155,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
   const disallowHostDomain = brandSecurity?.disallowHostDomainForLinks !== false;
 
   const defaultWorkspaceDomain = useMemo(() => {
+    if (customDomains.length >= 2) return '__auto__';
     const wsDefault = customDomains.find((d) => !d.isGlobal && d.isDefault);
     if (wsDefault) return wsDefault.effectiveDomain || wsDefault.domain;
     const globalDefault = customDomains.find((d) => d.isGlobal && d.isDefault);
@@ -129,6 +170,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
   const effectiveDomain = useMemo(() => {
     const chosen = domainDirty ? selectedDomain : defaultWorkspaceDomain;
     if (!chosen) return defaultWorkspaceDomain;
+    if (chosen === '__auto__' && customDomains.length > 0) return '__auto__';
     return customDomains.some((d) => (d.effectiveDomain || d.domain) === chosen)
       ? chosen
       : defaultWorkspaceDomain;
@@ -166,6 +208,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
       const matchQ =
         !q ||
         (l.shortUrl && l.shortUrl.toLowerCase().includes(q)) ||
+        (l.directUrl && l.directUrl.toLowerCase().includes(q)) ||
         (l.destinationUrl && l.destinationUrl.toLowerCase().includes(q)) ||
         (l.campaignTag && l.campaignTag.toLowerCase().includes(q)) ||
         (l.shortKey && l.shortKey.toLowerCase().includes(q)) ||
@@ -185,11 +228,24 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
   const singlePoolUrls = useMemo(() => parseUrlPool(destUrl), [destUrl]);
   const weightPoolUrls = genMode === 'bulk' ? bulkDetectedUrls : singlePoolUrls;
 
-  const previewBaseOrigin = effectiveDomain
-    ? `https://${effectiveDomain}`
-    : typeof window !== 'undefined'
-    ? window.location.origin
-    : '';
+  const previewBaseOrigin = useMemo(() => {
+    if (effectiveDomain === '__auto__') {
+      const first = customDomains[0];
+      const host = first ? first.effectiveDomain || first.domain : '';
+      return host ? `https://${host}` : typeof window !== 'undefined' ? window.location.origin : '';
+    }
+    return effectiveDomain
+      ? `https://${effectiveDomain}`
+      : typeof window !== 'undefined'
+      ? window.location.origin
+      : '';
+  }, [effectiveDomain, customDomains]);
+
+  const previewSlugExample = useMemo(() => {
+    const cleanCustom = customSlug.trim().replace(/[^a-zA-Z0-9-_]/g, '');
+    if (cleanCustom) return cleanCustom;
+    return naturalBlogSlug ? 'daily-guide-insights-a8k2' : fallbackPreviewSlug;
+  }, [customSlug, naturalBlogSlug, fallbackPreviewSlug]);
 
   const linkPreviewText = useMemo(() => {
     if (disallowHostDomain && !effectiveDomain) {
@@ -198,18 +254,21 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
     if (!singlePoolUrls.length) {
       return 'Link Preview → Enter a Main URL above';
     }
-    const slug = customSlug.trim().replace(/[^a-zA-Z0-9-_]/g, '') || fallbackPreviewSlug;
+    const slug = previewSlugExample;
     const target = resolveMainHitUrl(singlePoolUrls, routeMode, slug, 0, rotateEnabled);
-    return `Working Link → https://search.app/?link=${previewBaseOrigin}/${slug} (Main: ${target})`;
+    const directPreview = `${previewBaseOrigin}/${slug}`;
+    const previewLink =
+      linkFormatMode === 'direct' ? directPreview : `https://search.app/?link=${directPreview}`;
+    return `Working ${linkFormatMode === 'direct' ? 'Direct Link (FB Fast)' : 'Search.app Link'} → ${previewLink} (Main: ${target})`;
   }, [
     singlePoolUrls,
-    customSlug,
-    fallbackPreviewSlug,
+    previewSlugExample,
     routeMode,
     rotateEnabled,
     previewBaseOrigin,
     disallowHostDomain,
     effectiveDomain,
+    linkFormatMode,
   ]);
 
   const topGeo = analytics.topCountries[0]?.country || stats.topGeo;
@@ -270,6 +329,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
 
     setCreating(true);
     try {
+      const autoRot = effectiveDomain === '__auto__';
       const ok = await onCreateLinks({
         genMode,
         rawDest: destUrl,
@@ -280,12 +340,19 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
         note,
         routeMode,
         qty,
-        customDomain: effectiveDomain || undefined,
+        customDomain: autoRot ? undefined : effectiveDomain || undefined,
+        autoRotateDomain: autoRot,
+        freshSubdomainPerLink,
+        naturalBlogSlug,
         urlWeights: Object.keys(cleanWeights).length > 0 ? cleanWeights : undefined,
         geoRules,
         deviceRules,
         blockBots,
+        fbBridgeEnabled,
         botRedirectUrl,
+        ogTitle,
+        ogDescription,
+        ogImage,
       });
       if (ok) {
         setDestUrl('');
@@ -297,8 +364,12 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
         setShowWeights(false);
         setGeoRules([]);
         setDeviceRules({});
-        setBlockBots(false);
+        setBlockBots(true);
+        setFbBridgeEnabled(true);
         setBotRedirectUrl('');
+        setOgTitle('');
+        setOgDescription('');
+        setOgImage('');
         setShowTargeting(false);
       }
     } finally {
@@ -316,7 +387,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
       onShowToast('Selected link no longer exists.', true);
       return;
     }
-    if (act === 'copy') onCopy(item.shortUrl);
+    if (act === 'copy') onCopy(getPrimaryShareUrl(item));
     else if (act === 'open') void onHitMain(item.id);
     else if (act === 'rotate') void onToggleItemRotate(item.id);
     else if (act === 'delete') {
@@ -337,15 +408,18 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
     let out = '';
     let mime = 'text/plain;charset=utf-8';
     if (fmt === 'csv') {
-      const header = 'Generated Link,Main Destination URL,Campaign Tag,Clicks,Status,Created Date';
+      const header =
+        'Primary Link,Direct Link (FB Fast),Search.app Wrapper,Main Destination URL,Campaign Tag,Clicks,Status,Created Date';
       const rows = filteredLinks.map(
         (r) =>
-          `"${r.shortUrl}","${r.destinationUrl}","${r.campaignTag || 'general'}",${r.clicks || 0},"${r.status}","${fmtDate(r.createdAt)}"`
+          `"${getPrimaryShareUrl(r)}","${r.directUrl || r.shortUrl}","${r.shortUrl}","${r.destinationUrl}","${r.campaignTag || 'general'}",${r.clicks || 0},"${r.status}","${fmtDate(r.createdAt)}"`
       );
       out = [header, ...rows].join('\n');
       mime = 'text/csv;charset=utf-8';
     } else {
-      out = filteredLinks.map((r) => `${r.shortUrl} -> ${r.destinationUrl}`).join('\n');
+      out = filteredLinks
+        .map((r) => `${getPrimaryShareUrl(r)} -> ${r.destinationUrl}`)
+        .join('\n');
     }
     const blob = new Blob([out], { type: mime });
     const url = URL.createObjectURL(blob);
@@ -526,6 +600,33 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
               >
                 {rotateEnabled ? '🔄 Link Rotate: ON' : '⏸ Link Rotate: OFF'}
               </button>
+              <div
+                className="inline-flex items-center rounded-xl border border-[#cbd5e1] bg-[#f8fafc] p-0.5"
+                title="Choose whether Direct Link (fastest on Facebook In-App Browser) or Search.app wrapper is primary"
+              >
+                <button
+                  type="button"
+                  onClick={() => handleChangeLinkFormat('direct')}
+                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold cursor-pointer transition-all ${
+                    linkFormatMode === 'direct'
+                      ? 'bg-[#059669] text-white shadow-sm'
+                      : 'text-[#475569] hover:text-[#0f172a]'
+                  }`}
+                >
+                  ⚡ Direct (FB Fast)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleChangeLinkFormat('search_app')}
+                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold cursor-pointer transition-all ${
+                    linkFormatMode === 'search_app'
+                      ? 'bg-[#7c3aed] text-white shadow-sm'
+                      : 'text-[#475569] hover:text-[#0f172a]'
+                  }`}
+                >
+                  🔍 Search.app
+                </button>
+              </div>
             </div>
 
             <div className="flex items-center gap-2 flex-wrap">
@@ -538,6 +639,9 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                 }}
                 className="min-w-[190px] px-3 py-2.5 border-2 border-[#a7f3d0] rounded-xl text-[12.5px] font-bold bg-[#ecfdf5]/80 text-[#065f46] outline-none focus:border-[#059669] focus:bg-white transition-all"
               >
+                {customDomains.length > 0 && (
+                  <option value="__auto__">🎲 Auto-Rotate All Domains ({customDomains.length})</option>
+                )}
                 {!disallowHostDomain && <option value="">Default Server Domain</option>}
                 {disallowHostDomain && customDomains.length === 0 && (
                   <option value="">No Custom Domain Added Yet</option>
@@ -555,6 +659,30 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                   );
                 })}
               </select>
+              <button
+                type="button"
+                onClick={() => setFreshSubdomainPerLink((v) => !v)}
+                title="Generate a unique random subdomain (e.g. blog-x8k2m.domain.xyz) per link using wildcard DNS"
+                className={`px-2.5 py-2 rounded-xl border text-[11px] font-extrabold cursor-pointer transition-all ${
+                  freshSubdomainPerLink
+                    ? 'bg-[#ecfdf5] text-[#047857] border-[#6ee7b7]'
+                    : 'bg-[#f8fafc] text-[#64748b] border-[#cbd5e1]'
+                }`}
+              >
+                {freshSubdomainPerLink ? '🎲 Fresh Sub/Link: ON' : 'Same Sub/Link'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setNaturalBlogSlug((v) => !v)}
+                title="Use human-friendly blog article slugs instead of short random codes"
+                className={`px-2.5 py-2 rounded-xl border text-[11px] font-extrabold cursor-pointer transition-all ${
+                  naturalBlogSlug
+                    ? 'bg-[#eef2ff] text-[#4338ca] border-[#a5b4fc]'
+                    : 'bg-[#f8fafc] text-[#64748b] border-[#cbd5e1]'
+                }`}
+              >
+                {naturalBlogSlug ? '📰 Blog Slug: ON' : 'Short Slug'}
+              </button>
               <button
                 type="button"
                 onClick={onGoToTeamDomains}
@@ -590,7 +718,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                   rotateEnabled && l.rotateItem !== false ? 'ROTATING ON' : 'ROTATING OFF';
                 return (
                   <option key={l.id} value={l.id}>
-                    [{rotTxt}] {l.shortUrl} → {l.destinationUrl} ({l.clicks || 0} clicks)
+                    [{rotTxt}] {getPrimaryShareUrl(l)} → {l.destinationUrl} ({l.clicks || 0} clicks)
                   </option>
                 );
               })}
@@ -729,9 +857,11 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                 />
                 {bulkDetectedUrls.length > 0 && (
                   <div className="mt-2 bg-gradient-to-r from-[#ecfdf5] via-[#f0f9ff] to-[#f5f3ff] border border-[#a7f3d0] text-[#065f46] px-3.5 py-2 rounded-xl text-[11.5px] font-extrabold break-all">
-                    Smart Link Preview → https://search.app/?link={previewBaseOrigin}/
-                    {customSlug.trim().replace(/[^a-zA-Z0-9-_]/g, '') || fallbackPreviewSlug}{' '}
-                    (Auto-picks healthy URL from {bulkDetectedUrls.length} destination(s))
+                    {linkFormatMode === 'direct'
+                      ? '⚡ FB Fast Direct Link Preview → '
+                      : 'Smart Link Preview → https://search.app/?link='}
+                    {previewBaseOrigin}/{previewSlugExample} (Auto-picks healthy URL from{' '}
+                    {bulkDetectedUrls.length} destination(s))
                   </div>
                 )}
               </div>
@@ -855,13 +985,13 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
               className="w-full flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-xl border border-[#c7d2fe] bg-gradient-to-r from-[#eef2ff]/90 via-[#f5f3ff]/90 to-[#fffbeb]/90 text-[#3730a3] font-extrabold text-xs cursor-pointer hover:brightness-98 transition-all"
             >
               <span>
-                🎯 Geo-Targeting, Device Rules (Android / iOS / Desktop) &amp; Bot Shield{' '}
+                🎯 Geo-Targeting, Device Rules (Android / iOS / Desktop) &amp; FB Safe Shield{' '}
                 {(geoRules.length > 0 ||
                   Object.values(deviceRules).some(Boolean) ||
                   blockBots) &&
                   `(${geoRules.length} Geo • ${
                     Object.values(deviceRules).filter(Boolean).length
-                  } Device${blockBots ? ' • 🛡️ Bot Shield ON' : ''})`}
+                  } Device${blockBots ? ' • 🛡️ FB & Bot Shield ON' : ''})`}
               </span>
               <span>{showTargeting ? '▲ Hide Rules' : '▼ Optional Rules'}</span>
             </button>
@@ -875,8 +1005,16 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                   onChangeDeviceRules={setDeviceRules}
                   blockBots={blockBots}
                   onChangeBlockBots={setBlockBots}
+                  fbBridgeEnabled={fbBridgeEnabled}
+                  onChangeFbBridgeEnabled={setFbBridgeEnabled}
                   botRedirectUrl={botRedirectUrl}
                   onChangeBotRedirectUrl={setBotRedirectUrl}
+                  ogTitle={ogTitle}
+                  onChangeOgTitle={setOgTitle}
+                  ogDescription={ogDescription}
+                  onChangeOgDescription={setOgDescription}
+                  ogImage={ogImage}
+                  onChangeOgImage={setOgImage}
                 />
               </div>
             )}
@@ -1148,6 +1286,30 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
             </p>
           </div>
           <div className="flex flex-wrap gap-2 items-center">
+            <div className="inline-flex items-center rounded-xl border border-[#cbd5e1] bg-[#f8fafc] p-0.5">
+              <button
+                type="button"
+                onClick={() => handleChangeLinkFormat('direct')}
+                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold cursor-pointer transition-all ${
+                  linkFormatMode === 'direct'
+                    ? 'bg-[#059669] text-white shadow-sm'
+                    : 'text-[#475569] hover:text-[#0f172a]'
+                }`}
+              >
+                ⚡ Direct (FB Fast)
+              </button>
+              <button
+                type="button"
+                onClick={() => handleChangeLinkFormat('search_app')}
+                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold cursor-pointer transition-all ${
+                  linkFormatMode === 'search_app'
+                    ? 'bg-[#7c3aed] text-white shadow-sm'
+                    : 'text-[#475569] hover:text-[#0f172a]'
+                }`}
+              >
+                🔍 Search.app
+              </button>
+            </div>
             <button
               type="button"
               disabled={checkingAll || myLinks.length === 0}
@@ -1240,28 +1402,52 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                       }`}
                     >
                       <td className="px-3.5 py-3 max-w-[360px] align-middle">
-                        <a
-                          href={item.shortUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="font-mono-code font-bold text-[#6d28d9] text-xs break-all no-underline hover:underline"
-                        >
-                          {item.shortUrl}
-                        </a>
-                        {item.customDomain && item.directUrl && (
-                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
-                            <span className="bg-[#ecfdf5] text-[#047857] border border-[#a7f3d0] px-1.5 py-0.5 rounded-md text-[10px] font-extrabold">
-                              🌐 {item.customDomain}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => onCopy(item.directUrl || item.shortUrl)}
-                              className="text-[10px] font-bold text-[#0369a1] hover:underline cursor-pointer"
-                            >
-                              Copy Direct ({item.directUrl})
-                            </button>
-                          </div>
-                        )}
+                        {(() => {
+                          const primaryShareUrl = getPrimaryShareUrl(item);
+                          const altShareUrl = getAltShareUrl(item);
+                          const isDirectMode = linkFormatMode === 'direct';
+                          return (
+                            <>
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <a
+                                  href={primaryShareUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className={`font-mono-code font-bold text-xs break-all no-underline hover:underline ${
+                                    isDirectMode ? 'text-[#047857]' : 'text-[#6d28d9]'
+                                  }`}
+                                >
+                                  {primaryShareUrl}
+                                </a>
+                                <span
+                                  className={`px-1.5 py-0.5 rounded text-[9.5px] font-extrabold border ${
+                                    isDirectMode
+                                      ? 'bg-[#ecfdf5] text-[#047857] border-[#a7f3d0]'
+                                      : 'bg-[#f5f3ff] text-[#6d28d9] border-[#ddd6fe]'
+                                  }`}
+                                >
+                                  {isDirectMode ? '⚡ FB Fast' : '🔍 Search.app'}
+                                </span>
+                              </div>
+                              <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                                {item.customDomain && (
+                                  <span className="bg-[#ecfdf5] text-[#047857] border border-[#a7f3d0] px-1.5 py-0.5 rounded-md text-[10px] font-extrabold">
+                                    🌐 {item.customDomain}
+                                  </span>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => onCopy(altShareUrl)}
+                                  className="text-[10px] font-bold text-[#0369a1] hover:underline cursor-pointer break-all text-left"
+                                >
+                                  {isDirectMode
+                                    ? `Copy Search.app (${altShareUrl})`
+                                    : `Copy Direct (${altShareUrl})`}
+                                </button>
+                              </div>
+                            </>
+                          );
+                        })()}
                         <div className="font-mono-code text-[11px] text-[#475569] mt-0.5 break-all">
                           Main Hit: {item.destinationUrl}
                         </div>
@@ -1293,7 +1479,12 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                           )}
                           {item.blockBots && (
                             <span className="bg-[#fffbeb] text-[#92400e] border border-[#fde68a] px-1.5 py-0.5 rounded-md font-extrabold">
-                              🛡️ Bot Shield{item.botsBlocked ? ` (${item.botsBlocked} blocked)` : ''}
+                              🛡️ FB &amp; Bot Shield{item.botsBlocked ? ` (${item.botsBlocked} blocked)` : ''}
+                            </span>
+                          )}
+                          {item.blockBots && item.fbBridgeEnabled !== false && (
+                            <span className="bg-[#ecfdf5] text-[#047857] border border-[#a7f3d0] px-1.5 py-0.5 rounded-md font-extrabold">
+                              🧬 Safe Bridge
                             </span>
                           )}
                           {hasBroken && (
@@ -1387,10 +1578,26 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                       <td className="px-3.5 py-3 align-middle text-right whitespace-nowrap">
                         <button
                           type="button"
-                          onClick={() => onCopy(item.shortUrl)}
-                          className="px-2.5 py-1.5 rounded-lg border border-[#7c3aed] bg-[#7c3aed] text-white font-bold text-[11px] mr-1 cursor-pointer hover:opacity-90"
+                          onClick={() => onCopy(getPrimaryShareUrl(item))}
+                          className={`px-2.5 py-1.5 rounded-lg border text-white font-bold text-[11px] mr-1 cursor-pointer hover:opacity-90 ${
+                            linkFormatMode === 'direct'
+                              ? 'border-[#059669] bg-[#059669]'
+                              : 'border-[#7c3aed] bg-[#7c3aed]'
+                          }`}
                         >
-                          Copy
+                          {linkFormatMode === 'direct' ? '⚡ Copy Direct' : 'Copy'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onCopy(getAltShareUrl(item))}
+                          title={
+                            linkFormatMode === 'direct'
+                              ? 'Copy Search.app wrapper URL'
+                              : 'Copy Direct subdomain URL (FB Fast)'
+                          }
+                          className="px-2 py-1.5 rounded-lg border border-[#cbd5e1] bg-[#f8fafc] text-[#334155] font-bold text-[10.5px] mr-1 cursor-pointer hover:bg-[#f1f5f9]"
+                        >
+                          {linkFormatMode === 'direct' ? 'Search.app' : '⚡ Direct'}
                         </button>
                         <button
                           type="button"

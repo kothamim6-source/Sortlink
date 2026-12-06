@@ -52,8 +52,16 @@ interface TargetingRulesPanelProps {
   onChangeDeviceRules: (next: DeviceRedirectRules) => void;
   blockBots: boolean;
   onChangeBlockBots: (next: boolean) => void;
+  fbBridgeEnabled?: boolean;
+  onChangeFbBridgeEnabled?: (next: boolean) => void;
   botRedirectUrl: string;
   onChangeBotRedirectUrl: (next: string) => void;
+  ogTitle?: string;
+  onChangeOgTitle?: (next: string) => void;
+  ogDescription?: string;
+  onChangeOgDescription?: (next: string) => void;
+  ogImage?: string;
+  onChangeOgImage?: (next: string) => void;
   brokenUrls?: string[];
   urlHealth?: Record<string, UrlHealthStatus>;
 }
@@ -65,8 +73,16 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
   onChangeDeviceRules,
   blockBots,
   onChangeBlockBots,
+  fbBridgeEnabled = true,
+  onChangeFbBridgeEnabled,
   botRedirectUrl,
   onChangeBotRedirectUrl,
+  ogTitle = '',
+  onChangeOgTitle,
+  ogDescription = '',
+  onChangeOgDescription,
+  ogImage = '',
+  onChangeOgImage,
   brokenUrls = [],
   urlHealth = {},
 }) => {
@@ -268,16 +284,17 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
         </div>
       </div>
 
-      {/* 3. BOT & FAKE TRAFFIC FILTER */}
+      {/* 3. BOT & FACEBOOK CRAWLER SAFE SHIELD */}
       <div className="rounded-2xl border border-[#fde68a] bg-gradient-to-br from-[#fffbeb]/80 via-white to-[#fff7ed]/80 p-3.5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="text-xs font-black text-[#92400e]">
-              🛡️ Bot &amp; Fake Traffic Shield
+              🛡️ Facebook &amp; Bot Safe Shield (Auto-Cloaking)
             </div>
             <div className="text-[11px] text-[#78350f]">
-              Filters automated crawlers, curl/python scrapers, headless browsers &amp; preview bots
-              before counting clicks or triggering ads.
+              Serves a clean <strong>200 OK OpenGraph Safe Card</strong> (or your Safe URL) to
+              Facebook/Meta/WhatsApp preview crawlers, while real human clicks from Facebook go
+              straight to your target link.
             </div>
           </div>
           <button
@@ -289,22 +306,95 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
                 : 'bg-white text-[#475569] border-[#cbd5e1] hover:bg-[#f8fafc]'
             }`}
           >
-            {blockBots ? '🛡️ Bot Shield: ON' : 'Bot Shield: OFF'}
+            {blockBots ? '🛡️ FB & Bot Shield: ON' : 'Shield: OFF'}
           </button>
         </div>
 
         {blockBots && (
-          <div className="mt-2.5 pt-2.5 border-t border-[#fde68a]">
-            <label className="block text-[11px] font-extrabold text-[#92400e] mb-1">
-              Safe Redirect URL for Blocked Bots (Optional — leave empty to show 403 Shield page)
-            </label>
-            <input
-              type="text"
-              value={botRedirectUrl}
-              onChange={(e) => onChangeBotRedirectUrl(e.target.value)}
-              placeholder="e.g. https://google.com (optional)"
-              className="w-full font-mono-code px-3 py-2 border border-[#fcd34d] rounded-xl text-xs bg-white text-[#0f172a] outline-none focus:border-[#d97706]"
-            />
+          <div className="mt-2.5 pt-2.5 border-t border-[#fde68a] space-y-3">
+            {onChangeFbBridgeEnabled && (
+              <div className="flex flex-wrap items-center justify-between gap-2.5 bg-white/80 border border-[#fcd34d] rounded-xl px-3 py-2.5">
+                <div>
+                  <div className="text-[11.5px] font-black text-[#92400e]">
+                    🧬 Redirect-Chain Cloaking (JS Safe Bridge + No-Referrer)
+                  </div>
+                  <div className="text-[10.5px] text-[#78350f]">
+                    Hides final Adsterra/WhatsApp URL from Facebook&apos;s inline scanner using
+                    obfuscated JS bridge &amp; strips Referer. Turn OFF only if you prefer raw 302.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onChangeFbBridgeEnabled(!fbBridgeEnabled)}
+                  className={`px-3 py-1.5 rounded-lg font-extrabold text-[11px] border cursor-pointer whitespace-nowrap ${
+                    fbBridgeEnabled
+                      ? 'bg-[#059669] text-white border-[#059669]'
+                      : 'bg-[#f8fafc] text-[#475569] border-[#cbd5e1]'
+                  }`}
+                >
+                  {fbBridgeEnabled ? '🧬 Safe Bridge: ON' : 'Raw 302 Redirect'}
+                </button>
+              </div>
+            )}
+
+            {onChangeOgTitle && onChangeOgDescription && onChangeOgImage && (
+              <div className="bg-white/85 border border-[#e2e8f0] rounded-xl p-3 space-y-2">
+                <div className="text-[11.5px] font-black text-[#0f172a]">
+                  🖼️ Facebook OpenGraph Preview Card (Auto-served to FB/Meta Crawlers)
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[10.5px] font-extrabold text-[#334155] mb-1">
+                      Preview Title (og:title — optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={ogTitle}
+                      onChange={(e) => onChangeOgTitle(e.target.value)}
+                      placeholder="e.g. 2026 Lifestyle & Daily Tech Tips"
+                      className="w-full px-3 py-2 border border-[#cbd5e1] rounded-lg text-xs bg-white text-[#0f172a] outline-none focus:border-[#059669]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10.5px] font-extrabold text-[#334155] mb-1">
+                      Cover Image URL (og:image — leave blank for built-in cover)
+                    </label>
+                    <input
+                      type="text"
+                      value={ogImage}
+                      onChange={(e) => onChangeOgImage(e.target.value)}
+                      placeholder="Auto: https://<your-domain>/og-cover.jpg"
+                      className="w-full font-mono-code px-3 py-2 border border-[#cbd5e1] rounded-lg text-xs bg-white text-[#0f172a] outline-none focus:border-[#059669]"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-[10.5px] font-extrabold text-[#334155] mb-1">
+                    Preview Description (og:description — optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={ogDescription}
+                    onChange={(e) => onChangeOgDescription(e.target.value)}
+                    placeholder="e.g. Explore helpful insights, step-by-step guides, and curated community resources."
+                    className="w-full px-3 py-2 border border-[#cbd5e1] rounded-lg text-xs bg-white text-[#0f172a] outline-none focus:border-[#059669]"
+                  />
+                </div>
+              </div>
+            )}
+
+            <div>
+              <label className="block text-[11px] font-extrabold text-[#92400e] mb-1">
+                Custom Safe URL for Facebook / Bots (Optional — leave empty to auto-serve the OpenGraph Safe Card above)
+              </label>
+              <input
+                type="text"
+                value={botRedirectUrl}
+                onChange={(e) => onChangeBotRedirectUrl(e.target.value)}
+                placeholder="e.g. https://en.wikipedia.org/wiki/Technology (optional)"
+                className="w-full font-mono-code px-3 py-2 border border-[#fcd34d] rounded-xl text-xs bg-white text-[#0f172a] outline-none focus:border-[#d97706]"
+              />
+            </div>
           </div>
         )}
       </div>

@@ -36,7 +36,11 @@ interface EditLinkModalProps {
       geoRules: GeoRedirectRule[];
       deviceRules: DeviceRedirectRules;
       blockBots: boolean;
+      fbBridgeEnabled: boolean;
       botRedirectUrl: string;
+      ogTitle: string;
+      ogDescription: string;
+      ogImage: string;
     }
   ) => void | Promise<void>;
 }
@@ -58,7 +62,11 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
   const [geoRules, setGeoRules] = useState<GeoRedirectRule[]>([]);
   const [deviceRules, setDeviceRules] = useState<DeviceRedirectRules>({});
   const [blockBots, setBlockBots] = useState(false);
+  const [fbBridgeEnabled, setFbBridgeEnabled] = useState(true);
   const [botRedirectUrl, setBotRedirectUrl] = useState('');
+  const [ogTitle, setOgTitle] = useState('');
+  const [ogDescription, setOgDescription] = useState('');
+  const [ogImage, setOgImage] = useState('');
   const [showTargeting, setShowTargeting] = useState(false);
   const [showBulkAdd, setShowBulkAdd] = useState(false);
   const [bulkAppendText, setBulkAppendText] = useState('');
@@ -102,7 +110,11 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
     setGeoRules(initGeo);
     setDeviceRules(initDev);
     setBlockBots(initBots);
+    setFbBridgeEnabled(link.fbBridgeEnabled !== false);
     setBotRedirectUrl(link.botRedirectUrl || '');
+    setOgTitle(link.ogTitle || '');
+    setOgDescription(link.ogDescription || '');
+    setOgImage(link.ogImage || '');
     setShowTargeting(initGeo.length > 0 || Object.keys(initDev).length > 0 || initBots);
     setShowBulkAdd(false);
     setBulkAppendText('');
@@ -254,7 +266,11 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
         geoRules,
         deviceRules,
         blockBots,
+        fbBridgeEnabled,
         botRedirectUrl,
+        ogTitle,
+        ogDescription,
+        ogImage,
       });
     } finally {
       setSaving(false);
@@ -304,13 +320,11 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
             <label className="block text-xs font-bold text-[#334155] mb-1">
               Generated Smart Link (Fixed slug — never breaks when editing)
             </label>
-            <div className="font-mono-code font-bold text-[#6d28d9] text-xs break-all bg-[#f1f5f9] p-2.5 rounded-[10px] border border-[#e2e8f0]">
-              {link.shortUrl}
-              {link.customDomain && link.directUrl && (
-                <div className="text-[10.5px] text-[#047857] mt-1">
-                  🌐 Direct Domain URL: {link.directUrl}
-                </div>
-              )}
+            <div className="font-mono-code font-bold text-[#047857] text-xs break-all bg-[#ecfdf5] p-2.5 rounded-[10px] border border-[#a7f3d0] space-y-1">
+              <div>⚡ Direct (FB Fast): {link.directUrl || link.shortUrl}</div>
+              <div className="text-[10.5px] text-[#6d28d9]">
+                🔍 Search.app: {link.shortUrl}
+              </div>
             </div>
           </div>
           <div className="sm:col-span-5">
@@ -626,8 +640,16 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
                 onChangeDeviceRules={setDeviceRules}
                 blockBots={blockBots}
                 onChangeBlockBots={setBlockBots}
+                fbBridgeEnabled={fbBridgeEnabled}
+                onChangeFbBridgeEnabled={setFbBridgeEnabled}
                 botRedirectUrl={botRedirectUrl}
                 onChangeBotRedirectUrl={setBotRedirectUrl}
+                ogTitle={ogTitle}
+                onChangeOgTitle={setOgTitle}
+                ogDescription={ogDescription}
+                onChangeOgDescription={setOgDescription}
+                ogImage={ogImage}
+                onChangeOgImage={setOgImage}
                 brokenUrls={link.brokenUrls}
                 urlHealth={link.urlHealth}
               />

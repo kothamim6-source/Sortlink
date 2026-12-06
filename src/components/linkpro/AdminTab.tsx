@@ -5,6 +5,7 @@ import type {
   LinkProBrandSecurityConfig,
   LinkProCode,
   LinkProCustomDomain,
+  LinkProDomainAutoConnectConfig,
   LinkProHealthMonitorConfig,
   LinkProHitLog,
   LinkProLink,
@@ -21,15 +22,28 @@ interface AdminTabProps {
   codes: LinkProCode[];
   customDomains: LinkProCustomDomain[];
   brandSecurity: LinkProBrandSecurityConfig;
+  domainAutoConnect: LinkProDomainAutoConnectConfig;
   adConfig: LinkProAdConfig;
   noticeBanner: LinkProNoticeBanner;
   healthMonitor: LinkProHealthMonitorConfig;
   adminRecentHits: LinkProHitLog[];
+  onSaveDomainAutoConnect: (payload: {
+    provider: 'none' | 'cloudflare' | 'vercel';
+    originUrl?: string;
+    cloudflareApiToken?: string;
+    cloudflareAccountId?: string;
+    clearCloudflareToken?: boolean;
+    vercelApiToken?: string;
+    vercelTeamId?: string;
+    vercelProjectName?: string;
+    clearVercelToken?: boolean;
+  }) => Promise<boolean>;
   onAddGlobalDomain: (
     domain: string,
     isDefault: boolean,
     dailySubdomainEnabled: boolean
   ) => Promise<boolean>;
+  onProvisionGlobalDomain: (domainId: string) => void | Promise<void>;
   onSetDefaultGlobalDomain: (domainId: string) => void | Promise<void>;
   onRotateGlobalSubdomain: (domainId: string) => void | Promise<void>;
   onToggleDailySubdomain: (domainId: string) => void | Promise<void>;
@@ -88,11 +102,14 @@ export const AdminTab: React.FC<AdminTabProps> = ({
   codes,
   customDomains,
   brandSecurity,
+  domainAutoConnect,
   adConfig,
   noticeBanner,
   healthMonitor,
   adminRecentHits,
+  onSaveDomainAutoConnect,
   onAddGlobalDomain,
+  onProvisionGlobalDomain,
   onSetDefaultGlobalDomain,
   onRotateGlobalSubdomain,
   onToggleDailySubdomain,
@@ -161,7 +178,23 @@ export const AdminTab: React.FC<AdminTabProps> = ({
   const [addingGlobalDomain, setAddingGlobalDomain] = useState(false);
   const [verifyingGlobalId, setVerifyingGlobalId] = useState<string | null>(null);
   const [rotatingGlobalId, setRotatingGlobalId] = useState<string | null>(null);
+  const [provisioningGlobalId, setProvisioningGlobalId] = useState<string | null>(null);
   const [showCfWorkerGuide, setShowCfWorkerGuide] = useState(false);
+  const [showAutoConnectPanel, setShowAutoConnectPanel] = useState(false);
+  const [autoProvider, setAutoProvider] = useState<'none' | 'cloudflare' | 'vercel'>(
+    domainAutoConnect.provider || 'none'
+  );
+  const [autoOriginUrl, setAutoOriginUrl] = useState(domainAutoConnect.originUrl || '');
+  const [cfTokenInput, setCfTokenInput] = useState('');
+  const [cfAccountIdInput, setCfAccountIdInput] = useState(
+    domainAutoConnect.cloudflareAccountId || ''
+  );
+  const [vercelTokenInput, setVercelTokenInput] = useState('');
+  const [vercelTeamIdInput, setVercelTeamIdInput] = useState(domainAutoConnect.vercelTeamId || '');
+  const [vercelProjInput, setVercelProjInput] = useState(
+    domainAutoConnect.vercelProjectName || 'linkpro-domain-proxy'
+  );
+  const [savingAutoConnect, setSavingAutoConnect] = useState(false);
 
   const globalDomains = useMemo(
     () =>
@@ -173,6 +206,21 @@ export const AdminTab: React.FC<AdminTabProps> = ({
   const disallowHostDomain = brandSecurity.disallowHostDomainForLinks !== false;
   const currentHostOrigin =
     typeof window !== 'undefined' ? window.location.origin : 'https://your-hosting-domain.com';
+
+  useEffect(() => {
+    setAutoProvider(domainAutoConnect.provider || 'none');
+    setAutoOriginUrl(domainAutoConnect.originUrl || currentHostOrigin);
+    setCfAccountIdInput(domainAutoConnect.cloudflareAccountId || '');
+    setVercelTeamIdInput(domainAutoConnect.vercelTeamId || '');
+    setVercelProjInput(domainAutoConnect.vercelProjectName || 'linkpro-domain-proxy');
+  }, [
+    domainAutoConnect.provider,
+    domainAutoConnect.originUrl,
+    domainAutoConnect.cloudflareAccountId,
+    domainAutoConnect.vercelTeamId,
+    domainAutoConnect.vercelProjectName,
+    currentHostOrigin,
+  ]);
 
   useEffect(() => {
     setAdUrl(adConfig.adUrls?.length ? adConfig.adUrls.join('\n') : adConfig.adsterraUrl || '');
@@ -525,6 +573,11 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                 >
                   {disallowHostDomain ? 'HOST DOMAIN BLOCKED FOR LINKS' : 'HOST DOMAIN ALLOWED'}
                 </span>
+                {domainAutoConnect.provider !== 'none' && (
+                  <span className="bg-[#f3e8ff] text-[#6d28d9] border border-[#d8b4fe] text-[10px] font-extrabold px-2.5 py-0.5 rounded-full uppercase">
+                    ⚡ AUTO-CONNECT: {domainAutoConnect.provider}
+                  </span>
+                )}
               </div>
               <h3 className="text-[18px] font-black text-[#0f172a]">
                 🌐 Global Custom Domains (All Users)
@@ -551,13 +604,235 @@ export const AdminTab: React.FC<AdminTabProps> = ({
               </button>
               <button
                 type="button"
+                onClick={() => setShowAutoConnectPanel((v) => !v)}
+                className="px-3.5 py-2 rounded-xl border border-[#d8b4fe] bg-[#f3e8ff] text-[#6d28d9] font-extrabold text-xs cursor-pointer hover:bg-[#e9d5ff]"
+              >
+                {showAutoConnectPanel
+                  ? 'Hide Auto-Connect API'
+                  : '🔌 Auto-Connect & Nameservers'}
+              </button>
+              <button
+                type="button"
                 onClick={() => setShowCfWorkerGuide((v) => !v)}
                 className="px-3.5 py-2 rounded-xl border border-[#c7d2fe] bg-[#eef2ff] text-[#4338ca] font-extrabold text-xs cursor-pointer hover:bg-[#e0e7ff]"
               >
-                {showCfWorkerGuide ? 'Hide Cloudflare Setup' : '⚡ No cPanel Subdomain Limit? Setup'}
+                {showCfWorkerGuide ? 'Hide Worker Script' : '⚡ Manual Worker Script'}
               </button>
             </div>
           </div>
+
+          {showAutoConnectPanel && (
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (savingAutoConnect) return;
+                setSavingAutoConnect(true);
+                try {
+                  const ok = await onSaveDomainAutoConnect({
+                    provider: autoProvider,
+                    originUrl: autoOriginUrl.trim() || currentHostOrigin,
+                    cloudflareApiToken: cfTokenInput.trim() || undefined,
+                    cloudflareAccountId: cfAccountIdInput.trim(),
+                    vercelApiToken: vercelTokenInput.trim() || undefined,
+                    vercelTeamId: vercelTeamIdInput.trim(),
+                    vercelProjectName: vercelProjInput.trim() || 'linkpro-domain-proxy',
+                  });
+                  if (ok) {
+                    setCfTokenInput('');
+                    setVercelTokenInput('');
+                  }
+                } finally {
+                  setSavingAutoConnect(false);
+                }
+              }}
+              className="mb-4 p-4 rounded-2xl border-2 border-[#d8b4fe] bg-gradient-to-br from-[#faf5ff] via-[#ffffff] to-[#eef2ff] space-y-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="font-black text-[13.5px] text-[#4c1d95]">
+                    🔌 One-Click Domain Auto-Connect & Nameserver Generator
+                  </div>
+                  <p className="text-[11.5px] text-[#475569] mt-0.5">
+                    Save a free <strong>Vercel</strong> (no card required) or{' '}
+                    <strong>Cloudflare</strong> API token once. After that, adding any{' '}
+                    <code className="font-mono-code">.xyz</code> domain here automatically sets up
+                    Wildcard <code className="font-mono-code">*</code> + SSL and shows the 2
+                    Nameservers to paste at your registrar.
+                  </p>
+                </div>
+                {domainAutoConnect.lastStatusMessage && (
+                  <span className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-[#ecfdf5] text-[#047857] border border-[#a7f3d0]">
+                    {domainAutoConnect.lastStatusMessage}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                {(
+                  [
+                    { id: 'vercel', label: '▲ Vercel (Free • No Card)' },
+                    { id: 'cloudflare', label: '☁ Cloudflare (Free DNS + Worker)' },
+                    { id: 'none', label: 'Manual Only' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setAutoProvider(opt.id)}
+                    className={`px-3.5 py-2 rounded-xl border text-xs font-extrabold cursor-pointer ${
+                      autoProvider === opt.id
+                        ? 'bg-[#6d28d9] text-white border-[#6d28d9]'
+                        : 'bg-white text-[#334155] border-[#cbd5e1] hover:bg-[#f8fafc]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-[#334155] mb-1">
+                  Origin Hosting URL (where this console is hosted)
+                </label>
+                <input
+                  type="url"
+                  value={autoOriginUrl}
+                  onChange={(e) => setAutoOriginUrl(e.target.value)}
+                  placeholder={currentHostOrigin}
+                  className="w-full font-mono-code px-3 py-2 border border-[#cbd5e1] rounded-xl text-xs bg-white text-[#0f172a] outline-none focus:border-[#7c3aed]"
+                />
+              </div>
+
+              {autoProvider === 'vercel' && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-bold text-[#334155] mb-1">
+                      Vercel API Token{' '}
+                      {domainAutoConnect.hasVercelToken && (
+                        <span className="text-[#059669]">(Saved ✓)</span>
+                      )}
+                    </label>
+                    <div className="flex gap-1.5">
+                      <input
+                        type="password"
+                        value={vercelTokenInput}
+                        onChange={(e) => setVercelTokenInput(e.target.value)}
+                        placeholder={
+                          domainAutoConnect.hasVercelToken
+                            ? '•••••••• (Saved — enter new token to replace)'
+                            : 'Paste token from vercel.com/account/tokens'
+                        }
+                        className="flex-1 font-mono-code px-3 py-2 border border-[#cbd5e1] rounded-xl text-xs bg-white text-[#0f172a] outline-none focus:border-[#7c3aed]"
+                      />
+                      {domainAutoConnect.hasVercelToken && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void onSaveDomainAutoConnect({
+                              provider: autoProvider,
+                              clearVercelToken: true,
+                            })
+                          }
+                          className="px-2.5 py-1.5 rounded-xl border border-[#fecaca] bg-[#fef2f2] text-[#dc2626] text-[11px] font-bold cursor-pointer"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#334155] mb-1">
+                      Proxy Project Name
+                    </label>
+                    <input
+                      type="text"
+                      value={vercelProjInput}
+                      onChange={(e) => setVercelProjInput(e.target.value)}
+                      placeholder="linkpro-domain-proxy"
+                      className="w-full font-mono-code px-3 py-2 border border-[#cbd5e1] rounded-xl text-xs bg-white text-[#0f172a] outline-none focus:border-[#7c3aed]"
+                    />
+                  </div>
+                  <div className="sm:col-span-3">
+                    <label className="block text-[11px] font-bold text-[#334155] mb-1">
+                      Vercel Team ID (Optional — leave blank for personal Hobby account)
+                    </label>
+                    <input
+                      type="text"
+                      value={vercelTeamIdInput}
+                      onChange={(e) => setVercelTeamIdInput(e.target.value)}
+                      placeholder="team_... (optional)"
+                      className="w-full font-mono-code px-3 py-2 border border-[#cbd5e1] rounded-xl text-xs bg-white text-[#0f172a] outline-none focus:border-[#7c3aed]"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {autoProvider === 'cloudflare' && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#334155] mb-1">
+                      Cloudflare API Token{' '}
+                      {domainAutoConnect.hasCloudflareToken && (
+                        <span className="text-[#059669]">(Saved ✓)</span>
+                      )}
+                    </label>
+                    <div className="flex gap-1.5">
+                      <input
+                        type="password"
+                        value={cfTokenInput}
+                        onChange={(e) => setCfTokenInput(e.target.value)}
+                        placeholder={
+                          domainAutoConnect.hasCloudflareToken
+                            ? '•••••••• (Saved — enter new token to replace)'
+                            : 'Zone:Edit + DNS:Edit + Workers Scripts/Routes:Edit'
+                        }
+                        className="flex-1 font-mono-code px-3 py-2 border border-[#cbd5e1] rounded-xl text-xs bg-white text-[#0f172a] outline-none focus:border-[#7c3aed]"
+                      />
+                      {domainAutoConnect.hasCloudflareToken && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void onSaveDomainAutoConnect({
+                              provider: autoProvider,
+                              clearCloudflareToken: true,
+                            })
+                          }
+                          className="px-2.5 py-1.5 rounded-xl border border-[#fecaca] bg-[#fef2f2] text-[#dc2626] text-[11px] font-bold cursor-pointer"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#334155] mb-1">
+                      Cloudflare Account ID (Optional — auto-detected)
+                    </label>
+                    <input
+                      type="text"
+                      value={cfAccountIdInput}
+                      onChange={(e) => setCfAccountIdInput(e.target.value)}
+                      placeholder="Auto-detected from token if empty"
+                      className="w-full font-mono-code px-3 py-2 border border-[#cbd5e1] rounded-xl text-xs bg-white text-[#0f172a] outline-none focus:border-[#7c3aed]"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <span className="text-[11px] text-[#64748b]">
+                  Tokens stay encrypted/private on your server — never sent to normal users.
+                </span>
+                <button
+                  type="submit"
+                  disabled={savingAutoConnect}
+                  className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#7c3aed] to-[#4f46e5] text-white text-xs font-extrabold cursor-pointer hover:brightness-105 disabled:opacity-60"
+                >
+                  {savingAutoConnect ? 'Connecting & Deploying...' : 'Save & Deploy Auto-Connect'}
+                </button>
+              </div>
+            </form>
+          )}
 
           {showCfWorkerGuide && (
             <div className="mb-4 p-4 rounded-2xl border border-[#c7d2fe] bg-[#eef2ff]/70 text-xs text-[#1e1b4b] space-y-2">
@@ -685,8 +960,13 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                           {dom.dnsStatus === 'verified' ? '✓ DNS Resolved' : '⏳ Pending DNS'}
                         </span>
                       </div>
-                      <div className="font-mono-code text-[11px] text-[#6d28d9] font-bold mt-1">
-                        Preview: https://search.app/?link=https://{activeHost}/0I3GmP9
+                      <div className="font-mono-code text-[11px] font-bold mt-1 space-y-0.5">
+                        <div className="text-[#047857]">
+                          ⚡ Direct (FB Fast): https://{activeHost}/0I3GmP9
+                        </div>
+                        <div className="text-[#6d28d9]">
+                          🔍 Search.app: https://search.app/?link=https://{activeHost}/0I3GmP9
+                        </div>
                       </div>
                       <div className="text-[11px] text-[#64748b] mt-0.5">
                         Base: <strong>*.{dom.domain}</strong>
@@ -696,9 +976,63 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                         {prevCount > 0 ? ` • ${prevCount} past subdomain(s) 100% live` : ''} •{' '}
                         {dom.dnsDetail} • Added {fmtDate(dom.createdAt)}
                       </div>
+                      {((dom.nameservers && dom.nameservers.length > 0) || dom.providerDetail) && (
+                        <div className="mt-2 p-2.5 rounded-xl border border-[#c7d2fe] bg-white space-y-1.5">
+                          {dom.nameservers && dom.nameservers.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-[10.5px] font-extrabold text-[#4338ca]">
+                                Nameservers ({dom.provider === 'vercel' ? 'Vercel' : 'Cloudflare'}):
+                              </span>
+                              {dom.nameservers.map((ns) => (
+                                <button
+                                  key={ns}
+                                  type="button"
+                                  onClick={() => onCopy(ns)}
+                                  title="Click to copy Nameserver"
+                                  className="font-mono-code text-[11px] font-bold px-2 py-0.5 rounded-lg bg-[#eef2ff] text-[#3730a3] border border-[#c7d2fe] hover:bg-[#e0e7ff] cursor-pointer"
+                                >
+                                  {ns} 📋
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                          {dom.providerDetail && (
+                            <div
+                              className={`text-[10.5px] font-semibold ${
+                                dom.providerStatus === 'error'
+                                  ? 'text-[#dc2626]'
+                                  : dom.providerStatus === 'connected'
+                                  ? 'text-[#047857]'
+                                  : 'text-[#b45309]'
+                              }`}
+                            >
+                              {dom.providerDetail}
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5">
+                      {domainAutoConnect.provider !== 'none' && (
+                        <button
+                          type="button"
+                          disabled={provisioningGlobalId === dom.id}
+                          onClick={async () => {
+                            setProvisioningGlobalId(dom.id);
+                            try {
+                              await onProvisionGlobalDomain(dom.id);
+                            } finally {
+                              setProvisioningGlobalId(null);
+                            }
+                          }}
+                          className="px-3 py-1.5 rounded-lg border border-[#a5b4fc] bg-[#e0e7ff] text-[#3730a3] font-bold text-[11px] cursor-pointer hover:bg-[#c7d2fe] disabled:opacity-60"
+                        >
+                          {provisioningGlobalId === dom.id
+                            ? 'Syncing...'
+                            : '⚡ Sync / Get NS'}
+                        </button>
+                      )}
                       <button
                         type="button"
                         disabled={rotatingGlobalId === dom.id}
