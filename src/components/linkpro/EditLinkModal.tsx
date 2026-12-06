@@ -20,6 +20,7 @@ interface UrlRowItem {
 interface EditLinkModalProps {
   link: LinkProLink | null;
   customDomains: LinkProCustomDomain[];
+  disallowHostDomain?: boolean;
   onClose: () => void;
   onCheckHealth?: (linkId: string) => void | Promise<void>;
   onSave: (
@@ -43,6 +44,7 @@ interface EditLinkModalProps {
 export const EditLinkModal: React.FC<EditLinkModalProps> = ({
   link,
   customDomains,
+  disallowHostDomain = true,
   onClose,
   onCheckHealth,
   onSave,
@@ -320,10 +322,14 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
               onChange={(e) => setSelectedDomain(e.target.value)}
               className="w-full px-3 py-2.5 border border-[#cbd5e1] rounded-[10px] text-xs font-bold bg-[#f8fafc] text-[#0f172a] outline-none focus:border-[#7c3aed] focus:bg-white"
             >
-              <option value="">Default Server Domain</option>
+              {!disallowHostDomain && <option value="">Default Server Domain</option>}
+              {disallowHostDomain && !selectedDomain && (
+                <option value="">Select a Custom Domain</option>
+              )}
               {customDomains.map((dom) => (
                 <option key={dom.id} value={dom.domain}>
                   🌐 {dom.domain}
+                  {dom.isGlobal ? ' [Global]' : ''}
                   {dom.isDefault ? ' (Default)' : ''}
                 </option>
               ))}

@@ -14,6 +14,7 @@ import type {
   GeoRedirectRule,
   LinkFilter,
   LinkProAnalytics,
+  LinkProBrandSecurityConfig,
   LinkProCustomDomain,
   LinkProHitLog,
   LinkProLink,
@@ -26,6 +27,7 @@ interface LinkStudioTabProps {
   user: LinkProUser;
   links: LinkProLink[];
   customDomains: LinkProCustomDomain[];
+  brandSecurity?: LinkProBrandSecurityConfig;
   analytics: LinkProAnalytics;
   recentHits: LinkProHitLog[];
   rotateEnabled: boolean;
@@ -63,6 +65,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
   user,
   links,
   customDomains,
+  brandSecurity,
   analytics,
   recentHits,
   rotateEnabled,
@@ -109,14 +112,20 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
   const canCreateLinks = user.teamPermissions?.canCreateLinks !== false;
   const canDeleteLinks = user.teamPermissions?.canDeleteLinks !== false;
 
-  const defaultWorkspaceDomain = useMemo(
-    () => customDomains.find((d) => d.isDefault)?.domain || '',
-    [customDomains]
-  );
+  const disallowHostDomain = brandSecurity?.disallowHostDomainForLinks !== false;
+
+  const defaultWorkspaceDomain = useMemo(() => {
+    const wsDefault = customDomains.find((d) => !d.isGlobal && d.isDefault)?.domain;
+    if (wsDefault) return wsDefault;
+    const globalDefault = customDomains.find((d) => d.isGlobal && d.isDefault)?.domain;
+    if (globalDefault) return globalDefault;
+    if (disallowHostDomain) return customDomains[0]?.domain || '';
+    return '';
+  }, [customDomains, disallowHostDomain]);
 
   const effectiveDomain = useMemo(() => {
     const chosen = domainDirty ? selectedDomain : defaultWorkspaceDomain;
-    if (!chosen) return '';
+    if (!chosen) return defaultWorkspaceDomain;
     return customDomains.some((d) => d.domain === chosen) ? chosen : defaultWorkspaceDomain;
   }, [domainDirty, selectedDomain, defaultWorkspaceDomain, customDomains]);
 
@@ -178,13 +187,25 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
     : '';
 
   const linkPreviewText = useMemo(() => {
+    if (disallowHostDomain && !effectiveDomain) {
+      return '⚠ Hosting domain is blocked — Admin must add a Global Custom Domain first (or add one in Team & Domains).';
+    }
     if (!singlePoolUrls.length) {
       return 'Link Preview → Enter a Main URL above';
     }
     const slug = customSlug.trim().replace(/[^a-zA-Z0-9-_]/g, '') || fallbackPreviewSlug;
     const target = resolveMainHitUrl(singlePoolUrls, routeMode, slug, 0, rotateEnabled);
     return `Working Link → https://search.app/?link=${previewBaseOrigin}/${slug} (Main: ${target})`;
-  }, [singlePoolUrls, customSlug, fallbackPreviewSlug, routeMode, rotateEnabled, previewBaseOrigin]);
+  }, [
+    singlePoolUrls,
+    customSlug,
+    fallbackPreviewSlug,
+    routeMode,
+    rotateEnabled,
+    previewBaseOrigin,
+    disallowHostDomain,
+    effectiveDomain,
+  ]);
 
   const topGeo = analytics.topCountries[0]?.country || stats.topGeo;
   const dLeft = daysLeft(user.planExpiresAt);
@@ -512,10 +533,14 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                 }}
                 className="min-w-[190px] px-3 py-2.5 border-2 border-[#a7f3d0] rounded-xl text-[12.5px] font-bold bg-[#ecfdf5]/80 text-[#065f46] outline-none focus:border-[#059669] focus:bg-white transition-all"
               >
-                <option value="">Default Server Domain</option>
+                {!disallowHostDomain && <option value="">Default Server Domain</option>}
+                {disallowHostDomain && customDomains.length === 0 && (
+                  <option value="">No Custom Domain Added Yet</option>
+                )}
                 {customDomains.map((dom) => (
                   <option key={dom.id} value={dom.domain}>
                     🌐 {dom.domain}
+                    {dom.isGlobal ? ' [Global]' : ''}
                     {dom.isDefault ? ' (Default)' : ''}
                     {dom.dnsStatus === 'verified' ? ' ✓' : ''}
                   </option>

@@ -462,13 +462,48 @@ export async function deleteCustomDomainApi(
 }
 
 export async function updateBrandSecurityApi(payload: {
-  hideDashboardOnCustomDomains: boolean;
-  rootAction: 'blank' | 'redirect';
-  rootRedirectUrl: string;
+  hideDashboardOnCustomDomains?: boolean;
+  rootAction?: 'blank' | 'redirect';
+  rootRedirectUrl?: string;
+  disallowHostDomainForLinks?: boolean;
 }): Promise<{ brandSecurity: LinkProBrandSecurityConfig }> {
   return request('/api/linkpro/brand-security', {
     method: 'POST',
     body: JSON.stringify(payload),
+  });
+}
+
+export async function adminAddGlobalDomainApi(
+  domain: string,
+  isDefault = false
+): Promise<{ domain: LinkProCustomDomain; customDomains: LinkProCustomDomain[] }> {
+  return request('/api/linkpro/admin/domains', {
+    method: 'POST',
+    body: JSON.stringify({ domain, isDefault }),
+  });
+}
+
+export async function adminSetDefaultGlobalDomainApi(
+  domainId: string
+): Promise<{ domain: LinkProCustomDomain; customDomains: LinkProCustomDomain[] }> {
+  return request(`/api/linkpro/admin/domains/${encodeURIComponent(domainId)}/default`, {
+    method: 'POST',
+  });
+}
+
+export async function adminVerifyGlobalDomainApi(
+  domainId: string
+): Promise<{ domain: LinkProCustomDomain; customDomains: LinkProCustomDomain[] }> {
+  return request(`/api/linkpro/admin/domains/${encodeURIComponent(domainId)}/verify`, {
+    method: 'POST',
+  });
+}
+
+export async function adminDeleteGlobalDomainApi(
+  domainId: string
+): Promise<{ ok: boolean; customDomains: LinkProCustomDomain[] }> {
+  return request(`/api/linkpro/admin/domains/${encodeURIComponent(domainId)}`, {
+    method: 'DELETE',
   });
 }
 

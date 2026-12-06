@@ -7,21 +7,25 @@ import { PlansTab } from './components/linkpro/PlansTab';
 import { TeamAndDomainsTab } from './components/linkpro/TeamAndDomainsTab';
 import {
   addCustomDomainApi,
+  adminAddGlobalDomainApi,
   adminAddUserDaysApi,
   adminCreateCodesApi,
   adminDeleteCodeApi,
+  adminDeleteGlobalDomainApi,
   adminDeleteUserApi,
   adminDownloadBackupApi,
   adminDownloadDistZipApi,
   adminRestoreBackupApi,
   adminRevokeUserTokenApi,
   adminRunHealthMonitorNowApi,
+  adminSetDefaultGlobalDomainApi,
   adminTestTelegramAlertApi,
   adminToggleBanUserApi,
   adminUpdateAdConfigApi,
   adminUpdateHealthMonitorApi,
   adminUpdateNoticeApi,
   adminUpdateUserVipApi,
+  adminVerifyGlobalDomainApi,
   checkAllLinksHealthApi,
   checkLinkHealthApi,
   createLinksApi,
@@ -126,6 +130,7 @@ export default function App() {
     hideDashboardOnCustomDomains: true,
     rootAction: 'blank',
     rootRedirectUrl: '',
+    disallowHostDomainForLinks: true,
   });
   const [activeTab, setActiveTab] = useState<LinkProTab>('generator');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -526,6 +531,75 @@ export default function App() {
     } catch (err) {
       handleApiError(err);
       return false;
+    }
+  };
+
+  const handleAdminAddGlobalDomain = async (
+    domain: string,
+    isDefault: boolean
+  ): Promise<boolean> => {
+    try {
+      const res = await adminAddGlobalDomainApi(domain, isDefault);
+      setCustomDomains(res.customDomains);
+      await syncWorkspace(false);
+      showToast(`Global custom domain added for ALL users: ${res.domain.domain}`);
+      return true;
+    } catch (err) {
+      handleApiError(err);
+      return false;
+    }
+  };
+
+  const handleAdminSetDefaultGlobalDomain = async (domainId: string) => {
+    try {
+      const res = await adminSetDefaultGlobalDomainApi(domainId);
+      setCustomDomains(res.customDomains);
+      await syncWorkspace(false);
+      showToast(`Default global domain set to ${res.domain.domain}`);
+    } catch (err) {
+      handleApiError(err);
+    }
+  };
+
+  const handleAdminVerifyGlobalDomain = async (domainId: string) => {
+    try {
+      const res = await adminVerifyGlobalDomainApi(domainId);
+      setCustomDomains(res.customDomains);
+      showToast(
+        res.domain.dnsStatus === 'verified'
+          ? `DNS Verified for ${res.domain.domain}!`
+          : `DNS check for ${res.domain.domain}: ${res.domain.dnsDetail}`,
+        res.domain.dnsStatus !== 'verified'
+      );
+    } catch (err) {
+      handleApiError(err);
+    }
+  };
+
+  const handleAdminDeleteGlobalDomain = async (domainId: string) => {
+    try {
+      const res = await adminDeleteGlobalDomainApi(domainId);
+      setCustomDomains(res.customDomains);
+      await syncWorkspace(false);
+      showToast('Global custom domain removed.');
+    } catch (err) {
+      handleApiError(err);
+    }
+  };
+
+  const handleToggleDisallowHostDomain = async () => {
+    try {
+      const nextVal = !(brandSecurity.disallowHostDomainForLinks !== false);
+      const res = await updateBrandSecurityApi({ disallowHostDomainForLinks: nextVal });
+      setBrandSecurity(res.brandSecurity);
+      await syncWorkspace(false);
+      showToast(
+        nextVal
+          ? 'Hosting domain blocked! All links now require a Custom Domain.'
+          : 'Hosting domain fallback enabled.'
+      );
+    } catch (err) {
+      handleApiError(err);
     }
   };
 
@@ -1094,6 +1168,7 @@ export default function App() {
               user={activeUser}
               links={links}
               customDomains={customDomains}
+              brandSecurity={brandSecurity}
               analytics={analytics}
               recentHits={recentHits}
               rotateEnabled={rotateEnabled}
@@ -1149,10 +1224,17 @@ export default function App() {
               users={users}
               links={links}
               codes={codes}
+              customDomains={customDomains}
+              brandSecurity={brandSecurity}
               adConfig={adConfig}
               noticeBanner={noticeBanner}
               healthMonitor={healthMonitor}
               adminRecentHits={adminRecentHits}
+              onAddGlobalDomain={handleAdminAddGlobalDomain}
+              onSetDefaultGlobalDomain={handleAdminSetDefaultGlobalDomain}
+              onVerifyGlobalDomain={handleAdminVerifyGlobalDomain}
+              onDeleteGlobalDomain={handleAdminDeleteGlobalDomain}
+              onToggleDisallowHostDomain={handleToggleDisallowHostDomain}
               onToggleAdRouting={handleToggleAdRouting}
               onSaveAdConfig={handleSaveAdConfig}
               onSaveNotice={handleSaveNotice}
@@ -1178,6 +1260,7 @@ export default function App() {
       <EditLinkModal
         link={editingLink}
         customDomains={customDomains}
+        disallowHostDomain={brandSecurity.disallowHostDomainForLinks !== false}
         onClose={() => setEditingLink(null)}
         onCheckHealth={handleCheckLinkHealth}
         onSave={(linkId, updates) => {

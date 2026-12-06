@@ -265,67 +265,81 @@ export const TeamAndDomainsTab: React.FC<TeamAndDomainsTabProps> = ({
             </div>
           ) : (
             <div className="space-y-2.5">
-              {customDomains.map((dom) => (
-                <div
-                  key={dom.id}
-                  className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-2xl border border-[#e2e8f0] bg-[#f8fafc]/70"
-                >
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono-code text-sm font-black text-[#0f172a]">
-                        https://{dom.domain}
-                      </span>
-                      {dom.isDefault && (
-                        <span className="bg-[#dbeafe] text-[#1d4ed8] border border-[#93c5fd] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
-                          ★ DEFAULT
+              {customDomains.map((dom) => {
+                const isGlobalDom = Boolean(dom.isGlobal) || dom.workspaceOwner === '__global__';
+                return (
+                  <div
+                    key={dom.id}
+                    className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-2xl border border-[#e2e8f0] bg-[#f8fafc]/70"
+                  >
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono-code text-sm font-black text-[#0f172a]">
+                          https://{dom.domain}
                         </span>
-                      )}
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${
-                          dom.dnsStatus === 'verified'
-                            ? 'bg-[#ecfdf5] text-[#047857] border-[#a7f3d0]'
-                            : 'bg-[#fffbeb] text-[#b45309] border-[#fde68a]'
-                        }`}
-                      >
-                        {dom.dnsStatus === 'verified' ? '✓ DNS Resolved' : '⏳ Pending DNS'}
-                      </span>
+                        {isGlobalDom && (
+                          <span className="bg-[#f3e8ff] text-[#7e22ce] border border-[#d8b4fe] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
+                            GLOBAL (ADMIN)
+                          </span>
+                        )}
+                        {dom.isDefault && (
+                          <span className="bg-[#dbeafe] text-[#1d4ed8] border border-[#93c5fd] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
+                            ★ DEFAULT
+                          </span>
+                        )}
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${
+                            dom.dnsStatus === 'verified'
+                              ? 'bg-[#ecfdf5] text-[#047857] border-[#a7f3d0]'
+                              : 'bg-[#fffbeb] text-[#b45309] border-[#fde68a]'
+                          }`}
+                        >
+                          {dom.dnsStatus === 'verified' ? '✓ DNS Resolved' : '⏳ Pending DNS'}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-[#64748b] mt-1">
+                        {dom.dnsDetail} • Added by <strong>{dom.addedByName}</strong> •{' '}
+                        {fmtDate(dom.createdAt)}
+                      </div>
                     </div>
-                    <div className="text-[11px] text-[#64748b] mt-1">
-                      {dom.dnsDetail} • Added by <strong>{dom.addedByName}</strong> •{' '}
-                      {fmtDate(dom.createdAt)}
-                    </div>
-                  </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      disabled={verifyingDomainId === dom.id}
-                      onClick={() => void handleVerifyClick(dom.id)}
-                      className="px-3 py-1.5 rounded-lg border border-[#bae6fd] bg-[#f0f9ff] text-[#0369a1] font-bold text-[11px] cursor-pointer hover:bg-[#e0f2fe] disabled:opacity-60"
-                    >
-                      {verifyingDomainId === dom.id ? 'Checking...' : 'Verify DNS'}
-                    </button>
-                    {canManageDomains && !dom.isDefault && (
-                      <button
-                        type="button"
-                        onClick={() => void onSetDefaultDomain(dom.id)}
-                        className="px-3 py-1.5 rounded-lg border border-[#c7d2fe] bg-[#eef2ff] text-[#4338ca] font-bold text-[11px] cursor-pointer hover:bg-[#e0e7ff]"
-                      >
-                        Set Default
-                      </button>
-                    )}
-                    {canManageDomains && (
-                      <button
-                        type="button"
-                        onClick={() => void onDeleteDomain(dom.id)}
-                        className="px-3 py-1.5 rounded-lg border border-[#fecaca] bg-[#fef2f2] text-[#dc2626] font-bold text-[11px] cursor-pointer hover:bg-[#fee2e2]"
-                      >
-                        Remove
-                      </button>
+                    {!isGlobalDom ? (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={verifyingDomainId === dom.id}
+                          onClick={() => void handleVerifyClick(dom.id)}
+                          className="px-3 py-1.5 rounded-lg border border-[#bae6fd] bg-[#f0f9ff] text-[#0369a1] font-bold text-[11px] cursor-pointer hover:bg-[#e0f2fe] disabled:opacity-60"
+                        >
+                          {verifyingDomainId === dom.id ? 'Checking...' : 'Verify DNS'}
+                        </button>
+                        {canManageDomains && !dom.isDefault && (
+                          <button
+                            type="button"
+                            onClick={() => void onSetDefaultDomain(dom.id)}
+                            className="px-3 py-1.5 rounded-lg border border-[#c7d2fe] bg-[#eef2ff] text-[#4338ca] font-bold text-[11px] cursor-pointer hover:bg-[#e0e7ff]"
+                          >
+                            Set Default
+                          </button>
+                        )}
+                        {canManageDomains && (
+                          <button
+                            type="button"
+                            onClick={() => void onDeleteDomain(dom.id)}
+                            className="px-3 py-1.5 rounded-lg border border-[#fecaca] bg-[#fef2f2] text-[#dc2626] font-bold text-[11px] cursor-pointer hover:bg-[#fee2e2]"
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="text-[11px] font-bold text-[#7e22ce]">
+                        Managed by Admin • Ready for all links
+                      </span>
                     )}
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
 

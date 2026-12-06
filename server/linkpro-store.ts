@@ -42,6 +42,7 @@ export interface ServerCustomDomain {
   addedByEmail: string;
   addedByName: string;
   isDefault: boolean;
+  isGlobal?: boolean;
   dnsStatus: 'pending' | 'verified' | 'error';
   dnsDetail: string;
   lastCheckedAt?: number;
@@ -166,6 +167,7 @@ export interface ServerBrandSecurityConfig {
   hideDashboardOnCustomDomains: boolean;
   rootAction: 'blank' | 'redirect';
   rootRedirectUrl: string;
+  disallowHostDomainForLinks: boolean;
 }
 
 export interface LinkProDatabase {
@@ -764,6 +766,7 @@ function normalizeDatabaseObject(
         typeof rawBrand.rootRedirectUrl === 'string'
           ? normalizeUrl(rawBrand.rootRedirectUrl)
           : '',
+      disallowHostDomainForLinks: rawBrand.disallowHostDomainForLinks !== false,
     },
     recentHits: Array.isArray(parsed.recentHits)
       ? parsed.recentHits
@@ -880,6 +883,7 @@ function createInitialDb(): LinkProDatabase {
       hideDashboardOnCustomDomains: true,
       rootAction: 'blank',
       rootRedirectUrl: '',
+      disallowHostDomainForLinks: true,
     },
     recentHits: [],
   };
@@ -1025,7 +1029,14 @@ export function sanitizeUserForClient(u: ServerUser, owner?: ServerUser | null) 
 }
 
 export function serializeLinkForClient(l: ServerLink, baseUrl: string) {
-  const cleanDomain = l.customDomain ? normalizeCustomDomain(l.customDomain) : '';
+  const globalDefault =
+    (db.customDomains || []).find((d) => (d.isGlobal || d.workspaceOwner === '__global__') && d.isDefault) ||
+    (db.customDomains || []).find((d) => d.isGlobal || d.workspaceOwner === '__global__');
+  const cleanDomain = l.customDomain
+    ? normalizeCustomDomain(l.customDomain)
+    : db.brandSecurity?.disallowHostDomainForLinks && globalDefault
+    ? normalizeCustomDomain(globalDefault.domain)
+    : '';
   const cleanBase = cleanDomain ? `https://${cleanDomain}` : baseUrl.replace(/\/+$/, '');
   const directShortUrl = `${cleanBase}/${encodeURIComponent(l.shortKey)}`;
   return {

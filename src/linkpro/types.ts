@@ -20,6 +20,7 @@ export interface LinkProCustomDomain {
   addedByEmail: string;
   addedByName: string;
   isDefault: boolean;
+  isGlobal?: boolean;
   dnsStatus: 'pending' | 'verified' | 'error';
   dnsDetail: string;
   lastCheckedAt?: number;
@@ -164,6 +165,7 @@ export interface LinkProBrandSecurityConfig {
   hideDashboardOnCustomDomains: boolean;
   rootAction: 'blank' | 'redirect';
   rootRedirectUrl: string;
+  disallowHostDomainForLinks?: boolean;
 }
 
 export interface DailyClickPoint {

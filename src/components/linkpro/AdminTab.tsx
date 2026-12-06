@@ -2,7 +2,9 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { daysLeft, fmtDate, todayKey } from '../../linkpro/storage';
 import type {
   LinkProAdConfig,
+  LinkProBrandSecurityConfig,
   LinkProCode,
+  LinkProCustomDomain,
   LinkProHealthMonitorConfig,
   LinkProHitLog,
   LinkProLink,
@@ -17,10 +19,17 @@ interface AdminTabProps {
   users: LinkProUser[];
   links: LinkProLink[];
   codes: LinkProCode[];
+  customDomains: LinkProCustomDomain[];
+  brandSecurity: LinkProBrandSecurityConfig;
   adConfig: LinkProAdConfig;
   noticeBanner: LinkProNoticeBanner;
   healthMonitor: LinkProHealthMonitorConfig;
   adminRecentHits: LinkProHitLog[];
+  onAddGlobalDomain: (domain: string, isDefault: boolean) => Promise<boolean>;
+  onSetDefaultGlobalDomain: (domainId: string) => void | Promise<void>;
+  onVerifyGlobalDomain: (domainId: string) => void | Promise<void>;
+  onDeleteGlobalDomain: (domainId: string) => void | Promise<void>;
+  onToggleDisallowHostDomain: () => void | Promise<void>;
   onToggleAdRouting: () => void | Promise<void>;
   onSaveAdConfig: (adUrl: string, clickInterval: number) => void | Promise<void>;
   onSaveNotice: (payload: {
@@ -71,10 +80,17 @@ export const AdminTab: React.FC<AdminTabProps> = ({
   users,
   links,
   codes,
+  customDomains,
+  brandSecurity,
   adConfig,
   noticeBanner,
   healthMonitor,
   adminRecentHits,
+  onAddGlobalDomain,
+  onSetDefaultGlobalDomain,
+  onVerifyGlobalDomain,
+  onDeleteGlobalDomain,
+  onToggleDisallowHostDomain,
   onToggleAdRouting,
   onSaveAdConfig,
   onSaveNotice,
@@ -131,6 +147,22 @@ export const AdminTab: React.FC<AdminTabProps> = ({
   const [vipDaysInput, setVipDaysInput] = useState(30);
   const [vipPlanNameInput, setVipPlanNameInput] = useState('');
   const [savingVip, setSavingVip] = useState(false);
+  const [globalDomainInput, setGlobalDomainInput] = useState('');
+  const [globalDomainDefault, setGlobalDomainDefault] = useState(true);
+  const [addingGlobalDomain, setAddingGlobalDomain] = useState(false);
+  const [verifyingGlobalId, setVerifyingGlobalId] = useState<string | null>(null);
+  const [showCfWorkerGuide, setShowCfWorkerGuide] = useState(false);
+
+  const globalDomains = useMemo(
+    () =>
+      customDomains.filter(
+        (d) => Boolean(d.isGlobal) || d.workspaceOwner === '__global__'
+      ),
+    [customDomains]
+  );
+  const disallowHostDomain = brandSecurity.disallowHostDomainForLinks !== false;
+  const currentHostOrigin =
+    typeof window !== 'undefined' ? window.location.origin : 'https://your-hosting-domain.com';
 
   useEffect(() => {
     setAdUrl(adConfig.adUrls?.length ? adConfig.adUrls.join('\n') : adConfig.adsterraUrl || '');
@@ -461,6 +493,206 @@ export const AdminTab: React.FC<AdminTabProps> = ({
               {sharePct}% Ad Window Ratio ({adConfig.adUrls?.length || activeAdPoolCount} Links)
             </div>
           </div>
+        </div>
+      </div>
+
+      {/* ADMIN GLOBAL CUSTOM DOMAINS (SHARED WITH ALL USERS) */}
+      <div className="overflow-hidden bg-white border-2 border-[#bae6fd] rounded-[22px] mb-[22px] shadow-[0_8px_24px_rgba(2,132,199,0.08)]">
+        <div className="h-1.5 w-full bg-gradient-to-r from-[#0284c7] via-[#6366f1] to-[#10b981]" />
+        <div className="p-5 sm:p-6">
+          <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
+            <div>
+              <div className="flex flex-wrap items-center gap-2 mb-1">
+                <span className="bg-[#e0f2fe] text-[#0369a1] border border-[#bae6fd] text-[10px] font-extrabold px-2.5 py-0.5 rounded-full">
+                  ALL-USER GLOBAL DOMAINS
+                </span>
+                <span
+                  className={`text-[10px] font-extrabold px-2.5 py-0.5 rounded-full border ${
+                    disallowHostDomain
+                      ? 'bg-[#ecfdf5] text-[#047857] border-[#a7f3d0]'
+                      : 'bg-[#fffbeb] text-[#b45309] border-[#fde68a]'
+                  }`}
+                >
+                  {disallowHostDomain ? 'HOST DOMAIN BLOCKED FOR LINKS' : 'HOST DOMAIN ALLOWED'}
+                </span>
+              </div>
+              <h3 className="text-[18px] font-black text-[#0f172a]">
+                🌐 Global Custom Domains (All Users)
+              </h3>
+              <p className="text-xs text-[#475569] mt-0.5 leading-relaxed">
+                Add custom domains here so <strong>every user</strong> uses them when generating
+                links — your main hosting domain will never appear in generated links.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void onToggleDisallowHostDomain()}
+                className={`px-3.5 py-2 rounded-xl border font-extrabold text-xs cursor-pointer ${
+                  disallowHostDomain
+                    ? 'bg-[#ecfdf5] text-[#047857] border-[#a7f3d0]'
+                    : 'bg-[#fffbeb] text-[#b45309] border-[#fde68a]'
+                }`}
+              >
+                {disallowHostDomain
+                  ? '🛡️ Hosting Domain: Blocked (Recommended)'
+                  : '⚠️ Hosting Domain: Allowed'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowCfWorkerGuide((v) => !v)}
+                className="px-3.5 py-2 rounded-xl border border-[#c7d2fe] bg-[#eef2ff] text-[#4338ca] font-extrabold text-xs cursor-pointer hover:bg-[#e0e7ff]"
+              >
+                {showCfWorkerGuide ? 'Hide Cloudflare Setup' : '⚡ No cPanel Subdomain Limit? Setup'}
+              </button>
+            </div>
+          </div>
+
+          {showCfWorkerGuide && (
+            <div className="mb-4 p-4 rounded-2xl border border-[#c7d2fe] bg-[#eef2ff]/70 text-xs text-[#1e1b4b] space-y-2">
+              <div className="font-black text-[13px]">
+                ⚡ Connect Unlimited Custom Domains Without cPanel Subdomain Slots (Cloudflare Worker)
+              </div>
+              <p className="text-[11.5px] text-[#334155] leading-relaxed">
+                If your hosting has 0 subdomain/addon slots left, point your custom domain DNS to
+                Cloudflare (Proxied 🟠), create a free Cloudflare Worker with a route{' '}
+                <code className="font-mono-code bg-white px-1.5 py-0.5 rounded border border-[#c7d2fe]">
+                  your-custom-domain.com/*
+                </code>
+                , and paste this script:
+              </p>
+              <pre className="font-mono-code text-[11px] bg-[#0f172a] text-[#e2e8f0] p-3 rounded-xl overflow-x-auto">{`export default {
+  async fetch(request) {
+    const url = new URL(request.url);
+    const target = "${currentHostOrigin}" + url.pathname + url.search;
+    const headers = new Headers(request.headers);
+    headers.set("X-LinkPro-Host", url.hostname);
+    return fetch(target, { method: request.method, headers, redirect: "manual" });
+  }
+};`}</pre>
+            </div>
+          )}
+
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!globalDomainInput.trim() || addingGlobalDomain) return;
+              setAddingGlobalDomain(true);
+              try {
+                const ok = await onAddGlobalDomain(globalDomainInput.trim(), globalDomainDefault);
+                if (ok) setGlobalDomainInput('');
+              } finally {
+                setAddingGlobalDomain(false);
+              }
+            }}
+            className="bg-gradient-to-r from-[#f0f9ff] via-[#eef2ff] to-[#ecfdf5] border border-[#bae6fd] rounded-2xl p-4 mb-4 flex flex-wrap items-center gap-3"
+          >
+            <input
+              type="text"
+              required
+              value={globalDomainInput}
+              onChange={(e) => setGlobalDomainInput(e.target.value)}
+              placeholder="e.g. go.yourbrand.com or shortlink.xyz"
+              className="flex-1 min-w-[230px] font-mono-code px-3.5 py-2.5 border-2 border-[#bae6fd] rounded-xl text-[13px] bg-white text-[#0f172a] outline-none focus:border-[#0284c7]"
+            />
+            <label className="inline-flex items-center gap-2 text-xs font-extrabold text-[#0369a1] cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={globalDomainDefault}
+                onChange={(e) => setGlobalDomainDefault(e.target.checked)}
+                className="w-4 h-4 accent-[#0284c7]"
+              />
+              Set as Default for All Users
+            </label>
+            <button
+              type="submit"
+              disabled={addingGlobalDomain}
+              className="px-5 py-2.5 rounded-xl font-extrabold text-xs text-white bg-gradient-to-r from-[#0284c7] to-[#4f46e5] shadow-sm hover:brightness-105 disabled:opacity-60 cursor-pointer"
+            >
+              {addingGlobalDomain ? 'Adding...' : '+ Add Global Domain'}
+            </button>
+          </form>
+
+          {globalDomains.length === 0 ? (
+            <div className="text-xs text-[#b45309] bg-[#fffbeb] border border-dashed border-[#fcd34d] rounded-2xl p-5 text-center font-semibold">
+              No Global Custom Domains added yet.{' '}
+              {disallowHostDomain
+                ? 'Add at least one custom domain above so users can generate links without exposing your hosting domain.'
+                : 'Add a domain above to share it with all users.'}
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {globalDomains.map((dom) => (
+                <div
+                  key={dom.id}
+                  className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-2xl border border-[#e2e8f0] bg-[#f8fafc]"
+                >
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono-code text-sm font-black text-[#0f172a]">
+                        https://{dom.domain}
+                      </span>
+                      <span className="bg-[#f3e8ff] text-[#7e22ce] border border-[#d8b4fe] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
+                        GLOBAL • ALL USERS
+                      </span>
+                      {dom.isDefault && (
+                        <span className="bg-[#dbeafe] text-[#1d4ed8] border border-[#93c5fd] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
+                          ★ DEFAULT
+                        </span>
+                      )}
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${
+                          dom.dnsStatus === 'verified'
+                            ? 'bg-[#ecfdf5] text-[#047857] border-[#a7f3d0]'
+                            : 'bg-[#fffbeb] text-[#b45309] border-[#fde68a]'
+                        }`}
+                      >
+                        {dom.dnsStatus === 'verified' ? '✓ DNS Resolved' : '⏳ Pending DNS'}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-[#64748b] mt-1">
+                      {dom.dnsDetail} • Added {fmtDate(dom.createdAt)}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={verifyingGlobalId === dom.id}
+                      onClick={async () => {
+                        setVerifyingGlobalId(dom.id);
+                        try {
+                          await onVerifyGlobalDomain(dom.id);
+                        } finally {
+                          setVerifyingGlobalId(null);
+                        }
+                      }}
+                      className="px-3 py-1.5 rounded-lg border border-[#bae6fd] bg-[#f0f9ff] text-[#0369a1] font-bold text-[11px] cursor-pointer hover:bg-[#e0f2fe] disabled:opacity-60"
+                    >
+                      {verifyingGlobalId === dom.id ? 'Checking...' : 'Verify DNS'}
+                    </button>
+                    {!dom.isDefault && (
+                      <button
+                        type="button"
+                        onClick={() => void onSetDefaultGlobalDomain(dom.id)}
+                        className="px-3 py-1.5 rounded-lg border border-[#c7d2fe] bg-[#eef2ff] text-[#4338ca] font-bold text-[11px] cursor-pointer hover:bg-[#e0e7ff]"
+                      >
+                        Set Default
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => void onDeleteGlobalDomain(dom.id)}
+                      className="px-3 py-1.5 rounded-lg border border-[#fecaca] bg-[#fef2f2] text-[#dc2626] font-bold text-[11px] cursor-pointer hover:bg-[#fee2e2]"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 
