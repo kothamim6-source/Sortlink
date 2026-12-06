@@ -12,17 +12,11 @@ interface TeamAndDomainsTabProps {
   customDomains: LinkProCustomDomain[];
   teamMembers: LinkProUser[];
   brandSecurity: LinkProBrandSecurityConfig;
-  cloudUserEmail: string | null;
-  cloudSyncBusy: boolean;
   onAddDomain: (domain: string, isDefault: boolean) => Promise<boolean>;
   onSetDefaultDomain: (domainId: string) => Promise<void>;
   onVerifyDomain: (domainId: string) => Promise<void>;
   onDeleteDomain: (domainId: string) => Promise<void>;
   onSaveBrandSecurity: (payload: LinkProBrandSecurityConfig) => Promise<boolean>;
-  onConnectCloudSync: () => Promise<void>;
-  onDisconnectCloudSync: () => Promise<void>;
-  onSyncCloudNow: () => Promise<void>;
-  onRestoreCloudNow: () => Promise<void>;
   onAddMember: (payload: {
     name: string;
     email: string;
@@ -46,17 +40,11 @@ export const TeamAndDomainsTab: React.FC<TeamAndDomainsTabProps> = ({
   customDomains,
   teamMembers,
   brandSecurity,
-  cloudUserEmail,
-  cloudSyncBusy,
   onAddDomain,
   onSetDefaultDomain,
   onVerifyDomain,
   onDeleteDomain,
   onSaveBrandSecurity,
-  onConnectCloudSync,
-  onDisconnectCloudSync,
-  onSyncCloudNow,
-  onRestoreCloudNow,
   onAddMember,
   onUpdateMember,
   onDeleteMember,
@@ -406,59 +394,6 @@ export const TeamAndDomainsTab: React.FC<TeamAndDomainsTabProps> = ({
               </div>
             </div>
           </form>
-
-          {/* FIRESTORE CLOUD SYNC BACKUP */}
-          <div className="mt-4 p-4 rounded-2xl border border-[#ddd6fe] bg-gradient-to-r from-[#faf5ff] via-white to-[#fff7ed]/80 flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <div className="text-[13.5px] font-black text-[#0f172a]">
-                ☁️ Cloud Persistence &amp; Backup (Google Sync)
-              </div>
-              <div className="text-[11px] text-[#475569] mt-0.5">
-                {cloudUserEmail
-                  ? `Connected as ${cloudUserEmail} — Links & Custom Domains sync automatically to your encrypted cloud workspace.`
-                  : 'Connect your Google account to automatically persist and restore your links & custom domains in the cloud.'}
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {!cloudUserEmail ? (
-                <button
-                  type="button"
-                  disabled={cloudSyncBusy}
-                  onClick={() => void onConnectCloudSync()}
-                  className="px-4 py-2 rounded-xl font-extrabold text-xs text-white bg-gradient-to-r from-[#7c3aed] to-[#ec4899] shadow-sm hover:brightness-105 disabled:opacity-60 cursor-pointer"
-                >
-                  {cloudSyncBusy ? 'Connecting...' : '☁️ Connect Cloud Sync'}
-                </button>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    disabled={cloudSyncBusy}
-                    onClick={() => void onSyncCloudNow()}
-                    className="px-3.5 py-2 rounded-xl font-extrabold text-xs text-white bg-gradient-to-r from-[#059669] to-[#10b981] shadow-sm hover:brightness-105 disabled:opacity-60 cursor-pointer"
-                  >
-                    {cloudSyncBusy ? 'Syncing...' : '↑ Sync Now'}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={cloudSyncBusy}
-                    onClick={() => void onRestoreCloudNow()}
-                    className="px-3.5 py-2 rounded-xl border border-[#c4b5fd] bg-white text-[#5b21b6] font-extrabold text-xs hover:bg-[#f5f3ff] disabled:opacity-60 cursor-pointer"
-                  >
-                    ↓ Restore from Cloud
-                  </button>
-                  <button
-                    type="button"
-                    disabled={cloudSyncBusy}
-                    onClick={() => void onDisconnectCloudSync()}
-                    className="px-3 py-2 rounded-xl border border-[#fecaca] bg-[#fef2f2] text-[#dc2626] font-bold text-xs hover:bg-[#fee2e2] cursor-pointer"
-                  >
-                    Disconnect
-                  </button>
-                </>
-              )}
-            </div>
-          </div>
         </div>
       </div>
 

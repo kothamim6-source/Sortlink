@@ -90,7 +90,7 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "revision": "49aa56da5de71e1e553d4313b12bf9cd"
   }, {
     "url": "index.html",
-    "revision": "99154a4dbb9711036d1110a817f7f782"
+    "revision": "7d11fe460272ea897b5c9e660aa9aa81"
   }, {
     "url": "icon.svg",
     "revision": "2b3f16584a8f5bd145f6197df8a0379e"
@@ -98,10 +98,10 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "url": "apple-touch-icon.png",
     "revision": "f4468a6a6cbe7bdf50291407841553ff"
   }, {
-    "url": "assets/index-Drqf6S0u.css",
+    "url": "assets/index-Cq4_Cb_H.css",
     "revision": null
   }, {
-    "url": "assets/index-BzWqU5uU.js",
+    "url": "assets/index-CEQy49X5.js",
     "revision": null
   }, {
     "url": "pwa-192x192.png",
@@ -118,7 +118,7 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
   }], {});
   workbox.cleanupOutdatedCaches();
   workbox.registerRoute(new workbox.NavigationRoute(workbox.createHandlerBoundToURL("/index.html"), {
-    denylist: [/^\/api\//, /^\/r\//, /^\/manifest\.webmanifest$/]
+    denylist: [/^\/api\//, /^\/r\//, /^\/manifest\.webmanifest$/, /^\/[a-zA-Z0-9_-]+$/]
   }));
   workbox.registerRoute(/^https:\/\/fonts\.googleapis\.com\/.*/i, new workbox.CacheFirst({
     "cacheName": "google-fonts-stylesheets",

@@ -678,9 +678,7 @@ function isPrimaryConsoleHost(hostname: string): boolean {
     hostname === '0.0.0.0' ||
     hostname === '::1' ||
     hostname.endsWith('.run.app') ||
-    hostname.endsWith('.googleusercontent.com') ||
-    hostname.endsWith('.web.app') ||
-    hostname.endsWith('.firebaseapp.com')
+    hostname.endsWith('.googleusercontent.com')
   ) {
     return true;
   }
@@ -2242,118 +2240,6 @@ async function startServer() {
     res.json({ brandSecurity: db.brandSecurity });
   });
 
-  // Restore / merge workspace links & domains synced from Cloud Firestore
-  app.post('/api/linkpro/cloud-restore', requireAuth, (req: AuthedRequest, res) => {
-    const user = req.authUser!;
-    const workspaceEmail = getWorkspaceOwnerEmail(user);
-    const body = req.body as {
-      links?: Array<{
-        id?: unknown;
-        shortKey?: unknown;
-        destinationUrl?: unknown;
-        customDomain?: unknown;
-        campaignTag?: unknown;
-        note?: unknown;
-        routeMode?: unknown;
-        rotateItem?: unknown;
-        urlPool?: unknown;
-      }>;
-      domains?: unknown;
-    };
-
-    let restoredDomains = 0;
-    if (Array.isArray(body.domains)) {
-      if (!Array.isArray(db.customDomains)) db.customDomains = [];
-      for (const rawDom of body.domains.slice(0, 50)) {
-        const cleanDom = normalizeCustomDomain(String(rawDom || ''));
-        if (!cleanDom) continue;
-        const already = db.customDomains.some(
-          (d) => d.domain.toLowerCase() === cleanDom.toLowerCase()
-        );
-        if (!already) {
-          const hasDefault = db.customDomains.some(
-            (d) => d.workspaceOwner.toLowerCase() === workspaceEmail && d.isDefault
-          );
-          db.customDomains.unshift({
-            id: `dom_${Date.now()}_${randId(4)}`,
-            domain: cleanDom,
-            workspaceOwner: workspaceEmail,
-            addedByEmail: user.email,
-            addedByName: user.name,
-            isDefault: !hasDefault,
-            dnsStatus: 'pending',
-            dnsDetail: 'Restored from Cloud Sync — verify DNS CNAME/A record.',
-            createdAt: Date.now(),
-          });
-          restoredDomains += 1;
-        }
-      }
-    }
-
-    let restoredLinks = 0;
-    if (Array.isArray(body.links)) {
-      const existingKeys = new Set(db.links.map((l) => l.shortKey.toLowerCase()));
-      for (const item of body.links.slice(0, 100)) {
-        if (!item || typeof item !== 'object') continue;
-        const key =
-          typeof item.shortKey === 'string'
-            ? item.shortKey.trim().replace(/[^a-zA-Z0-9-_]/g, '').slice(0, 40)
-            : '';
-        if (!key || RESERVED_SLUGS.has(key.toLowerCase()) || existingKeys.has(key.toLowerCase())) {
-          continue;
-        }
-        const pool = Array.isArray(item.urlPool)
-          ? item.urlPool.map((u) => normalizeUrl(String(u))).filter(Boolean)
-          : [];
-        const fallbackDest =
-          typeof item.destinationUrl === 'string' ? normalizeUrl(item.destinationUrl) : '';
-        const finalPool = pool.length ? Array.from(new Set(pool)) : fallbackDest ? [fallbackDest] : [];
-        if (!finalPool.length) continue;
-
-        const cleanCustomDom =
-          typeof item.customDomain === 'string' ? normalizeCustomDomain(item.customDomain) : '';
-        const now = Date.now();
-        existingKeys.add(key.toLowerCase());
-        db.links.unshift({
-          id:
-            typeof item.id === 'string' && item.id.trim()
-              ? item.id.trim().slice(0, 64)
-              : `lnk_${now}_${randId(4)}`,
-          userEmail: user.email,
-          userName: user.name,
-          workspaceOwner: workspaceEmail,
-          customDomain: cleanCustomDom,
-          shortKey: key,
-          routeMode: item.routeMode === 'live_redirect_tag' ? 'live_redirect_tag' : 'live_redirect',
-          urlPool: finalPool,
-          rotateItem: item.rotateItem !== false,
-          destinationUrl: finalPool[0],
-          campaignTag:
-            typeof item.campaignTag === 'string' && item.campaignTag.trim()
-              ? item.campaignTag.trim().slice(0, 40)
-              : 'general',
-          note: typeof item.note === 'string' ? item.note.trim().slice(0, 160) : '',
-          status: 'ACTIVE',
-          clicks: 0,
-          todayClicks: 0,
-          userTodayDate: todayKey(),
-          adminClicks: 0,
-          adminTodayShows: 0,
-          adminTodayDate: todayKey(),
-          cycleCounter: 0,
-          lastCountry: null,
-          createdAt: now,
-        });
-        restoredLinks += 1;
-      }
-    }
-
-    if (restoredDomains > 0 || restoredLinks > 0) {
-      saveDatabase();
-    }
-    res.json({ ok: true, restoredLinks, restoredDomains });
-  });
-
   // Redeem VIP Voucher
   app.post('/api/linkpro/redeem', requireAuth, (req: AuthedRequest, res) => {
     const user = req.authUser!;
@@ -2528,6 +2414,24 @@ async function startServer() {
         2
       )
     );
+  });
+
+  // Admin: Download freshly built production dist.zip package
+  app.get('/api/linkpro/admin/dist-zip', requireAdmin, (_req, res) => {
+    const zipCandidates = [
+      path.resolve(appRoot, 'dist.zip'),
+      path.resolve(process.cwd(), 'dist.zip'),
+    ];
+    const zipPath = zipCandidates.find((p) => fs.existsSync(p));
+    if (!zipPath) {
+      res.status(404).json({ error: 'dist.zip build archive not found on server.' });
+      return;
+    }
+    const filename = `19-20-linkpro-dist-${isoDateKey()}.zip`;
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.sendFile(zipPath);
   });
 
   // Admin: Restore JSON Database Backup

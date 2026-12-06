@@ -39,6 +39,7 @@ interface AdminTabProps {
   onRunHealthSweepNow: () => Promise<void>;
   onTestTelegramAlert: () => Promise<void>;
   onDownloadBackup: () => void | Promise<void>;
+  onDownloadDistZip: () => void | Promise<void>;
   onRestoreBackup: (data: unknown) => Promise<boolean>;
   onCreateCodes: (days: number, qty: number, customPrefix: string) => Promise<boolean>;
   onCopy: (text: string) => void;
@@ -81,6 +82,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
   onRunHealthSweepNow,
   onTestTelegramAlert,
   onDownloadBackup,
+  onDownloadDistZip,
   onRestoreBackup,
   onCreateCodes,
   onCopy,
@@ -574,6 +576,14 @@ export const AdminTab: React.FC<AdminTabProps> = ({
           </div>
 
           <div className="space-y-2.5">
+            <button
+              type="button"
+              onClick={() => void onDownloadDistZip()}
+              className="w-full py-2.5 px-4 rounded-xl font-extrabold text-xs text-white bg-gradient-to-r from-[#2563eb] to-[#7c3aed] shadow-sm hover:opacity-95 cursor-pointer"
+            >
+              📦 Download Built dist.zip (cPanel / Node)
+            </button>
+
             <button
               type="button"
               onClick={() => void onDownloadBackup()}

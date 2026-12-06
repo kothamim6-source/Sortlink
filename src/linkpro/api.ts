@@ -345,6 +345,41 @@ export async function adminDownloadBackupApi(): Promise<string> {
   return filename;
 }
 
+export async function adminDownloadDistZipApi(): Promise<string> {
+  const session = loadSavedSession();
+  const headers = new Headers();
+  if (session?.token) {
+    headers.set('Authorization', `Bearer ${session.token}`);
+    headers.set('X-LinkPro-Email', session.email);
+  }
+  const res = await fetch('/api/linkpro/admin/dist-zip', { headers });
+  if (!res.ok) {
+    const errText = await res.text();
+    let msg = `dist.zip download failed (${res.status})`;
+    try {
+      const parsed = JSON.parse(errText) as { error?: string };
+      if (parsed.error) msg = parsed.error;
+    } catch {
+      if (errText) msg = errText;
+    }
+    throw new LinkProApiError(msg, res.status);
+  }
+  const blob = await res.blob();
+  const cd = res.headers.get('Content-Disposition') || '';
+  const match = cd.match(/filename="([^"]+)"/i);
+  const filename = match?.[1] || `19-20-linkpro-dist-${new Date().toISOString().slice(0, 10)}.zip`;
+
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  return filename;
+}
+
 export async function adminRestoreBackupApi(backupData: unknown): Promise<{
   ok: boolean;
   counts: { users: number; links: number; codes: number };
@@ -467,26 +502,6 @@ export async function adminRunHealthMonitorNowApi(): Promise<{
 export async function adminTestTelegramAlertApi(): Promise<{ ok: boolean }> {
   return request('/api/linkpro/admin/health-monitor/test-telegram', {
     method: 'POST',
-  });
-}
-
-export async function cloudRestoreWorkspaceApi(payload: {
-  links: Array<{
-    id: string;
-    shortKey: string;
-    destinationUrl: string;
-    customDomain: string;
-    campaignTag: string;
-    note: string;
-    routeMode: 'live_redirect' | 'live_redirect_tag';
-    rotateItem: boolean;
-    urlPool: string[];
-  }>;
-  domains: string[];
-}): Promise<{ ok: boolean; restoredLinks: number; restoredDomains: number }> {
-  return request('/api/linkpro/cloud-restore', {
-    method: 'POST',
-    body: JSON.stringify(payload),
   });
 }
 
