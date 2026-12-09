@@ -43,6 +43,11 @@ interface AdminTabProps {
     isDefault: boolean,
     dailySubdomainEnabled: boolean
   ) => Promise<boolean>;
+  onAddGlobalDomainsBulk: (
+    domains: string,
+    dailySubdomainEnabled: boolean
+  ) => Promise<boolean>;
+  onRotateAllGlobalSubdomains: () => void | Promise<void>;
   onProvisionGlobalDomain: (domainId: string) => void | Promise<void>;
   onSetDefaultGlobalDomain: (domainId: string) => void | Promise<void>;
   onRotateGlobalSubdomain: (domainId: string) => void | Promise<void>;
@@ -109,6 +114,8 @@ export const AdminTab: React.FC<AdminTabProps> = ({
   adminRecentHits,
   onSaveDomainAutoConnect,
   onAddGlobalDomain,
+  onAddGlobalDomainsBulk,
+  onRotateAllGlobalSubdomains,
   onProvisionGlobalDomain,
   onSetDefaultGlobalDomain,
   onRotateGlobalSubdomain,
@@ -178,6 +185,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
   const [addingGlobalDomain, setAddingGlobalDomain] = useState(false);
   const [verifyingGlobalId, setVerifyingGlobalId] = useState<string | null>(null);
   const [rotatingGlobalId, setRotatingGlobalId] = useState<string | null>(null);
+  const [rotatingAllGlobal, setRotatingAllGlobal] = useState(false);
   const [provisioningGlobalId, setProvisioningGlobalId] = useState<string | null>(null);
   const [showCfWorkerGuide, setShowCfWorkerGuide] = useState(false);
   const [showAutoConnectPanel, setShowAutoConnectPanel] = useState(false);
@@ -602,6 +610,25 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                   ? '🛡️ Hosting Domain: Blocked (Recommended)'
                   : '⚠️ Hosting Domain: Allowed'}
               </button>
+              {globalDomains.length > 0 && (
+                <button
+                  type="button"
+                  disabled={rotatingAllGlobal}
+                  onClick={async () => {
+                    setRotatingAllGlobal(true);
+                    try {
+                      await onRotateAllGlobalSubdomains();
+                    } finally {
+                      setRotatingAllGlobal(false);
+                    }
+                  }}
+                  className="px-3.5 py-2 rounded-xl border border-[#a7f3d0] bg-[#ecfdf5] text-[#047857] font-extrabold text-xs cursor-pointer hover:bg-[#d1fae5] disabled:opacity-60"
+                >
+                  {rotatingAllGlobal
+                    ? 'Rotating All...'
+                    : `🔄 Rotate All Subdomains (${globalDomains.length})`}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setShowAutoConnectPanel((v) => !v)}
@@ -863,54 +890,69 @@ export const AdminTab: React.FC<AdminTabProps> = ({
           <form
             onSubmit={async (e) => {
               e.preventDefault();
-              if (!globalDomainInput.trim() || addingGlobalDomain) return;
+              const raw = globalDomainInput.trim();
+              if (!raw || addingGlobalDomain) return;
+              const entries = raw
+                .split(/[\n\r,;\s]+/)
+                .map((s) => s.trim())
+                .filter(Boolean);
               setAddingGlobalDomain(true);
               try {
-                const ok = await onAddGlobalDomain(
-                  globalDomainInput.trim(),
-                  globalDomainDefault,
-                  globalDailySubdomain
-                );
+                const ok =
+                  entries.length > 1
+                    ? await onAddGlobalDomainsBulk(raw, globalDailySubdomain)
+                    : await onAddGlobalDomain(
+                        entries[0] || raw,
+                        globalDomainDefault,
+                        globalDailySubdomain
+                      );
                 if (ok) setGlobalDomainInput('');
               } finally {
                 setAddingGlobalDomain(false);
               }
             }}
-            className="bg-gradient-to-r from-[#f0f9ff] via-[#eef2ff] to-[#ecfdf5] border border-[#bae6fd] rounded-2xl p-4 mb-4 flex flex-wrap items-center gap-3"
+            className="bg-gradient-to-r from-[#f0f9ff] via-[#eef2ff] to-[#ecfdf5] border border-[#bae6fd] rounded-2xl p-4 mb-4 space-y-3"
           >
-            <input
-              type="text"
-              required
-              value={globalDomainInput}
-              onChange={(e) => setGlobalDomainInput(e.target.value)}
-              placeholder="e.g. crispvale.xyz or *.crispvale.xyz"
-              className="flex-1 min-w-[230px] font-mono-code px-3.5 py-2.5 border-2 border-[#bae6fd] rounded-xl text-[13px] bg-white text-[#0f172a] outline-none focus:border-[#0284c7]"
-            />
-            <label className="inline-flex items-center gap-2 text-xs font-extrabold text-[#0369a1] cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={globalDomainDefault}
-                onChange={(e) => setGlobalDomainDefault(e.target.checked)}
-                className="w-4 h-4 accent-[#0284c7]"
+            <div className="flex flex-col sm:flex-row sm:items-start gap-3">
+              <textarea
+                rows={2}
+                required
+                value={globalDomainInput}
+                onChange={(e) => setGlobalDomainInput(e.target.value)}
+                placeholder={'Add 1 or 4–5 domains at once (one per line or comma-separated):\ndomain1.xyz\ndomain2.xyz\ndomain3.xyz\ndomain4.xyz\ndomain5.xyz'}
+                className="flex-1 min-w-[230px] font-mono-code px-3.5 py-2.5 border-2 border-[#bae6fd] rounded-xl text-[13px] bg-white text-[#0f172a] outline-none focus:border-[#0284c7] resize-y"
               />
-              Set as Default
-            </label>
-            <label className="inline-flex items-center gap-2 text-xs font-extrabold text-[#6d28d9] cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={globalDailySubdomain}
-                onChange={(e) => setGlobalDailySubdomain(e.target.checked)}
-                className="w-4 h-4 accent-[#7c3aed]"
-              />
-              🔄 Daily Subdomain Rotation
-            </label>
-            <button
-              type="submit"
-              disabled={addingGlobalDomain}
-              className="px-5 py-2.5 rounded-xl font-extrabold text-xs text-white bg-gradient-to-r from-[#0284c7] to-[#4f46e5] shadow-sm hover:brightness-105 disabled:opacity-60 cursor-pointer"
-            >
-              {addingGlobalDomain ? 'Adding...' : '+ Add Global Domain'}
-            </button>
+              <button
+                type="submit"
+                disabled={addingGlobalDomain}
+                className="px-5 py-3 rounded-xl font-extrabold text-xs text-white bg-gradient-to-r from-[#0284c7] to-[#4f46e5] shadow-sm hover:brightness-105 disabled:opacity-60 cursor-pointer shrink-0"
+              >
+                {addingGlobalDomain ? 'Adding...' : '+ Add Domain(s)'}
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center gap-4">
+              <label className="inline-flex items-center gap-2 text-xs font-extrabold text-[#0369a1] cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={globalDomainDefault}
+                  onChange={(e) => setGlobalDomainDefault(e.target.checked)}
+                  className="w-4 h-4 accent-[#0284c7]"
+                />
+                Set as Default
+              </label>
+              <label className="inline-flex items-center gap-2 text-xs font-extrabold text-[#6d28d9] cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={globalDailySubdomain}
+                  onChange={(e) => setGlobalDailySubdomain(e.target.checked)}
+                  className="w-4 h-4 accent-[#7c3aed]"
+                />
+                🔄 Daily Auto-Subdomain Rotation (Changes Every Day)
+              </label>
+              <span className="text-[11px] font-semibold text-[#475569]">
+                Tip: Paste all 4–5 hosting domains here—users will automatically rotate across them without using your main hosting domain.
+              </span>
+            </div>
           </form>
 
           {globalDomains.length === 0 ? (

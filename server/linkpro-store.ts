@@ -209,6 +209,7 @@ export interface LinkProDatabase {
   healthMonitor: ServerHealthMonitorConfig;
   brandSecurity: ServerBrandSecurityConfig;
   domainAutoConnect: ServerDomainAutoConnectConfig;
+  domainRotationIndex?: number;
   recentHits: ServerHitLog[];
 }
 
@@ -954,6 +955,10 @@ function normalizeDatabaseObject(
           ? rawAuto.lastStatusMessage.slice(0, 240)
           : '',
     },
+    domainRotationIndex: Math.max(
+      0,
+      Number.parseInt(String(parsed.domainRotationIndex ?? 0), 10) || 0
+    ),
     recentHits: Array.isArray(parsed.recentHits)
       ? parsed.recentHits
           .filter((h) => h && typeof h.shortKey === 'string' && typeof h.timestamp === 'number')
@@ -1083,6 +1088,7 @@ function createInitialDb(): LinkProDatabase {
       lastConnectedAt: 0,
       lastStatusMessage: '',
     },
+    domainRotationIndex: 0,
     recentHits: [],
   };
 }
@@ -1148,6 +1154,8 @@ export function replaceDatabase(
   db.noticeBanner = nextDb.noticeBanner;
   db.healthMonitor = nextDb.healthMonitor;
   db.brandSecurity = nextDb.brandSecurity;
+  db.domainAutoConnect = nextDb.domainAutoConnect;
+  db.domainRotationIndex = nextDb.domainRotationIndex;
   db.recentHits = nextDb.recentHits;
 
   saveDatabase(db);

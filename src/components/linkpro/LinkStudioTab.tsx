@@ -249,17 +249,23 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
 
   const linkPreviewText = useMemo(() => {
     if (disallowHostDomain && !effectiveDomain) {
-      return '⚠ Hosting domain is blocked — Admin must add a Global Custom Domain first (or add one in Team & Domains).';
+      return '⚠ Hosting domain is blocked — Admin must add Global Custom Domains first (or add one in Team & Domains).';
     }
     if (!singlePoolUrls.length) {
-      return 'Link Preview → Enter a Main URL above';
+      return effectiveDomain === '__auto__' && customDomains.length >= 2
+        ? `Link Preview → Auto-Rotating across ${customDomains.length} custom domains (daily subdomains active)`
+        : 'Link Preview → Enter a Main URL above';
     }
     const slug = previewSlugExample;
     const target = resolveMainHitUrl(singlePoolUrls, routeMode, slug, 0, rotateEnabled);
     const directPreview = `${previewBaseOrigin}/${slug}`;
     const previewLink =
       linkFormatMode === 'direct' ? directPreview : `https://search.app/?link=${directPreview}`;
-    return `Working ${linkFormatMode === 'direct' ? 'Direct Link (FB Fast)' : 'Search.app Link'} → ${previewLink} (Main: ${target})`;
+    const rotateNote =
+      effectiveDomain === '__auto__' && customDomains.length >= 2
+        ? ` [Auto-Rotating ${customDomains.length} Domains]`
+        : '';
+    return `Working ${linkFormatMode === 'direct' ? 'Direct Link (FB Fast)' : 'Search.app Link'}${rotateNote} → ${previewLink} (Main: ${target})`;
   }, [
     singlePoolUrls,
     previewSlugExample,
@@ -269,6 +275,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
     disallowHostDomain,
     effectiveDomain,
     linkFormatMode,
+    customDomains.length,
   ]);
 
   const topGeo = analytics.topCountries[0]?.country || stats.topGeo;

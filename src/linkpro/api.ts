@@ -500,6 +500,30 @@ export async function adminAddGlobalDomainApi(
   });
 }
 
+export async function adminAddGlobalDomainsBulkApi(
+  domains: string,
+  dailySubdomainEnabled = true
+): Promise<{
+  addedCount: number;
+  skipped: string[];
+  addedDomains: LinkProCustomDomain[];
+  customDomains: LinkProCustomDomain[];
+}> {
+  return request('/api/linkpro/admin/domains/bulk', {
+    method: 'POST',
+    body: JSON.stringify({ domains, dailySubdomainEnabled }),
+  });
+}
+
+export async function adminRotateAllGlobalSubdomainsApi(): Promise<{
+  rotatedCount: number;
+  customDomains: LinkProCustomDomain[];
+}> {
+  return request('/api/linkpro/admin/domains/rotate-all', {
+    method: 'POST',
+  });
+}
+
 export async function adminSaveDomainAutoConnectApi(payload: {
   provider: 'none' | 'cloudflare' | 'vercel';
   originUrl?: string;

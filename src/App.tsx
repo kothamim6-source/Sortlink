@@ -8,6 +8,7 @@ import { TeamAndDomainsTab } from './components/linkpro/TeamAndDomainsTab';
 import {
   addCustomDomainApi,
   adminAddGlobalDomainApi,
+  adminAddGlobalDomainsBulkApi,
   adminAddUserDaysApi,
   adminCreateCodesApi,
   adminDeleteCodeApi,
@@ -18,6 +19,7 @@ import {
   adminProvisionGlobalDomainApi,
   adminRestoreBackupApi,
   adminRevokeUserTokenApi,
+  adminRotateAllGlobalSubdomainsApi,
   adminRotateGlobalSubdomainApi,
   adminRunHealthMonitorNowApi,
   adminSaveDomainAutoConnectApi,
@@ -591,6 +593,40 @@ export default function App() {
     } catch (err) {
       handleApiError(err);
       return false;
+    }
+  };
+
+  const handleAdminAddGlobalDomainsBulk = async (
+    domains: string,
+    dailySubdomainEnabled: boolean
+  ): Promise<boolean> => {
+    try {
+      const res = await adminAddGlobalDomainsBulkApi(domains, dailySubdomainEnabled);
+      setCustomDomains(res.customDomains);
+      await syncWorkspace(false);
+      const skipNote = res.skipped?.length
+        ? ` (${res.skipped.length} duplicate skipped)`
+        : '';
+      showToast(
+        `Added ${res.addedCount} domain(s) with daily auto-subdomain!${skipNote}`
+      );
+      return true;
+    } catch (err) {
+      handleApiError(err);
+      return false;
+    }
+  };
+
+  const handleAdminRotateAllGlobalSubdomains = async () => {
+    try {
+      const res = await adminRotateAllGlobalSubdomainsApi();
+      setCustomDomains(res.customDomains);
+      await syncWorkspace(false);
+      showToast(
+        `Rotated daily subdomains for all ${res.rotatedCount} domain(s)! Old links remain 100% live.`
+      );
+    } catch (err) {
+      handleApiError(err);
     }
   };
 
@@ -1340,6 +1376,8 @@ export default function App() {
               adminRecentHits={adminRecentHits}
               onSaveDomainAutoConnect={handleAdminSaveDomainAutoConnect}
               onAddGlobalDomain={handleAdminAddGlobalDomain}
+              onAddGlobalDomainsBulk={handleAdminAddGlobalDomainsBulk}
+              onRotateAllGlobalSubdomains={handleAdminRotateAllGlobalSubdomains}
               onProvisionGlobalDomain={handleAdminProvisionGlobalDomain}
               onSetDefaultGlobalDomain={handleAdminSetDefaultGlobalDomain}
               onRotateGlobalSubdomain={handleAdminRotateGlobalSubdomain}

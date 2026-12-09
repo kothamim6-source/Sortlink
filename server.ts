@@ -1358,7 +1358,10 @@ async function startServer() {
       return;
     }
     if (req.method === 'GET' && !req.path.startsWith('/api/')) {
-      const slugCandidate = req.path.replace(/^\/+/, '').split('/')[0] || '';
+      const rMatch = req.path.match(/^\/r\/([^/]+)\/?$/i);
+      const slugCandidate = rMatch
+        ? decodeURIComponent(rMatch[1])
+        : req.path.replace(/^\/+/, '').split('/')[0] || '';
       if (
         slugCandidate &&
         !slugCandidate.includes('.') &&
@@ -1615,12 +1618,18 @@ async function startServer() {
     const availableDomains = getWorkspaceAndGlobalDomains(workspaceOwner);
     const rawRequestedDomain =
       typeof body.customDomain === 'string' ? body.customDomain.trim() : '';
+    const requestedDomain =
+      rawRequestedDomain && rawRequestedDomain !== '__auto__'
+        ? normalizeCustomDomain(rawRequestedDomain)
+        : '';
     const autoRotateDomain =
-      Boolean(body.autoRotateDomain) || rawRequestedDomain === '__auto__';
+      Boolean(body.autoRotateDomain) ||
+      rawRequestedDomain === '__auto__' ||
+      (!requestedDomain &&
+        Boolean(db.brandSecurity?.disallowHostDomainForLinks) &&
+        availableDomains.length >= 2);
     const freshSubdomainPerLink = Boolean(body.freshSubdomainPerLink);
     const naturalBlogSlug = Boolean(body.naturalBlogSlug);
-    const requestedDomain =
-      !autoRotateDomain && rawRequestedDomain ? normalizeCustomDomain(rawRequestedDomain) : '';
 
     let fixedDomainRecord: ServerCustomDomain | undefined;
     let resolvedDomain = '';
@@ -1702,7 +1711,7 @@ async function startServer() {
     const created: ServerLink[] = [];
     const domainStartOffset =
       autoRotateDomain && availableDomains.length > 0
-        ? crypto.randomInt(0, availableDomains.length)
+        ? Math.max(0, Number(db.domainRotationIndex || 0)) % availableDomains.length
         : 0;
 
     for (let i = 0; i < countToCreate; i++) {
@@ -1769,6 +1778,10 @@ async function startServer() {
         createdAt: now + i,
       };
       created.push(newLink);
+    }
+
+    if (autoRotateDomain && availableDomains.length > 0) {
+      db.domainRotationIndex = (domainStartOffset + countToCreate) % availableDomains.length;
     }
 
     db.links = [...created, ...db.links];
@@ -2704,6 +2717,119 @@ async function startServer() {
     });
   });
 
+  // Admin: Bulk Add Multiple Global Custom Domains at once (e.g. 4-5 domains for one hosting)
+  app.post('/api/linkpro/admin/domains/bulk', requireAdmin, async (req: AuthedRequest, res) => {
+    const user = req.authUser!;
+    const body = req.body as {
+      domains?: unknown;
+      dailySubdomainEnabled?: unknown;
+    };
+
+    const rawList: string[] = Array.isArray(body.domains)
+      ? body.domains.map((item) => String(item || ''))
+      : typeof body.domains === 'string'
+      ? body.domains.split(/[\n\r,;\s]+/)
+      : [];
+
+    const uniqueClean = Array.from(
+      new Set(rawList.map((item) => normalizeCustomDomain(item)).filter(Boolean))
+    ).slice(0, 25);
+
+    if (!uniqueClean.length) {
+      res.status(400).json({
+        error: 'Please enter valid domains (one per line or comma-separated, e.g. site1.xyz, site2.xyz).',
+      });
+      return;
+    }
+
+    if (!Array.isArray(db.customDomains)) db.customDomains = [];
+    const dailyEnabled = body.dailySubdomainEnabled !== false;
+    const added: ServerCustomDomain[] = [];
+    const skipped: string[] = [];
+
+    for (const cleanDomain of uniqueClean) {
+      const exists = db.customDomains.some(
+        (d) => d.domain.toLowerCase() === cleanDomain.toLowerCase()
+      );
+      if (exists) {
+        skipped.push(cleanDomain);
+        continue;
+      }
+
+      const dnsResult = await probeDomainDns(cleanDomain);
+      const hasDefault = db.customDomains.some(
+        (d) => isGlobalCustomDomain(d) && d.isDefault
+      );
+      const now = Date.now();
+      const newDomain: ServerCustomDomain = {
+        id: `gdom_${now}_${randId(4)}`,
+        domain: cleanDomain,
+        workspaceOwner: '__global__',
+        addedByEmail: user.email,
+        addedByName: user.name,
+        isDefault: !hasDefault && added.length === 0,
+        isGlobal: true,
+        dailySubdomainEnabled: dailyEnabled,
+        previousSubdomains: [],
+        dnsStatus: dnsResult.dnsStatus,
+        dnsDetail: dnsResult.dnsDetail,
+        lastCheckedAt: now,
+        createdAt: now + added.length,
+      };
+      if (dailyEnabled) {
+        ensureDailySubdomainFresh(newDomain, true);
+      }
+      if (
+        db.domainAutoConnect?.provider &&
+        db.domainAutoConnect.provider !== 'none'
+      ) {
+        await provisionDomainOnProvider(
+          newDomain,
+          db.domainAutoConnect,
+          getRequestBaseUrl(req)
+        );
+      }
+      db.customDomains.unshift(newDomain);
+      added.push(newDomain);
+    }
+
+    if (!added.length) {
+      res.status(409).json({
+        error: 'All submitted domains are already registered.',
+      });
+      return;
+    }
+
+    saveDatabase();
+    const workspaceEmail = getWorkspaceOwnerEmail(user);
+    res.status(201).json({
+      addedCount: added.length,
+      skipped,
+      addedDomains: added.map((d) => serializeCustomDomainForClient(d)),
+      customDomains: getWorkspaceAndGlobalDomains(workspaceEmail),
+    });
+  });
+
+  // Admin: Rotate Daily Subdomains on ALL Global Domains at once
+  app.post('/api/linkpro/admin/domains/rotate-all', requireAdmin, (req: AuthedRequest, res) => {
+    const user = req.authUser!;
+    const globals = (db.customDomains || []).filter((d) => isGlobalCustomDomain(d));
+    if (!globals.length) {
+      res.status(404).json({ error: 'No global custom domains found to rotate.' });
+      return;
+    }
+    for (const d of globals) {
+      d.dailySubdomainEnabled = true;
+      ensureDailySubdomainFresh(d, true);
+    }
+    saveDatabase();
+    const workspaceEmail = getWorkspaceOwnerEmail(user);
+    res.json({
+      rotatedCount: globals.length,
+      customDomains: getWorkspaceAndGlobalDomains(workspaceEmail),
+    });
+  });
+
   // Admin: Auto-Connect / Sync Nameservers on an existing Global Custom Domain
   app.post('/api/linkpro/admin/domains/:id/provision', requireAdmin, async (req: AuthedRequest, res) => {
     const user = req.authUser!;
@@ -3341,7 +3467,13 @@ async function startServer() {
 
   const onListen = () => {
     console.log(`19-20 LinkPro server running on http://0.0.0.0:${PORT}`);
+    if (refreshAllDailySubdomains()) {
+      saveDatabase();
+    }
     setInterval(() => {
+      if (refreshAllDailySubdomains()) {
+        saveDatabase();
+      }
       if (!db.healthMonitor?.enabled || autoSweepRunning) return;
       const intervalMs = Math.max(1, db.healthMonitor.intervalMinutes || 5) * 60_000;
       if (Date.now() - (db.healthMonitor.lastSweepAt || 0) >= intervalMs) {
