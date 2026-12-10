@@ -28,6 +28,7 @@ import {
   adminToggleBanUserApi,
   adminToggleDailySubdomainApi,
   adminUpdateAdConfigApi,
+  adminUpdateGlobalDomainFormatApi,
   adminUpdateHealthMonitorApi,
   adminUpdateNoticeApi,
   adminUpdateUserVipApi,
@@ -52,12 +53,14 @@ import {
   toggleGlobalRotateApi,
   toggleItemRotateApi,
   updateBrandSecurityApi,
+  updateCustomDomainFormatApi,
   updateTeamMemberApi,
   verifyCustomDomainApi,
 } from './linkpro/api';
 import { daysLeft } from './linkpro/storage';
 import type {
   DeviceRedirectRules,
+  DomainLinkFormat,
   GeneratorMode,
   GeoRedirectRule,
   LinkProAdConfig,
@@ -500,15 +503,46 @@ export default function App() {
     }
   };
 
-  const handleAddCustomDomain = async (domain: string, isDefault: boolean): Promise<boolean> => {
+  const handleAddCustomDomain = async (
+    domain: string,
+    isDefault: boolean,
+    linkFormat: DomainLinkFormat = 'search_app',
+    customPrefix = '',
+    appendQueryTag = true
+  ): Promise<boolean> => {
     try {
-      const res = await addCustomDomainApi(domain, isDefault);
+      const res = await addCustomDomainApi(
+        domain,
+        isDefault,
+        linkFormat,
+        customPrefix,
+        appendQueryTag
+      );
       setCustomDomains(res.customDomains);
+      await syncWorkspace(false);
       showToast(`Custom domain added: ${res.domain.domain}`);
       return true;
     } catch (err) {
       handleApiError(err);
       return false;
+    }
+  };
+
+  const handleUpdateCustomDomainFormat = async (
+    domainId: string,
+    payload: {
+      linkFormat?: DomainLinkFormat;
+      customPrefix?: string;
+      appendQueryTag?: boolean;
+    }
+  ) => {
+    try {
+      const res = await updateCustomDomainFormatApi(domainId, payload);
+      setCustomDomains(res.customDomains);
+      await syncWorkspace(false);
+      showToast(`Format updated for ${res.domain.domain}`);
+    } catch (err) {
+      handleApiError(err);
     }
   };
 
@@ -568,10 +602,20 @@ export default function App() {
   const handleAdminAddGlobalDomain = async (
     domain: string,
     isDefault: boolean,
-    dailySubdomainEnabled: boolean
+    dailySubdomainEnabled: boolean,
+    linkFormat: DomainLinkFormat = 'search_app',
+    customPrefix = '',
+    appendQueryTag = true
   ): Promise<boolean> => {
     try {
-      const res = await adminAddGlobalDomainApi(domain, isDefault, dailySubdomainEnabled);
+      const res = await adminAddGlobalDomainApi(
+        domain,
+        isDefault,
+        dailySubdomainEnabled,
+        linkFormat,
+        customPrefix,
+        appendQueryTag
+      );
       setCustomDomains(res.customDomains);
       await syncWorkspace(false);
       if (res.autoConnectResult) {
@@ -598,22 +642,49 @@ export default function App() {
 
   const handleAdminAddGlobalDomainsBulk = async (
     domains: string,
-    dailySubdomainEnabled: boolean
+    dailySubdomainEnabled: boolean,
+    linkFormat: DomainLinkFormat = 'search_app',
+    customPrefix = '',
+    appendQueryTag = true
   ): Promise<boolean> => {
     try {
-      const res = await adminAddGlobalDomainsBulkApi(domains, dailySubdomainEnabled);
+      const res = await adminAddGlobalDomainsBulkApi(
+        domains,
+        dailySubdomainEnabled,
+        linkFormat,
+        customPrefix,
+        appendQueryTag
+      );
       setCustomDomains(res.customDomains);
       await syncWorkspace(false);
       const skipNote = res.skipped?.length
         ? ` (${res.skipped.length} duplicate skipped)`
         : '';
       showToast(
-        `Added ${res.addedCount} domain(s) with daily auto-subdomain!${skipNote}`
+        `Added ${res.addedCount} domain(s)!${skipNote}`
       );
       return true;
     } catch (err) {
       handleApiError(err);
       return false;
+    }
+  };
+
+  const handleAdminUpdateGlobalDomainFormat = async (
+    domainId: string,
+    payload: {
+      linkFormat?: DomainLinkFormat;
+      customPrefix?: string;
+      appendQueryTag?: boolean;
+    }
+  ) => {
+    try {
+      const res = await adminUpdateGlobalDomainFormatApi(domainId, payload);
+      setCustomDomains(res.customDomains);
+      await syncWorkspace(false);
+      showToast(`Format updated for ${res.domain.domain}`);
+    } catch (err) {
+      handleApiError(err);
     }
   };
 
@@ -1348,6 +1419,7 @@ export default function App() {
               teamMembers={teamMembers}
               brandSecurity={brandSecurity}
               onAddDomain={handleAddCustomDomain}
+              onUpdateDomainFormat={handleUpdateCustomDomainFormat}
               onSetDefaultDomain={handleSetDefaultCustomDomain}
               onVerifyDomain={handleVerifyCustomDomain}
               onDeleteDomain={handleDeleteCustomDomain}
@@ -1377,6 +1449,7 @@ export default function App() {
               onSaveDomainAutoConnect={handleAdminSaveDomainAutoConnect}
               onAddGlobalDomain={handleAdminAddGlobalDomain}
               onAddGlobalDomainsBulk={handleAdminAddGlobalDomainsBulk}
+              onUpdateGlobalDomainFormat={handleAdminUpdateGlobalDomainFormat}
               onRotateAllGlobalSubdomains={handleAdminRotateAllGlobalSubdomains}
               onProvisionGlobalDomain={handleAdminProvisionGlobalDomain}
               onSetDefaultGlobalDomain={handleAdminSetDefaultGlobalDomain}

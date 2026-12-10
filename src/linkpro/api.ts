@@ -1,5 +1,6 @@
 import type {
   DeviceRedirectRules,
+  DomainLinkFormat,
   GeneratorMode,
   GeoRedirectRule,
   LinkProAdConfig,
@@ -441,11 +442,28 @@ export async function deleteTeamMemberApi(
 
 export async function addCustomDomainApi(
   domain: string,
-  isDefault = false
+  isDefault = false,
+  linkFormat: DomainLinkFormat = 'search_app',
+  customPrefix = '',
+  appendQueryTag = true
 ): Promise<{ domain: LinkProCustomDomain; customDomains: LinkProCustomDomain[] }> {
   return request('/api/linkpro/domains', {
     method: 'POST',
-    body: JSON.stringify({ domain, isDefault }),
+    body: JSON.stringify({ domain, isDefault, linkFormat, customPrefix, appendQueryTag }),
+  });
+}
+
+export async function updateCustomDomainFormatApi(
+  domainId: string,
+  payload: {
+    linkFormat?: DomainLinkFormat;
+    customPrefix?: string;
+    appendQueryTag?: boolean;
+  }
+): Promise<{ domain: LinkProCustomDomain; customDomains: LinkProCustomDomain[] }> {
+  return request(`/api/linkpro/domains/${encodeURIComponent(domainId)}/format`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
   });
 }
 
@@ -488,7 +506,10 @@ export async function updateBrandSecurityApi(payload: {
 export async function adminAddGlobalDomainApi(
   domain: string,
   isDefault = false,
-  dailySubdomainEnabled = true
+  dailySubdomainEnabled = true,
+  linkFormat: DomainLinkFormat = 'search_app',
+  customPrefix = '',
+  appendQueryTag = true
 ): Promise<{
   domain: LinkProCustomDomain;
   customDomains: LinkProCustomDomain[];
@@ -496,13 +517,23 @@ export async function adminAddGlobalDomainApi(
 }> {
   return request('/api/linkpro/admin/domains', {
     method: 'POST',
-    body: JSON.stringify({ domain, isDefault, dailySubdomainEnabled }),
+    body: JSON.stringify({
+      domain,
+      isDefault,
+      dailySubdomainEnabled,
+      linkFormat,
+      customPrefix,
+      appendQueryTag,
+    }),
   });
 }
 
 export async function adminAddGlobalDomainsBulkApi(
   domains: string,
-  dailySubdomainEnabled = true
+  dailySubdomainEnabled = true,
+  linkFormat: DomainLinkFormat = 'search_app',
+  customPrefix = '',
+  appendQueryTag = true
 ): Promise<{
   addedCount: number;
   skipped: string[];
@@ -511,7 +542,27 @@ export async function adminAddGlobalDomainsBulkApi(
 }> {
   return request('/api/linkpro/admin/domains/bulk', {
     method: 'POST',
-    body: JSON.stringify({ domains, dailySubdomainEnabled }),
+    body: JSON.stringify({
+      domains,
+      dailySubdomainEnabled,
+      linkFormat,
+      customPrefix,
+      appendQueryTag,
+    }),
+  });
+}
+
+export async function adminUpdateGlobalDomainFormatApi(
+  domainId: string,
+  payload: {
+    linkFormat?: DomainLinkFormat;
+    customPrefix?: string;
+    appendQueryTag?: boolean;
+  }
+): Promise<{ domain: LinkProCustomDomain; customDomains: LinkProCustomDomain[] }> {
+  return request(`/api/linkpro/admin/domains/${encodeURIComponent(domainId)}/format`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
   });
 }
 

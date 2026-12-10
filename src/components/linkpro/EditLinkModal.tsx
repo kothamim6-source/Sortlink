@@ -321,10 +321,18 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
               Generated Smart Link (Fixed slug — never breaks when editing)
             </label>
             <div className="font-mono-code font-bold text-[#047857] text-xs break-all bg-[#ecfdf5] p-2.5 rounded-[10px] border border-[#a7f3d0] space-y-1">
+              <div className="text-[#4338ca]">✨ Active: {link.shortUrl}</div>
+              {link.translateUrl && link.translateUrl !== link.shortUrl && (
+                <div className="text-[10.5px] text-[#0369a1]">
+                  🌐 Translate: {link.translateUrl}
+                </div>
+              )}
+              {link.searchAppUrl && link.searchAppUrl !== link.shortUrl && (
+                <div className="text-[10.5px] text-[#6d28d9]">
+                  🔍 Search.app: {link.searchAppUrl}
+                </div>
+              )}
               <div>⚡ Direct (FB Fast): {link.directUrl || link.shortUrl}</div>
-              <div className="text-[10.5px] text-[#6d28d9]">
-                🔍 Search.app: {link.shortUrl}
-              </div>
             </div>
           </div>
           <div className="sm:col-span-5">

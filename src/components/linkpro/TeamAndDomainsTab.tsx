@@ -1,6 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { fmtDate } from '../../linkpro/storage';
+import {
+  buildFormattedLinkPreview,
+  fmtDate,
+  getDomainFormatBadgeLabel,
+} from '../../linkpro/storage';
 import type {
+  DomainLinkFormat,
   LinkProBrandSecurityConfig,
   LinkProCustomDomain,
   LinkProUser,
@@ -12,7 +17,21 @@ interface TeamAndDomainsTabProps {
   customDomains: LinkProCustomDomain[];
   teamMembers: LinkProUser[];
   brandSecurity: LinkProBrandSecurityConfig;
-  onAddDomain: (domain: string, isDefault: boolean) => Promise<boolean>;
+  onAddDomain: (
+    domain: string,
+    isDefault: boolean,
+    linkFormat: DomainLinkFormat,
+    customPrefix: string,
+    appendQueryTag: boolean
+  ) => Promise<boolean>;
+  onUpdateDomainFormat: (
+    domainId: string,
+    payload: {
+      linkFormat?: DomainLinkFormat;
+      customPrefix?: string;
+      appendQueryTag?: boolean;
+    }
+  ) => Promise<void>;
   onSetDefaultDomain: (domainId: string) => Promise<void>;
   onVerifyDomain: (domainId: string) => Promise<void>;
   onDeleteDomain: (domainId: string) => Promise<void>;
@@ -41,6 +60,7 @@ export const TeamAndDomainsTab: React.FC<TeamAndDomainsTabProps> = ({
   teamMembers,
   brandSecurity,
   onAddDomain,
+  onUpdateDomainFormat,
   onSetDefaultDomain,
   onVerifyDomain,
   onDeleteDomain,
@@ -51,6 +71,9 @@ export const TeamAndDomainsTab: React.FC<TeamAndDomainsTabProps> = ({
 }) => {
   const [domainInput, setDomainInput] = useState('');
   const [domainDefault, setDomainDefault] = useState(true);
+  const [domainFormat, setDomainFormat] = useState<DomainLinkFormat>('google_translate');
+  const [domainCustomPrefix, setDomainCustomPrefix] = useState('');
+  const [domainAppendTag, setDomainAppendTag] = useState(true);
   const [addingDomain, setAddingDomain] = useState(false);
   const [verifyingDomainId, setVerifyingDomainId] = useState<string | null>(null);
 
@@ -114,7 +137,13 @@ export const TeamAndDomainsTab: React.FC<TeamAndDomainsTabProps> = ({
     if (!domainInput.trim() || addingDomain) return;
     setAddingDomain(true);
     try {
-      const ok = await onAddDomain(domainInput.trim(), domainDefault);
+      const ok = await onAddDomain(
+        domainInput.trim(),
+        domainDefault,
+        domainFormat,
+        domainCustomPrefix,
+        domainAppendTag
+      );
       if (ok) {
         setDomainInput('');
       }
@@ -225,32 +254,101 @@ export const TeamAndDomainsTab: React.FC<TeamAndDomainsTabProps> = ({
           {canManageDomains ? (
             <form
               onSubmit={(e) => void handleDomainSubmit(e)}
-              className="bg-gradient-to-r from-[#f0f9ff] via-[#ecfeff] to-[#f0fdf4] border border-[#bae6fd] rounded-2xl p-4 mb-5 flex flex-wrap items-center gap-3"
+              className="bg-gradient-to-r from-[#f0f9ff] via-[#ecfeff] to-[#f0fdf4] border border-[#bae6fd] rounded-2xl p-4 mb-5 space-y-3"
             >
-              <input
-                type="text"
-                required
-                value={domainInput}
-                onChange={(e) => setDomainInput(e.target.value)}
-                placeholder="e.g. go.yourbrand.com or coralnote.xyz"
-                className="flex-1 min-w-[230px] font-mono-code px-3.5 py-2.5 border-2 border-[#bae6fd] rounded-xl text-[13px] bg-white text-[#0f172a] outline-none focus:border-[#0284c7]"
-              />
-              <label className="inline-flex items-center gap-2 text-xs font-extrabold text-[#0369a1] cursor-pointer select-none">
+              <div className="flex flex-wrap items-center gap-3">
                 <input
-                  type="checkbox"
-                  checked={domainDefault}
-                  onChange={(e) => setDomainDefault(e.target.checked)}
-                  className="w-4 h-4 accent-[#0284c7]"
+                  type="text"
+                  required
+                  value={domainInput}
+                  onChange={(e) => setDomainInput(e.target.value)}
+                  placeholder="e.g. urlshorty.app or https://translate.google.com/translate?u=https://urlshorty.app"
+                  className="flex-1 min-w-[230px] font-mono-code px-3.5 py-2.5 border-2 border-[#bae6fd] rounded-xl text-[13px] bg-white text-[#0f172a] outline-none focus:border-[#0284c7]"
                 />
-                Set as Default Domain
-              </label>
-              <button
-                type="submit"
-                disabled={addingDomain}
-                className="px-5 py-2.5 rounded-xl font-extrabold text-xs text-white bg-gradient-to-r from-[#0284c7] to-[#0ea5e9] shadow-sm hover:brightness-105 disabled:opacity-60 cursor-pointer"
-              >
-                {addingDomain ? 'Adding...' : '+ Add Custom Domain'}
-              </button>
+                <label className="inline-flex items-center gap-2 text-xs font-extrabold text-[#0369a1] cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={domainDefault}
+                    onChange={(e) => setDomainDefault(e.target.checked)}
+                    className="w-4 h-4 accent-[#0284c7]"
+                  />
+                  Set as Default Domain
+                </label>
+                <button
+                  type="submit"
+                  disabled={addingDomain}
+                  className="px-5 py-2.5 rounded-xl font-extrabold text-xs text-white bg-gradient-to-r from-[#0284c7] to-[#0ea5e9] shadow-sm hover:brightness-105 disabled:opacity-60 cursor-pointer"
+                >
+                  {addingDomain ? 'Adding...' : '+ Add Custom Domain'}
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-extrabold text-[#334155]">Link Format:</span>
+                {(
+                  [
+                    { id: 'google_translate', label: '🌐 Google Translate' },
+                    { id: 'search_app', label: '🔍 Search.app' },
+                    { id: 'direct', label: '⚡ Direct' },
+                    { id: 'custom', label: '🧩 Custom Prefix' },
+                  ] as const
+                ).map((fmt) => (
+                  <button
+                    key={fmt.id}
+                    type="button"
+                    onClick={() => {
+                      setDomainFormat(fmt.id);
+                      if (fmt.id !== 'direct') setDomainAppendTag(true);
+                    }}
+                    className={`px-3 py-1.5 rounded-xl border text-[11px] font-extrabold cursor-pointer transition-all ${
+                      domainFormat === fmt.id
+                        ? 'bg-[#0284c7] text-white border-[#0284c7] shadow-sm'
+                        : 'bg-white text-[#334155] border-[#cbd5e1] hover:bg-[#f8fafc]'
+                    }`}
+                  >
+                    {fmt.label}
+                  </button>
+                ))}
+                <label className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-[#047857] bg-white border border-[#a7f3d0] px-2.5 py-1.5 rounded-xl cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={domainAppendTag}
+                    onChange={(e) => setDomainAppendTag(e.target.checked)}
+                    className="w-3.5 h-3.5 accent-[#059669]"
+                  />
+                  🏷️ Random Query Tag (?HTTZ2F / &amp;6ppz3H)
+                </label>
+              </div>
+
+              {domainFormat === 'custom' && (
+                <input
+                  type="text"
+                  value={domainCustomPrefix}
+                  onChange={(e) => setDomainCustomPrefix(e.target.value)}
+                  placeholder="Custom prefix e.g. https://search.app/?link= or https://translate.google.com/translate?u="
+                  className="w-full font-mono-code px-3 py-2 border border-[#c7d2fe] rounded-xl text-xs bg-white text-[#0f172a] outline-none focus:border-[#7c3aed]"
+                />
+              )}
+
+              <div className="bg-white/90 border border-[#cbd5e1] rounded-xl px-3 py-2 font-mono-code text-[11px] text-[#0369a1] break-all">
+                Format Preview →{' '}
+                <strong>
+                  {buildFormattedLinkPreview(
+                    `https://${
+                      domainInput
+                        .trim()
+                        .replace(/^https?:\/\/(?:translate\.google\.com\/translate\?u=|search\.app\/\?link=)/i, '')
+                        .replace(/^https?:\/\//i, '')
+                        .split(/[/?#]/)[0] || 'urlshorty.app'
+                    }/xdsah1`,
+                    'xdsah1',
+                    domainFormat,
+                    domainAppendTag,
+                    'HTTZ2F',
+                    domainCustomPrefix
+                  )}
+                </strong>
+              </div>
             </form>
           ) : (
             <div className="bg-[#f8fafc] border border-[#e2e8f0] rounded-xl p-3 text-xs text-[#64748b] mb-4">
@@ -267,6 +365,19 @@ export const TeamAndDomainsTab: React.FC<TeamAndDomainsTabProps> = ({
             <div className="space-y-2.5">
               {customDomains.map((dom) => {
                 const isGlobalDom = Boolean(dom.isGlobal) || dom.workspaceOwner === '__global__';
+                const domFormat: DomainLinkFormat = dom.linkFormat || 'search_app';
+                const domTag =
+                  dom.appendQueryTag !== undefined
+                    ? Boolean(dom.appendQueryTag)
+                    : domFormat !== 'direct';
+                const activeSample = buildFormattedLinkPreview(
+                  `https://${dom.effectiveDomain || dom.domain}/xdsah1`,
+                  'xdsah1',
+                  domFormat,
+                  domTag,
+                  'HTTZ2F',
+                  dom.customPrefix
+                );
                 return (
                   <div
                     key={dom.id}
@@ -282,6 +393,10 @@ export const TeamAndDomainsTab: React.FC<TeamAndDomainsTabProps> = ({
                             GLOBAL (ADMIN)
                           </span>
                         )}
+                        <span className="bg-[#e0e7ff] text-[#3730a3] border border-[#a5b4fc] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
+                          {getDomainFormatBadgeLabel(domFormat)}
+                          {domTag ? ' + ?TAG' : ''}
+                        </span>
                         {dom.dailySubdomainEnabled && (
                           <span className="bg-[#eef2ff] text-[#4338ca] border border-[#c7d2fe] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
                             🔄 DAILY SUBDOMAIN (*.{dom.domain})
@@ -302,6 +417,9 @@ export const TeamAndDomainsTab: React.FC<TeamAndDomainsTabProps> = ({
                           {dom.dnsStatus === 'verified' ? '✓ DNS Resolved' : '⏳ Pending DNS'}
                         </span>
                       </div>
+                      <div className="font-mono-code text-[11px] font-bold text-[#4338ca] mt-1 break-all">
+                        ✨ Format Output: {activeSample}
+                      </div>
                       <div className="text-[11px] text-[#64748b] mt-1">
                         {dom.dnsDetail} • Added by <strong>{dom.addedByName}</strong> •{' '}
                         {fmtDate(dom.createdAt)}
@@ -310,6 +428,39 @@ export const TeamAndDomainsTab: React.FC<TeamAndDomainsTabProps> = ({
 
                     {!isGlobalDom ? (
                       <div className="flex flex-wrap items-center gap-1.5">
+                        {canManageDomains && (
+                          <>
+                            <select
+                              value={domFormat}
+                              onChange={(e) =>
+                                void onUpdateDomainFormat(dom.id, {
+                                  linkFormat: e.target.value as DomainLinkFormat,
+                                })
+                              }
+                              className="px-2.5 py-1.5 rounded-lg border border-[#c7d2fe] bg-white text-[#3730a3] font-bold text-[11px] outline-none cursor-pointer"
+                            >
+                              <option value="google_translate">🌐 Google Translate</option>
+                              <option value="search_app">🔍 Search.app</option>
+                              <option value="direct">⚡ Direct</option>
+                              <option value="custom">🧩 Custom Prefix</option>
+                            </select>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void onUpdateDomainFormat(dom.id, {
+                                  appendQueryTag: !domTag,
+                                })
+                              }
+                              className={`px-2.5 py-1.5 rounded-lg border font-bold text-[11px] cursor-pointer ${
+                                domTag
+                                  ? 'border-[#a7f3d0] bg-[#ecfdf5] text-[#047857]'
+                                  : 'border-[#cbd5e1] bg-white text-[#64748b]'
+                              }`}
+                            >
+                              {domTag ? '🏷️ ?TAG: ON' : '🏷️ ?TAG: OFF'}
+                            </button>
+                          </>
+                        )}
                         <button
                           type="button"
                           disabled={verifyingDomainId === dom.id}

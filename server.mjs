@@ -156,6 +156,103 @@ function normalizeCustomDomain(raw) {
   }
   return val;
 }
+function sanitizeDomainLinkFormat(raw) {
+  if (raw === "direct" || raw === "search_app" || raw === "google_translate" || raw === "custom") {
+    return raw;
+  }
+  return "search_app";
+}
+function sanitizeCustomPrefix(raw) {
+  if (typeof raw !== "string") return "";
+  const trimmed = raw.trim().slice(0, 300);
+  if (!trimmed) return "";
+  if (/^javascript:/i.test(trimmed) || /^data:/i.test(trimmed) || /^vbscript:/i.test(trimmed)) {
+    return "";
+  }
+  if (!/^https?:\/\//i.test(trimmed)) {
+    return `https://${trimmed}`;
+  }
+  return trimmed;
+}
+function deriveDeterministicTag(seed) {
+  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+  const digest = crypto.createHash("sha256").update(seed || "linkpro").digest();
+  let out = "";
+  for (let i = 0; i < 6; i++) {
+    out += chars.charAt(digest[i] % chars.length);
+  }
+  return out;
+}
+function parseDomainSubmission(rawInput, fallbackFormat, fallbackCustomPrefix, fallbackAppendQueryTag) {
+  const raw = (rawInput || "").trim();
+  const baseFormat = fallbackFormat || "search_app";
+  const basePrefix = sanitizeCustomPrefix(fallbackCustomPrefix);
+  const baseTag = fallbackAppendQueryTag === void 0 ? baseFormat !== "direct" : Boolean(fallbackAppendQueryTag);
+  if (!raw) {
+    return { domain: "", linkFormat: baseFormat, customPrefix: basePrefix, appendQueryTag: baseTag };
+  }
+  let detectedFormat = baseFormat;
+  let detectedPrefix = basePrefix;
+  let detectedTag = baseTag;
+  let targetForHost = raw;
+  const translateMatch = raw.match(
+    /^https?:\/\/translate\.google\.com\/translate\?(?:[^#]*?&)?u=([^#\s]+)/i
+  );
+  const searchAppMatch = raw.match(
+    /^https?:\/\/search\.app\/\?(?:[^#]*?&)?link=([^#\s]+)/i
+  );
+  if (translateMatch?.[1]) {
+    detectedFormat = "google_translate";
+    detectedPrefix = "";
+    try {
+      targetForHost = decodeURIComponent(translateMatch[1]);
+    } catch {
+      targetForHost = translateMatch[1];
+    }
+    if (/[?&][A-Za-z0-9]{4,10}(?:&|$)/.test(targetForHost)) {
+      detectedTag = true;
+    }
+  } else if (searchAppMatch?.[1]) {
+    detectedFormat = "search_app";
+    detectedPrefix = "";
+    try {
+      targetForHost = decodeURIComponent(searchAppMatch[1]);
+    } catch {
+      targetForHost = searchAppMatch[1];
+    }
+    if (/[?&][A-Za-z0-9]{4,10}(?:&|$)/.test(targetForHost)) {
+      detectedTag = true;
+    }
+  }
+  const cleanDomain = normalizeCustomDomain(targetForHost);
+  return {
+    domain: cleanDomain,
+    linkFormat: detectedFormat,
+    customPrefix: detectedFormat === "custom" ? detectedPrefix : "",
+    appendQueryTag: detectedTag
+  };
+}
+function buildFormattedShortUrl(directShortUrl, shortKey, format, appendQueryTag, queryTag, customPrefix) {
+  const cleanTag = (queryTag || "").replace(/[^a-zA-Z0-9_-]/g, "");
+  const taggedDirectUrl = appendQueryTag && cleanTag ? `${directShortUrl}${directShortUrl.includes("?") ? "&" : "?"}${cleanTag}` : directShortUrl;
+  if (format === "direct") {
+    return taggedDirectUrl;
+  }
+  if (format === "google_translate") {
+    return `https://translate.google.com/translate?u=${taggedDirectUrl}`;
+  }
+  if (format === "custom" && customPrefix) {
+    const prefix = sanitizeCustomPrefix(customPrefix);
+    if (prefix.includes("{url}") || prefix.includes("{slug}") || prefix.includes("{tag}")) {
+      return prefix.replace(/\{url\}/g, taggedDirectUrl).replace(/\{slug\}/g, encodeURIComponent(shortKey)).replace(/\{tag\}/g, cleanTag);
+    }
+    if (prefix.includes("?") && appendQueryTag && cleanTag) {
+      return `${prefix}${directShortUrl}${directShortUrl.includes("?") ? "&" : "?"}${cleanTag}`;
+    }
+    return `${prefix}${taggedDirectUrl}`;
+  }
+  return `https://search.app/?link=${taggedDirectUrl}`;
+}
 function generateSubdomainLabel() {
   const letters = "abcdefghjkmnpqrstuvwxyz";
   const alnum = "abcdefghjkmnpqrstuvwxyz23456789";
@@ -307,7 +404,7 @@ function isPrivateOrBlockedIp(ip) {
   }
   return true;
 }
-async function checkDestinationUrlHealth(rawUrl) {
+async function checkDestinationUrlHealth(rawUrl, timeoutMs = 2500) {
   const checkedAt = Date.now();
   const normalized = normalizeUrl(rawUrl);
   if (!normalized) {
@@ -344,7 +441,7 @@ async function checkDestinationUrlHealth(rawUrl) {
     const res = await fetch(normalized, {
       method,
       redirect: "manual",
-      signal: AbortSignal.timeout(2500),
+      signal: AbortSignal.timeout(Math.max(400, timeoutMs)),
       headers: {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
         Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
@@ -550,6 +647,10 @@ function normalizeDatabaseObject(parsed, fallback) {
       lastConnectedAt: Math.max(0, Number(rawAuto.lastConnectedAt) || 0),
       lastStatusMessage: typeof rawAuto.lastStatusMessage === "string" ? rawAuto.lastStatusMessage.slice(0, 240) : ""
     },
+    domainRotationIndex: Math.max(
+      0,
+      Number.parseInt(String(parsed.domainRotationIndex ?? 0), 10) || 0
+    ),
     recentHits: Array.isArray(parsed.recentHits) ? parsed.recentHits.filter((h) => h && typeof h.shortKey === "string" && typeof h.timestamp === "number").slice(0, 150) : []
   };
   if (normalized.adConfig.todayDate !== todayKey()) {
@@ -671,6 +772,7 @@ function createInitialDb() {
       lastConnectedAt: 0,
       lastStatusMessage: ""
     },
+    domainRotationIndex: 0,
     recentHits: []
   };
 }
@@ -720,6 +822,8 @@ function replaceDatabase(candidate, currentAdminToken) {
   db.noticeBanner = nextDb.noticeBanner;
   db.healthMonitor = nextDb.healthMonitor;
   db.brandSecurity = nextDb.brandSecurity;
+  db.domainAutoConnect = nextDb.domainAutoConnect;
+  db.domainRotationIndex = nextDb.domainRotationIndex;
   db.recentHits = nextDb.recentHits;
   saveDatabase(db);
   return {
@@ -784,13 +888,31 @@ function serializeLinkForClient(l, baseUrl) {
   }
   const globalDefault = (db.customDomains || []).find((d) => (d.isGlobal || d.workspaceOwner === "__global__") && d.isDefault) || (db.customDomains || []).find((d) => d.isGlobal || d.workspaceOwner === "__global__");
   const cleanDomain = l.customDomain ? normalizeCustomDomain(l.customDomain) : db.brandSecurity?.disallowHostDomainForLinks && globalDefault ? getEffectiveDomainHost(globalDefault) : "";
+  const matchedDomainRecord = cleanDomain ? (db.customDomains || []).find((d) => matchesCustomDomainRecord(cleanDomain, d)) : globalDefault;
   const cleanBase = cleanDomain ? `https://${cleanDomain}` : baseUrl.replace(/\/+$/, "");
   const directShortUrl = `${cleanBase}/${encodeURIComponent(l.shortKey)}`;
+  const queryTag = typeof l.queryTag === "string" && l.queryTag.trim() || deriveDeterministicTag(`${l.id || ""}:${l.shortKey}`);
+  const domainFormat = matchedDomainRecord?.linkFormat ? sanitizeDomainLinkFormat(matchedDomainRecord.linkFormat) : "search_app";
+  const appendQueryTag = matchedDomainRecord?.appendQueryTag !== void 0 ? Boolean(matchedDomainRecord.appendQueryTag) : domainFormat !== "direct";
+  const customPrefix = matchedDomainRecord?.customPrefix || "";
+  const taggedForWrapper = appendQueryTag ? `${directShortUrl}?${queryTag}` : directShortUrl;
+  const formattedShortUrl = buildFormattedShortUrl(
+    directShortUrl,
+    l.shortKey,
+    domainFormat,
+    appendQueryTag,
+    queryTag,
+    customPrefix
+  );
   return {
     ...l,
+    queryTag,
     customDomain: cleanDomain || "",
+    domainFormat,
     directUrl: directShortUrl,
-    shortUrl: `https://search.app/?link=${directShortUrl}`
+    searchAppUrl: `https://search.app/?link=${taggedForWrapper}`,
+    translateUrl: `https://translate.google.com/translate?u=${taggedForWrapper}`,
+    shortUrl: formattedShortUrl
   };
 }
 function sanitizeHealthMonitorForClient(cfg, isAdmin) {
@@ -1885,13 +2007,32 @@ async function recordLinkHit(link, req) {
   const prevHealthSweepAt = link.lastHealthCheckAt || 0;
   const brokenSet = new Set(Array.isArray(link.brokenUrls) ? link.brokenUrls : []);
   const healthMap = link.urlHealth && typeof link.urlHealth === "object" ? { ...link.urlHealth } : {};
+  for (const [u, st] of Object.entries(healthMap)) {
+    if (st?.status === "broken") {
+      brokenSet.add(u);
+    }
+  }
   const skippedBroken = [];
-  const checkSingleCandidate = (candidate) => {
+  const pool = Array.isArray(link.urlPool) && link.urlPool.length > 0 ? link.urlPool : [link.destinationUrl];
+  const hasMultipleBackups = pool.length > 1;
+  let liveProbesUsed = 0;
+  const checkSingleCandidate = async (candidate, allowLiveProbe) => {
     const cached = healthMap[candidate];
-    if (cached && cached.status === "broken" && now - cached.checkedAt < 12e4) {
+    if (cached && cached.status === "broken" || brokenSet.has(candidate) && (!cached || cached.status === "broken")) {
       brokenSet.add(candidate);
-      skippedBroken.push(candidate);
+      if (!skippedBroken.includes(candidate)) skippedBroken.push(candidate);
       return false;
+    }
+    if (allowLiveProbe && liveProbesUsed < 5 && (!cached || now - (cached.checkedAt || 0) >= 45e3)) {
+      liveProbesUsed += 1;
+      const liveStatus = await checkDestinationUrlHealth(candidate, 1200);
+      healthMap[candidate] = liveStatus;
+      link.lastHealthCheckAt = Date.now();
+      if (liveStatus.status === "broken") {
+        brokenSet.add(candidate);
+        if (!skippedBroken.includes(candidate)) skippedBroken.push(candidate);
+        return false;
+      }
     }
     return true;
   };
@@ -1899,20 +2040,19 @@ async function recordLinkHit(link, req) {
   let routeSource = "pool";
   let routeDetail = "";
   const matchedGeoRule = geo.code && Array.isArray(link.geoRules) ? link.geoRules.find((r) => r.countryCode.toUpperCase() === geo.code) : void 0;
-  if (matchedGeoRule?.url && checkSingleCandidate(matchedGeoRule.url)) {
+  if (matchedGeoRule?.url && await checkSingleCandidate(matchedGeoRule.url, pool.length > 0)) {
     chosenBaseUrl = matchedGeoRule.url;
     routeSource = "geo";
     routeDetail = geo.code;
   }
   if (!chosenBaseUrl && link.deviceRules && typeof link.deviceRules === "object") {
     const deviceTargetUrl = link.deviceRules[det.os];
-    if (deviceTargetUrl && checkSingleCandidate(deviceTargetUrl)) {
+    if (deviceTargetUrl && await checkSingleCandidate(deviceTargetUrl, pool.length > 0)) {
       chosenBaseUrl = deviceTargetUrl;
       routeSource = "device";
       routeDetail = det.os;
     }
   }
-  const pool = Array.isArray(link.urlPool) && link.urlPool.length > 0 ? link.urlPool : [link.destinationUrl];
   const weightMap = link.urlWeights && typeof link.urlWeights === "object" ? link.urlWeights : {};
   const hasCustomWeights = pool.length > 1 && Object.keys(weightMap).length > 0 && pool.some((u) => Number(weightMap[u] || 0) > 0);
   if (!chosenBaseUrl) {
@@ -1935,7 +2075,7 @@ async function recordLinkHit(link, req) {
     }
     const deferredBrokenCandidates = [];
     for (const candidate of ordered) {
-      if (checkSingleCandidate(candidate)) {
+      if (await checkSingleCandidate(candidate, hasMultipleBackups)) {
         chosenBaseUrl = candidate;
         break;
       }
@@ -2275,7 +2415,8 @@ async function startServer() {
       return;
     }
     if (req.method === "GET" && !req.path.startsWith("/api/")) {
-      const slugCandidate = req.path.replace(/^\/+/, "").split("/")[0] || "";
+      const rMatch = req.path.match(/^\/r\/([^/]+)\/?$/i);
+      const slugCandidate = rMatch ? decodeURIComponent(rMatch[1]) : req.path.replace(/^\/+/, "").split("/")[0] || "";
       if (slugCandidate && !slugCandidate.includes(".") && !RESERVED_SLUGS.has(slugCandidate.toLowerCase()) && db.links.some((l) => l.shortKey.toLowerCase() === slugCandidate.toLowerCase())) {
         next();
         return;
@@ -2453,10 +2594,10 @@ async function startServer() {
     const workspaceOwner = getWorkspaceOwnerEmail(user);
     const availableDomains = getWorkspaceAndGlobalDomains(workspaceOwner);
     const rawRequestedDomain = typeof body.customDomain === "string" ? body.customDomain.trim() : "";
-    const autoRotateDomain = Boolean(body.autoRotateDomain) || rawRequestedDomain === "__auto__";
+    const requestedDomain = rawRequestedDomain && rawRequestedDomain !== "__auto__" ? normalizeCustomDomain(rawRequestedDomain) : "";
+    const autoRotateDomain = Boolean(body.autoRotateDomain) || rawRequestedDomain === "__auto__" || !requestedDomain && Boolean(db.brandSecurity?.disallowHostDomainForLinks) && availableDomains.length >= 2;
     const freshSubdomainPerLink = Boolean(body.freshSubdomainPerLink);
     const naturalBlogSlug = Boolean(body.naturalBlogSlug);
-    const requestedDomain = !autoRotateDomain && rawRequestedDomain ? normalizeCustomDomain(rawRequestedDomain) : "";
     let fixedDomainRecord;
     let resolvedDomain = "";
     if (autoRotateDomain) {
@@ -2518,7 +2659,7 @@ async function startServer() {
     const today = todayKey();
     const rotateOn = user.rotateEnabled !== false;
     const created = [];
-    const domainStartOffset = autoRotateDomain && availableDomains.length > 0 ? crypto2.randomInt(0, availableDomains.length) : 0;
+    const domainStartOffset = autoRotateDomain && availableDomains.length > 0 ? Math.max(0, Number(db.domainRotationIndex || 0)) % availableDomains.length : 0;
     for (let i = 0; i < countToCreate; i++) {
       const baseDesired = countToCreate === 1 && customSlugRaw ? customSlugRaw : customSlugRaw ? `${customSlugRaw}-${randId(4)}` : naturalBlogSlug ? generateNaturalBlogSlug() : randId(7);
       const slug = buildUniqueSlug(baseDesired);
@@ -2538,6 +2679,7 @@ async function startServer() {
         workspaceOwner,
         customDomain: itemDomainHost,
         shortKey: slug,
+        queryTag: randId(6),
         routeMode,
         urlPool: poolList,
         urlWeights,
@@ -2570,6 +2712,9 @@ async function startServer() {
         createdAt: now + i
       };
       created.push(newLink);
+    }
+    if (autoRotateDomain && availableDomains.length > 0) {
+      db.domainRotationIndex = (domainStartOffset + countToCreate) % availableDomains.length;
     }
     db.links = [...created, ...db.links];
     saveDatabase();
@@ -2813,7 +2958,7 @@ async function startServer() {
     const prevHealth = link.urlHealth && typeof link.urlHealth === "object" ? link.urlHealth : {};
     const now = Date.now();
     const urlsToVerify = allUrlsToVerify.filter(
-      (u) => !prevHealth[u] || now - (prevHealth[u].checkedAt || 0) > 6e4
+      (u) => !prevHealth[u] || prevHealth[u].status === "broken" || now - (prevHealth[u].checkedAt || 0) > 6e4
     );
     const freshResults = urlsToVerify.length ? await checkUrlsHealthBatch(urlsToVerify, 10) : {};
     const nextHealth = {};
@@ -3017,12 +3162,17 @@ async function startServer() {
       return;
     }
     const body = req.body;
-    const cleanDomain = normalizeCustomDomain(
-      typeof body.domain === "string" ? body.domain : ""
+    const requestedFormat = body.linkFormat !== void 0 ? sanitizeDomainLinkFormat(body.linkFormat) : "search_app";
+    const parsedDomain = parseDomainSubmission(
+      typeof body.domain === "string" ? body.domain : "",
+      requestedFormat,
+      typeof body.customPrefix === "string" ? body.customPrefix : "",
+      typeof body.appendQueryTag === "boolean" ? body.appendQueryTag : void 0
     );
+    const cleanDomain = parsedDomain.domain;
     if (!cleanDomain) {
       res.status(400).json({
-        error: "Please enter a valid domain or subdomain (e.g. go.yourbrand.com)."
+        error: "Please enter a valid domain or formatted link (e.g. urlshorty.app or https://translate.google.com/translate?u=https://urlshorty.app)."
       });
       return;
     }
@@ -3053,6 +3203,9 @@ async function startServer() {
       addedByEmail: user.email,
       addedByName: user.name,
       isDefault: shouldBeDefault,
+      linkFormat: parsedDomain.linkFormat,
+      customPrefix: parsedDomain.customPrefix,
+      appendQueryTag: parsedDomain.appendQueryTag,
       dnsStatus: dnsResult.dnsStatus,
       dnsDetail: dnsResult.dnsDetail,
       lastCheckedAt: now,
@@ -3062,6 +3215,34 @@ async function startServer() {
     saveDatabase();
     const customDomains = getWorkspaceAndGlobalDomains(workspaceEmail);
     res.status(201).json({ domain: serializeCustomDomainForClient(newDomain), customDomains });
+  });
+  app.patch("/api/linkpro/domains/:id/format", requireAuth, (req, res) => {
+    const user = req.authUser;
+    if (!hasTeamPermission(user, "canManageDomains")) {
+      res.status(403).json({ error: "Your team role does not allow managing custom domains." });
+      return;
+    }
+    const workspaceEmail = getWorkspaceOwnerEmail(user);
+    const target = (db.customDomains || []).find(
+      (d) => d.id === req.params.id && d.workspaceOwner.toLowerCase() === workspaceEmail
+    );
+    if (!target) {
+      res.status(404).json({ error: "Custom domain not found." });
+      return;
+    }
+    const body = req.body;
+    if (body.linkFormat !== void 0) {
+      target.linkFormat = sanitizeDomainLinkFormat(body.linkFormat);
+    }
+    if (typeof body.customPrefix === "string") {
+      target.customPrefix = sanitizeCustomPrefix(body.customPrefix);
+    }
+    if (typeof body.appendQueryTag === "boolean") {
+      target.appendQueryTag = body.appendQueryTag;
+    }
+    saveDatabase();
+    const customDomains = getWorkspaceAndGlobalDomains(workspaceEmail);
+    res.json({ domain: serializeCustomDomainForClient(target), customDomains });
   });
   app.post("/api/linkpro/domains/:id/default", requireAuth, (req, res) => {
     const user = req.authUser;
@@ -3219,12 +3400,17 @@ async function startServer() {
   app.post("/api/linkpro/admin/domains", requireAdmin, async (req, res) => {
     const user = req.authUser;
     const body = req.body;
-    const cleanDomain = normalizeCustomDomain(
-      typeof body.domain === "string" ? body.domain : ""
+    const requestedFormat = body.linkFormat !== void 0 ? sanitizeDomainLinkFormat(body.linkFormat) : "search_app";
+    const parsedDomain = parseDomainSubmission(
+      typeof body.domain === "string" ? body.domain : "",
+      requestedFormat,
+      typeof body.customPrefix === "string" ? body.customPrefix : "",
+      typeof body.appendQueryTag === "boolean" ? body.appendQueryTag : void 0
     );
+    const cleanDomain = parsedDomain.domain;
     if (!cleanDomain) {
       res.status(400).json({
-        error: "Please enter a valid domain or subdomain (e.g. crispvale.xyz)."
+        error: "Please enter a valid domain or formatted URL (e.g. urlshorty.app or https://translate.google.com/translate?u=https://urlshorty.app)."
       });
       return;
     }
@@ -3256,6 +3442,9 @@ async function startServer() {
       isGlobal: true,
       dailySubdomainEnabled: dailyEnabled,
       previousSubdomains: [],
+      linkFormat: parsedDomain.linkFormat,
+      customPrefix: parsedDomain.customPrefix,
+      appendQueryTag: parsedDomain.appendQueryTag,
       dnsStatus: dnsResult.dnsStatus,
       dnsDetail: dnsResult.dnsDetail,
       lastCheckedAt: now,
@@ -3279,6 +3468,141 @@ async function startServer() {
       domain: serializeCustomDomainForClient(newDomain),
       customDomains: getWorkspaceAndGlobalDomains(workspaceEmail),
       autoConnectResult
+    });
+  });
+  app.post("/api/linkpro/admin/domains/bulk", requireAdmin, async (req, res) => {
+    const user = req.authUser;
+    const body = req.body;
+    const rawList = Array.isArray(body.domains) ? body.domains.map((item) => String(item || "")) : typeof body.domains === "string" ? body.domains.split(/[\n\r,;\s]+/) : [];
+    const requestedFormat = body.linkFormat !== void 0 ? sanitizeDomainLinkFormat(body.linkFormat) : "search_app";
+    const requestedPrefix = typeof body.customPrefix === "string" ? body.customPrefix : "";
+    const requestedTag = typeof body.appendQueryTag === "boolean" ? body.appendQueryTag : void 0;
+    const parsedMap = /* @__PURE__ */ new Map();
+    for (const item of rawList) {
+      const parsedItem = parseDomainSubmission(
+        item,
+        requestedFormat,
+        requestedPrefix,
+        requestedTag
+      );
+      if (parsedItem.domain && !parsedMap.has(parsedItem.domain.toLowerCase())) {
+        parsedMap.set(parsedItem.domain.toLowerCase(), parsedItem);
+      }
+      if (parsedMap.size >= 25) break;
+    }
+    const uniqueEntries = Array.from(parsedMap.values());
+    if (!uniqueEntries.length) {
+      res.status(400).json({
+        error: "Please enter valid domains (one per line or comma-separated, e.g. urlshorty.app or https://translate.google.com/translate?u=https://urlshorty.app)."
+      });
+      return;
+    }
+    if (!Array.isArray(db.customDomains)) db.customDomains = [];
+    const dailyEnabled = body.dailySubdomainEnabled !== false;
+    const added = [];
+    const skipped = [];
+    for (const entry of uniqueEntries) {
+      const cleanDomain = entry.domain;
+      const exists = db.customDomains.some(
+        (d) => d.domain.toLowerCase() === cleanDomain.toLowerCase()
+      );
+      if (exists) {
+        skipped.push(cleanDomain);
+        continue;
+      }
+      const dnsResult = await probeDomainDns(cleanDomain);
+      const hasDefault = db.customDomains.some(
+        (d) => isGlobalCustomDomain(d) && d.isDefault
+      );
+      const now = Date.now();
+      const newDomain = {
+        id: `gdom_${now}_${randId(4)}`,
+        domain: cleanDomain,
+        workspaceOwner: "__global__",
+        addedByEmail: user.email,
+        addedByName: user.name,
+        isDefault: !hasDefault && added.length === 0,
+        isGlobal: true,
+        dailySubdomainEnabled: dailyEnabled,
+        previousSubdomains: [],
+        linkFormat: entry.linkFormat,
+        customPrefix: entry.customPrefix,
+        appendQueryTag: entry.appendQueryTag,
+        dnsStatus: dnsResult.dnsStatus,
+        dnsDetail: dnsResult.dnsDetail,
+        lastCheckedAt: now,
+        createdAt: now + added.length
+      };
+      if (dailyEnabled) {
+        ensureDailySubdomainFresh(newDomain, true);
+      }
+      if (db.domainAutoConnect?.provider && db.domainAutoConnect.provider !== "none") {
+        await provisionDomainOnProvider(
+          newDomain,
+          db.domainAutoConnect,
+          getRequestBaseUrl(req)
+        );
+      }
+      db.customDomains.unshift(newDomain);
+      added.push(newDomain);
+    }
+    if (!added.length) {
+      res.status(409).json({
+        error: "All submitted domains are already registered."
+      });
+      return;
+    }
+    saveDatabase();
+    const workspaceEmail = getWorkspaceOwnerEmail(user);
+    res.status(201).json({
+      addedCount: added.length,
+      skipped,
+      addedDomains: added.map((d) => serializeCustomDomainForClient(d)),
+      customDomains: getWorkspaceAndGlobalDomains(workspaceEmail)
+    });
+  });
+  app.patch("/api/linkpro/admin/domains/:id/format", requireAdmin, (req, res) => {
+    const user = req.authUser;
+    const target = (db.customDomains || []).find(
+      (d) => d.id === req.params.id && isGlobalCustomDomain(d)
+    );
+    if (!target) {
+      res.status(404).json({ error: "Global custom domain not found." });
+      return;
+    }
+    const body = req.body;
+    if (body.linkFormat !== void 0) {
+      target.linkFormat = sanitizeDomainLinkFormat(body.linkFormat);
+    }
+    if (typeof body.customPrefix === "string") {
+      target.customPrefix = sanitizeCustomPrefix(body.customPrefix);
+    }
+    if (typeof body.appendQueryTag === "boolean") {
+      target.appendQueryTag = body.appendQueryTag;
+    }
+    saveDatabase();
+    const workspaceEmail = getWorkspaceOwnerEmail(user);
+    res.json({
+      domain: serializeCustomDomainForClient(target),
+      customDomains: getWorkspaceAndGlobalDomains(workspaceEmail)
+    });
+  });
+  app.post("/api/linkpro/admin/domains/rotate-all", requireAdmin, (req, res) => {
+    const user = req.authUser;
+    const globals = (db.customDomains || []).filter((d) => isGlobalCustomDomain(d));
+    if (!globals.length) {
+      res.status(404).json({ error: "No global custom domains found to rotate." });
+      return;
+    }
+    for (const d of globals) {
+      d.dailySubdomainEnabled = true;
+      ensureDailySubdomainFresh(d, true);
+    }
+    saveDatabase();
+    const workspaceEmail = getWorkspaceOwnerEmail(user);
+    res.json({
+      rotatedCount: globals.length,
+      customDomains: getWorkspaceAndGlobalDomains(workspaceEmail)
     });
   });
   app.post("/api/linkpro/admin/domains/:id/provision", requireAdmin, async (req, res) => {
@@ -3801,7 +4125,13 @@ self.addEventListener('fetch', () => {});
   }
   const onListen = () => {
     console.log(`19-20 LinkPro server running on http://0.0.0.0:${PORT}`);
+    if (refreshAllDailySubdomains()) {
+      saveDatabase();
+    }
     setInterval(() => {
+      if (refreshAllDailySubdomains()) {
+        saveDatabase();
+      }
       if (!db.healthMonitor?.enabled || autoSweepRunning) return;
       const intervalMs = Math.max(1, db.healthMonitor.intervalMinutes || 5) * 6e4;
       if (Date.now() - (db.healthMonitor.lastSweepAt || 0) >= intervalMs) {

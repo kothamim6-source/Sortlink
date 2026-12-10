@@ -35,6 +35,8 @@ export interface ServerUser {
   teamPermissions?: TeamPermissions;
 }
 
+export type DomainLinkFormat = 'direct' | 'search_app' | 'google_translate' | 'custom';
+
 export interface ServerCustomDomain {
   id: string;
   domain: string;
@@ -48,6 +50,9 @@ export interface ServerCustomDomain {
   activeSubdomainDate?: string;
   subdomainSeed?: number;
   previousSubdomains?: string[];
+  linkFormat?: DomainLinkFormat;
+  customPrefix?: string;
+  appendQueryTag?: boolean;
   provider?: 'manual' | 'cloudflare' | 'vercel';
   providerStatus?: 'connected' | 'pending' | 'error';
   providerDetail?: string;
@@ -100,6 +105,7 @@ export interface ServerLink {
   workspaceOwner?: string;
   customDomain?: string;
   shortKey: string;
+  queryTag?: string;
   routeMode: RouteMode;
   urlPool: string[];
   urlWeights?: Record<string, number>;
@@ -426,6 +432,142 @@ export function normalizeCustomDomain(raw: string | null | undefined): string {
   return val;
 }
 
+export function sanitizeDomainLinkFormat(raw: unknown): DomainLinkFormat {
+  if (
+    raw === 'direct' ||
+    raw === 'search_app' ||
+    raw === 'google_translate' ||
+    raw === 'custom'
+  ) {
+    return raw;
+  }
+  return 'search_app';
+}
+
+export function sanitizeCustomPrefix(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim().slice(0, 300);
+  if (!trimmed) return '';
+  if (/^javascript:/i.test(trimmed) || /^data:/i.test(trimmed) || /^vbscript:/i.test(trimmed)) {
+    return '';
+  }
+  if (!/^https?:\/\//i.test(trimmed)) {
+    return `https://${trimmed}`;
+  }
+  return trimmed;
+}
+
+export function deriveDeterministicTag(seed: string): string {
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  const digest = crypto.createHash('sha256').update(seed || 'linkpro').digest();
+  let out = '';
+  for (let i = 0; i < 6; i++) {
+    out += chars.charAt(digest[i] % chars.length);
+  }
+  return out;
+}
+
+export function parseDomainSubmission(
+  rawInput: string,
+  fallbackFormat?: DomainLinkFormat,
+  fallbackCustomPrefix?: string,
+  fallbackAppendQueryTag?: boolean
+): {
+  domain: string;
+  linkFormat: DomainLinkFormat;
+  customPrefix: string;
+  appendQueryTag: boolean;
+} {
+  const raw = (rawInput || '').trim();
+  const baseFormat = fallbackFormat || 'search_app';
+  const basePrefix = sanitizeCustomPrefix(fallbackCustomPrefix);
+  const baseTag = fallbackAppendQueryTag === undefined ? baseFormat !== 'direct' : Boolean(fallbackAppendQueryTag);
+
+  if (!raw) {
+    return { domain: '', linkFormat: baseFormat, customPrefix: basePrefix, appendQueryTag: baseTag };
+  }
+
+  let detectedFormat: DomainLinkFormat = baseFormat;
+  let detectedPrefix = basePrefix;
+  let detectedTag = baseTag;
+  let targetForHost = raw;
+
+  const translateMatch = raw.match(
+    /^https?:\/\/translate\.google\.com\/translate\?(?:[^#]*?&)?u=([^#\s]+)/i
+  );
+  const searchAppMatch = raw.match(
+    /^https?:\/\/search\.app\/\?(?:[^#]*?&)?link=([^#\s]+)/i
+  );
+
+  if (translateMatch?.[1]) {
+    detectedFormat = 'google_translate';
+    detectedPrefix = '';
+    try {
+      targetForHost = decodeURIComponent(translateMatch[1]);
+    } catch {
+      targetForHost = translateMatch[1];
+    }
+    if (/[?&][A-Za-z0-9]{4,10}(?:&|$)/.test(targetForHost)) {
+      detectedTag = true;
+    }
+  } else if (searchAppMatch?.[1]) {
+    detectedFormat = 'search_app';
+    detectedPrefix = '';
+    try {
+      targetForHost = decodeURIComponent(searchAppMatch[1]);
+    } catch {
+      targetForHost = searchAppMatch[1];
+    }
+    if (/[?&][A-Za-z0-9]{4,10}(?:&|$)/.test(targetForHost)) {
+      detectedTag = true;
+    }
+  }
+
+  const cleanDomain = normalizeCustomDomain(targetForHost);
+  return {
+    domain: cleanDomain,
+    linkFormat: detectedFormat,
+    customPrefix: detectedFormat === 'custom' ? detectedPrefix : '',
+    appendQueryTag: detectedTag,
+  };
+}
+
+export function buildFormattedShortUrl(
+  directShortUrl: string,
+  shortKey: string,
+  format: DomainLinkFormat,
+  appendQueryTag: boolean,
+  queryTag: string,
+  customPrefix?: string
+): string {
+  const cleanTag = (queryTag || '').replace(/[^a-zA-Z0-9_-]/g, '');
+  const taggedDirectUrl =
+    appendQueryTag && cleanTag
+      ? `${directShortUrl}${directShortUrl.includes('?') ? '&' : '?'}${cleanTag}`
+      : directShortUrl;
+
+  if (format === 'direct') {
+    return taggedDirectUrl;
+  }
+  if (format === 'google_translate') {
+    return `https://translate.google.com/translate?u=${taggedDirectUrl}`;
+  }
+  if (format === 'custom' && customPrefix) {
+    const prefix = sanitizeCustomPrefix(customPrefix);
+    if (prefix.includes('{url}') || prefix.includes('{slug}') || prefix.includes('{tag}')) {
+      return prefix
+        .replace(/\{url\}/g, taggedDirectUrl)
+        .replace(/\{slug\}/g, encodeURIComponent(shortKey))
+        .replace(/\{tag\}/g, cleanTag);
+    }
+    if (prefix.includes('?') && appendQueryTag && cleanTag) {
+      return `${prefix}${directShortUrl}${directShortUrl.includes('?') ? '&' : '?'}${cleanTag}`;
+    }
+    return `${prefix}${taggedDirectUrl}`;
+  }
+  return `https://search.app/?link=${taggedDirectUrl}`;
+}
+
 export function generateSubdomainLabel(): string {
   const letters = 'abcdefghjkmnpqrstuvwxyz';
   const alnum = 'abcdefghjkmnpqrstuvwxyz23456789';
@@ -600,7 +742,10 @@ function isPrivateOrBlockedIp(ip: string): boolean {
   return true;
 }
 
-export async function checkDestinationUrlHealth(rawUrl: string): Promise<UrlHealthStatus> {
+export async function checkDestinationUrlHealth(
+  rawUrl: string,
+  timeoutMs = 2500
+): Promise<UrlHealthStatus> {
   const checkedAt = Date.now();
   const normalized = normalizeUrl(rawUrl);
   if (!normalized) {
@@ -648,7 +793,7 @@ export async function checkDestinationUrlHealth(rawUrl: string): Promise<UrlHeal
     const res = await fetch(normalized, {
       method,
       redirect: 'manual',
-      signal: AbortSignal.timeout(2500),
+      signal: AbortSignal.timeout(Math.max(400, timeoutMs)),
       headers: {
         'User-Agent':
           'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
@@ -1246,13 +1391,48 @@ export function serializeLinkForClient(l: ServerLink, baseUrl: string) {
     : db.brandSecurity?.disallowHostDomainForLinks && globalDefault
     ? getEffectiveDomainHost(globalDefault)
     : '';
+
+  const matchedDomainRecord = cleanDomain
+    ? (db.customDomains || []).find((d) => matchesCustomDomainRecord(cleanDomain, d))
+    : globalDefault;
+
   const cleanBase = cleanDomain ? `https://${cleanDomain}` : baseUrl.replace(/\/+$/, '');
   const directShortUrl = `${cleanBase}/${encodeURIComponent(l.shortKey)}`;
+
+  const queryTag =
+    (typeof l.queryTag === 'string' && l.queryTag.trim()) ||
+    deriveDeterministicTag(`${l.id || ''}:${l.shortKey}`);
+  const domainFormat: DomainLinkFormat = matchedDomainRecord?.linkFormat
+    ? sanitizeDomainLinkFormat(matchedDomainRecord.linkFormat)
+    : 'search_app';
+  const appendQueryTag =
+    matchedDomainRecord?.appendQueryTag !== undefined
+      ? Boolean(matchedDomainRecord.appendQueryTag)
+      : domainFormat !== 'direct';
+  const customPrefix = matchedDomainRecord?.customPrefix || '';
+
+  const taggedForWrapper = appendQueryTag
+    ? `${directShortUrl}?${queryTag}`
+    : directShortUrl;
+
+  const formattedShortUrl = buildFormattedShortUrl(
+    directShortUrl,
+    l.shortKey,
+    domainFormat,
+    appendQueryTag,
+    queryTag,
+    customPrefix
+  );
+
   return {
     ...l,
+    queryTag,
     customDomain: cleanDomain || '',
+    domainFormat,
     directUrl: directShortUrl,
-    shortUrl: `https://search.app/?link=${directShortUrl}`,
+    searchAppUrl: `https://search.app/?link=${taggedForWrapper}`,
+    translateUrl: `https://translate.google.com/translate?u=${taggedForWrapper}`,
+    shortUrl: formattedShortUrl,
   };
 }
 

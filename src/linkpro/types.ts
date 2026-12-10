@@ -13,6 +13,8 @@ export interface TeamPermissions {
   canManageDomains: boolean;
 }
 
+export type DomainLinkFormat = 'direct' | 'search_app' | 'google_translate' | 'custom';
+
 export interface LinkProCustomDomain {
   id: string;
   domain: string;
@@ -27,6 +29,9 @@ export interface LinkProCustomDomain {
   subdomainSeed?: number;
   previousSubdomains?: string[];
   effectiveDomain?: string;
+  linkFormat?: DomainLinkFormat;
+  customPrefix?: string;
+  appendQueryTag?: boolean;
   provider?: 'manual' | 'cloudflare' | 'vercel';
   providerStatus?: 'connected' | 'pending' | 'error';
   providerDetail?: string;
@@ -97,8 +102,12 @@ export interface LinkProLink {
   userName: string;
   workspaceOwner?: string;
   customDomain?: string;
+  domainFormat?: DomainLinkFormat;
   directUrl?: string;
+  searchAppUrl?: string;
+  translateUrl?: string;
   shortKey: string;
+  queryTag?: string;
   routeMode: RouteMode;
   urlPool: string[];
   urlWeights?: Record<string, number>;

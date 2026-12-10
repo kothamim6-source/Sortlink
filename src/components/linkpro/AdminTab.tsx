@@ -1,6 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { daysLeft, fmtDate, todayKey } from '../../linkpro/storage';
+import {
+  buildFormattedLinkPreview,
+  daysLeft,
+  fmtDate,
+  getDomainFormatBadgeLabel,
+  todayKey,
+} from '../../linkpro/storage';
 import type {
+  DomainLinkFormat,
   LinkProAdConfig,
   LinkProBrandSecurityConfig,
   LinkProCode,
@@ -41,12 +48,26 @@ interface AdminTabProps {
   onAddGlobalDomain: (
     domain: string,
     isDefault: boolean,
-    dailySubdomainEnabled: boolean
+    dailySubdomainEnabled: boolean,
+    linkFormat: DomainLinkFormat,
+    customPrefix: string,
+    appendQueryTag: boolean
   ) => Promise<boolean>;
   onAddGlobalDomainsBulk: (
     domains: string,
-    dailySubdomainEnabled: boolean
+    dailySubdomainEnabled: boolean,
+    linkFormat: DomainLinkFormat,
+    customPrefix: string,
+    appendQueryTag: boolean
   ) => Promise<boolean>;
+  onUpdateGlobalDomainFormat: (
+    domainId: string,
+    payload: {
+      linkFormat?: DomainLinkFormat;
+      customPrefix?: string;
+      appendQueryTag?: boolean;
+    }
+  ) => void | Promise<void>;
   onRotateAllGlobalSubdomains: () => void | Promise<void>;
   onProvisionGlobalDomain: (domainId: string) => void | Promise<void>;
   onSetDefaultGlobalDomain: (domainId: string) => void | Promise<void>;
@@ -115,6 +136,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
   onSaveDomainAutoConnect,
   onAddGlobalDomain,
   onAddGlobalDomainsBulk,
+  onUpdateGlobalDomainFormat,
   onRotateAllGlobalSubdomains,
   onProvisionGlobalDomain,
   onSetDefaultGlobalDomain,
@@ -182,6 +204,9 @@ export const AdminTab: React.FC<AdminTabProps> = ({
   const [globalDomainInput, setGlobalDomainInput] = useState('');
   const [globalDomainDefault, setGlobalDomainDefault] = useState(true);
   const [globalDailySubdomain, setGlobalDailySubdomain] = useState(true);
+  const [globalLinkFormat, setGlobalLinkFormat] = useState<DomainLinkFormat>('google_translate');
+  const [globalCustomPrefix, setGlobalCustomPrefix] = useState('');
+  const [globalAppendTag, setGlobalAppendTag] = useState(true);
   const [addingGlobalDomain, setAddingGlobalDomain] = useState(false);
   const [verifyingGlobalId, setVerifyingGlobalId] = useState<string | null>(null);
   const [rotatingGlobalId, setRotatingGlobalId] = useState<string | null>(null);
@@ -900,11 +925,20 @@ export const AdminTab: React.FC<AdminTabProps> = ({
               try {
                 const ok =
                   entries.length > 1
-                    ? await onAddGlobalDomainsBulk(raw, globalDailySubdomain)
+                    ? await onAddGlobalDomainsBulk(
+                        raw,
+                        globalDailySubdomain,
+                        globalLinkFormat,
+                        globalCustomPrefix,
+                        globalAppendTag
+                      )
                     : await onAddGlobalDomain(
                         entries[0] || raw,
                         globalDomainDefault,
-                        globalDailySubdomain
+                        globalDailySubdomain,
+                        globalLinkFormat,
+                        globalCustomPrefix,
+                        globalAppendTag
                       );
                 if (ok) setGlobalDomainInput('');
               } finally {
@@ -919,7 +953,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                 required
                 value={globalDomainInput}
                 onChange={(e) => setGlobalDomainInput(e.target.value)}
-                placeholder={'Add 1 or 4–5 domains at once (one per line or comma-separated):\ndomain1.xyz\ndomain2.xyz\ndomain3.xyz\ndomain4.xyz\ndomain5.xyz'}
+                placeholder={'Paste domain(s) or full formatted links (one per line):\nurlshorty.app\nhttps://translate.google.com/translate?u=https://urlshorty.app/xdsah1?HTTZ2F\nhttps://search.app/?link=https://domain1.xyz'}
                 className="flex-1 min-w-[230px] font-mono-code px-3.5 py-2.5 border-2 border-[#bae6fd] rounded-xl text-[13px] bg-white text-[#0f172a] outline-none focus:border-[#0284c7] resize-y"
               />
               <button
@@ -930,6 +964,77 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                 {addingGlobalDomain ? 'Adding...' : '+ Add Domain(s)'}
               </button>
             </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-extrabold text-[#334155]">Link Format:</span>
+              {(
+                [
+                  { id: 'google_translate', label: '🌐 Google Translate' },
+                  { id: 'search_app', label: '🔍 Search.app' },
+                  { id: 'direct', label: '⚡ Direct' },
+                  { id: 'custom', label: '🧩 Custom Prefix' },
+                ] as const
+              ).map((fmt) => (
+                <button
+                  key={fmt.id}
+                  type="button"
+                  onClick={() => {
+                    setGlobalLinkFormat(fmt.id);
+                    if (fmt.id !== 'direct') setGlobalAppendTag(true);
+                  }}
+                  className={`px-3 py-1.5 rounded-xl border text-[11px] font-extrabold cursor-pointer transition-all ${
+                    globalLinkFormat === fmt.id
+                      ? 'bg-[#4f46e5] text-white border-[#4f46e5] shadow-sm'
+                      : 'bg-white text-[#334155] border-[#cbd5e1] hover:bg-[#f8fafc]'
+                  }`}
+                >
+                  {fmt.label}
+                </button>
+              ))}
+              <label className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-[#047857] bg-white border border-[#a7f3d0] px-2.5 py-1.5 rounded-xl cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={globalAppendTag}
+                  onChange={(e) => setGlobalAppendTag(e.target.checked)}
+                  className="w-3.5 h-3.5 accent-[#059669]"
+                />
+                🏷️ Random Query Tag (?HTTZ2F / &amp;6ppz3H)
+              </label>
+            </div>
+
+            {globalLinkFormat === 'custom' && (
+              <div>
+                <input
+                  type="text"
+                  value={globalCustomPrefix}
+                  onChange={(e) => setGlobalCustomPrefix(e.target.value)}
+                  placeholder="Custom prefix e.g. https://search.app/?link= or https://translate.google.com/translate?u="
+                  className="w-full font-mono-code px-3 py-2 border border-[#c7d2fe] rounded-xl text-xs bg-white text-[#0f172a] outline-none focus:border-[#7c3aed]"
+                />
+              </div>
+            )}
+
+            <div className="bg-white/90 border border-[#cbd5e1] rounded-xl px-3 py-2 font-mono-code text-[11px] text-[#4338ca] break-all">
+              Format Preview →{' '}
+              <strong>
+                {buildFormattedLinkPreview(
+                  `https://${
+                    globalDomainInput
+                      .trim()
+                      .split(/[\n\r,;\s]+/)[0]
+                      ?.replace(/^https?:\/\/(?:translate\.google\.com\/translate\?u=|search\.app\/\?link=)/i, '')
+                      .replace(/^https?:\/\//i, '')
+                      .split(/[/?#]/)[0] || 'urlshorty.app'
+                  }/xdsah1`,
+                  'xdsah1',
+                  globalLinkFormat,
+                  globalAppendTag,
+                  'HTTZ2F',
+                  globalCustomPrefix
+                )}
+              </strong>
+            </div>
+
             <div className="flex flex-wrap items-center gap-4">
               <label className="inline-flex items-center gap-2 text-xs font-extrabold text-[#0369a1] cursor-pointer select-none">
                 <input
@@ -950,7 +1055,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                 🔄 Daily Auto-Subdomain Rotation (Changes Every Day)
               </label>
               <span className="text-[11px] font-semibold text-[#475569]">
-                Tip: Paste all 4–5 hosting domains here—users will automatically rotate across them without using your main hosting domain.
+                Tip: Paste plain domains OR full search.app / translate.google.com links—format auto-detects!
               </span>
             </div>
           </form>
@@ -969,6 +1074,19 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                 const prevCount = Array.isArray(dom.previousSubdomains)
                   ? dom.previousSubdomains.length
                   : 0;
+                const domFormat: DomainLinkFormat = dom.linkFormat || 'search_app';
+                const domTag =
+                  dom.appendQueryTag !== undefined
+                    ? Boolean(dom.appendQueryTag)
+                    : domFormat !== 'direct';
+                const activeSample = buildFormattedLinkPreview(
+                  `https://${activeHost}/xdsah1`,
+                  'xdsah1',
+                  domFormat,
+                  domTag,
+                  'HTTZ2F',
+                  dom.customPrefix
+                );
                 return (
                   <div
                     key={dom.id}
@@ -981,6 +1099,10 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                         </span>
                         <span className="bg-[#f3e8ff] text-[#7e22ce] border border-[#d8b4fe] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
                           GLOBAL • ALL USERS
+                        </span>
+                        <span className="bg-[#e0e7ff] text-[#3730a3] border border-[#a5b4fc] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
+                          {getDomainFormatBadgeLabel(domFormat)}
+                          {domTag ? ' + ?TAG' : ''}
                         </span>
                         {dom.dailySubdomainEnabled && (
                           <span className="bg-[#eef2ff] text-[#4338ca] border border-[#c7d2fe] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
@@ -1003,11 +1125,11 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                         </span>
                       </div>
                       <div className="font-mono-code text-[11px] font-bold mt-1 space-y-0.5">
-                        <div className="text-[#047857]">
-                          ⚡ Direct (FB Fast): https://{activeHost}/0I3GmP9
+                        <div className="text-[#4338ca] break-all">
+                          ✨ Active Output: {activeSample}
                         </div>
-                        <div className="text-[#6d28d9]">
-                          🔍 Search.app: https://search.app/?link=https://{activeHost}/0I3GmP9
+                        <div className="text-[#047857] break-all">
+                          ⚡ Direct: https://{activeHost}/xdsah1
                         </div>
                       </div>
                       <div className="text-[11px] text-[#64748b] mt-0.5">
@@ -1056,6 +1178,37 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5">
+                      <select
+                        value={domFormat}
+                        onChange={(e) =>
+                          void onUpdateGlobalDomainFormat(dom.id, {
+                            linkFormat: e.target.value as DomainLinkFormat,
+                          })
+                        }
+                        title="Change Link Output Format for this domain"
+                        className="px-2.5 py-1.5 rounded-lg border border-[#c7d2fe] bg-white text-[#3730a3] font-bold text-[11px] outline-none cursor-pointer"
+                      >
+                        <option value="google_translate">🌐 Google Translate</option>
+                        <option value="search_app">🔍 Search.app</option>
+                        <option value="direct">⚡ Direct</option>
+                        <option value="custom">🧩 Custom Prefix</option>
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void onUpdateGlobalDomainFormat(dom.id, {
+                            appendQueryTag: !domTag,
+                          })
+                        }
+                        title="Toggle random ?TAG suffix"
+                        className={`px-2.5 py-1.5 rounded-lg border font-bold text-[11px] cursor-pointer ${
+                          domTag
+                            ? 'border-[#a7f3d0] bg-[#ecfdf5] text-[#047857]'
+                            : 'border-[#cbd5e1] bg-white text-[#64748b]'
+                        }`}
+                      >
+                        {domTag ? '🏷️ ?TAG: ON' : '🏷️ ?TAG: OFF'}
+                      </button>
                       {domainAutoConnect.provider !== 'none' && (
                         <button
                           type="button"

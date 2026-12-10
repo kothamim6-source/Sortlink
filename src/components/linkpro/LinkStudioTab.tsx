@@ -1,7 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import {
+  buildFormattedLinkPreview,
   daysLeft,
   fmtDate,
+  getDomainFormatBadgeLabel,
   parseMultiUrls,
   parseUrlPool,
   randId,
@@ -10,6 +12,7 @@ import {
 } from '../../linkpro/storage';
 import type {
   DeviceRedirectRules,
+  DomainLinkFormat,
   GeneratorMode,
   GeoRedirectRule,
   LinkFilter,
@@ -120,33 +123,52 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
   const [checkingLinkId, setCheckingLinkId] = useState<string | null>(null);
   const [checkingAll, setCheckingAll] = useState(false);
   const [fallbackPreviewSlug] = useState(() => randId(7));
-  const [linkFormatMode, setLinkFormatMode] = useState<'direct' | 'search_app'>(() => {
+  const [linkFormatMode, setLinkFormatMode] = useState<
+    'auto' | 'direct' | 'search_app' | 'google_translate'
+  >(() => {
     try {
-      return typeof window !== 'undefined' &&
-        window.localStorage.getItem('linkpro_output_format') === 'search_app'
-        ? 'search_app'
-        : 'direct';
+      const saved =
+        typeof window !== 'undefined'
+          ? window.localStorage.getItem('linkpro_output_format_v2')
+          : null;
+      if (
+        saved === 'auto' ||
+        saved === 'direct' ||
+        saved === 'search_app' ||
+        saved === 'google_translate'
+      ) {
+        return saved;
+      }
+      return 'auto';
     } catch {
-      return 'direct';
+      return 'auto';
     }
   });
 
-  const handleChangeLinkFormat = (next: 'direct' | 'search_app') => {
+  const handleChangeLinkFormat = (
+    next: 'auto' | 'direct' | 'search_app' | 'google_translate'
+  ) => {
     setLinkFormatMode(next);
     try {
       if (typeof window !== 'undefined') {
-        window.localStorage.setItem('linkpro_output_format', next);
+        window.localStorage.setItem('linkpro_output_format_v2', next);
       }
     } catch {
       // Ignore storage errors
     }
   };
 
-  const getPrimaryShareUrl = (item: LinkProLink): string =>
-    linkFormatMode === 'direct' ? item.directUrl || item.shortUrl : item.shortUrl;
+  const getPrimaryShareUrl = (item: LinkProLink): string => {
+    if (linkFormatMode === 'direct') return item.directUrl || item.shortUrl;
+    if (linkFormatMode === 'search_app') return item.searchAppUrl || item.shortUrl;
+    if (linkFormatMode === 'google_translate') return item.translateUrl || item.shortUrl;
+    return item.shortUrl;
+  };
 
-  const getAltShareUrl = (item: LinkProLink): string =>
-    linkFormatMode === 'direct' ? item.shortUrl : item.directUrl || item.shortUrl;
+  const getAltShareUrl = (item: LinkProLink): string => {
+    if (linkFormatMode === 'direct') return item.shortUrl;
+    return item.directUrl || item.shortUrl;
+  };
 
   const workspaceEmail = (user.workspaceOwnerEmail || user.email).toLowerCase();
   const canCreateLinks = user.teamPermissions?.canCreateLinks !== false;
@@ -247,25 +269,46 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
     return naturalBlogSlug ? 'daily-guide-insights-a8k2' : fallbackPreviewSlug;
   }, [customSlug, naturalBlogSlug, fallbackPreviewSlug]);
 
+  const activePreviewDomainRecord = useMemo(() => {
+    if (effectiveDomain === '__auto__') return customDomains[0];
+    if (effectiveDomain) {
+      return customDomains.find((d) => (d.effectiveDomain || d.domain) === effectiveDomain);
+    }
+    return customDomains.find((d) => d.isDefault) || customDomains[0];
+  }, [effectiveDomain, customDomains]);
+
   const linkPreviewText = useMemo(() => {
     if (disallowHostDomain && !effectiveDomain) {
       return '⚠ Hosting domain is blocked — Admin must add Global Custom Domains first (or add one in Team & Domains).';
     }
     if (!singlePoolUrls.length) {
       return effectiveDomain === '__auto__' && customDomains.length >= 2
-        ? `Link Preview → Auto-Rotating across ${customDomains.length} custom domains (daily subdomains active)`
+        ? `Link Preview → Auto-Rotating across ${customDomains.length} custom domains (each uses its configured format)`
         : 'Link Preview → Enter a Main URL above';
     }
     const slug = previewSlugExample;
     const target = resolveMainHitUrl(singlePoolUrls, routeMode, slug, 0, rotateEnabled);
     const directPreview = `${previewBaseOrigin}/${slug}`;
-    const previewLink =
-      linkFormatMode === 'direct' ? directPreview : `https://search.app/?link=${directPreview}`;
+    const domFmt: DomainLinkFormat = activePreviewDomainRecord?.linkFormat || 'search_app';
+    const domTag =
+      activePreviewDomainRecord?.appendQueryTag !== undefined
+        ? Boolean(activePreviewDomainRecord.appendQueryTag)
+        : domFmt !== 'direct';
+    const effectiveFmt: DomainLinkFormat =
+      linkFormatMode === 'auto' ? domFmt : linkFormatMode;
+    const previewLink = buildFormattedLinkPreview(
+      directPreview,
+      slug,
+      effectiveFmt,
+      linkFormatMode === 'auto' ? domTag : effectiveFmt !== 'direct',
+      'HTTZ2F',
+      activePreviewDomainRecord?.customPrefix
+    );
     const rotateNote =
       effectiveDomain === '__auto__' && customDomains.length >= 2
         ? ` [Auto-Rotating ${customDomains.length} Domains]`
         : '';
-    return `Working ${linkFormatMode === 'direct' ? 'Direct Link (FB Fast)' : 'Search.app Link'}${rotateNote} → ${previewLink} (Main: ${target})`;
+    return `Working ${getDomainFormatBadgeLabel(effectiveFmt)}${rotateNote} → ${previewLink} (Main: ${target})`;
   }, [
     singlePoolUrls,
     previewSlugExample,
@@ -276,6 +319,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
     effectiveDomain,
     linkFormatMode,
     customDomains.length,
+    activePreviewDomainRecord,
   ]);
 
   const topGeo = analytics.topCountries[0]?.country || stats.topGeo;
@@ -416,10 +460,10 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
     let mime = 'text/plain;charset=utf-8';
     if (fmt === 'csv') {
       const header =
-        'Primary Link,Direct Link (FB Fast),Search.app Wrapper,Main Destination URL,Campaign Tag,Clicks,Status,Created Date';
+        'Primary Link,Direct Link (FB Fast),Search.app Wrapper,Google Translate Wrapper,Main Destination URL,Campaign Tag,Clicks,Status,Created Date';
       const rows = filteredLinks.map(
         (r) =>
-          `"${getPrimaryShareUrl(r)}","${r.directUrl || r.shortUrl}","${r.shortUrl}","${r.destinationUrl}","${r.campaignTag || 'general'}",${r.clicks || 0},"${r.status}","${fmtDate(r.createdAt)}"`
+          `"${getPrimaryShareUrl(r)}","${r.directUrl || r.shortUrl}","${r.searchAppUrl || r.shortUrl}","${r.translateUrl || r.shortUrl}","${r.destinationUrl}","${r.campaignTag || 'general'}",${r.clicks || 0},"${r.status}","${fmtDate(r.createdAt)}"`
       );
       out = [header, ...rows].join('\n');
       mime = 'text/csv;charset=utf-8';
@@ -583,7 +627,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                     : 'bg-[#f1f5f9] text-[#475569] hover:bg-[#e2e8f0] hover:text-[#0f172a]'
                 }`}
               >
-                Multi-Link (10–20+) → 1 Smart Link
+                Multi-Link (10–40+) → 1 Smart Link
               </button>
               <button
                 type="button"
@@ -608,19 +652,30 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                 {rotateEnabled ? '🔄 Link Rotate: ON' : '⏸ Link Rotate: OFF'}
               </button>
               <div
-                className="inline-flex items-center rounded-xl border border-[#cbd5e1] bg-[#f8fafc] p-0.5"
-                title="Choose whether Direct Link (fastest on Facebook In-App Browser) or Search.app wrapper is primary"
+                className="inline-flex flex-wrap items-center rounded-xl border border-[#cbd5e1] bg-[#f8fafc] p-0.5"
+                title="Choose whether each domain uses its own configured format, Google Translate, Search.app, or Direct"
               >
                 <button
                   type="button"
-                  onClick={() => handleChangeLinkFormat('direct')}
+                  onClick={() => handleChangeLinkFormat('auto')}
                   className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold cursor-pointer transition-all ${
-                    linkFormatMode === 'direct'
-                      ? 'bg-[#059669] text-white shadow-sm'
+                    linkFormatMode === 'auto'
+                      ? 'bg-[#4f46e5] text-white shadow-sm'
                       : 'text-[#475569] hover:text-[#0f172a]'
                   }`}
                 >
-                  ⚡ Direct (FB Fast)
+                  ✨ Domain Format
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleChangeLinkFormat('google_translate')}
+                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold cursor-pointer transition-all ${
+                    linkFormatMode === 'google_translate'
+                      ? 'bg-[#0284c7] text-white shadow-sm'
+                      : 'text-[#475569] hover:text-[#0f172a]'
+                  }`}
+                >
+                  🌐 Translate
                 </button>
                 <button
                   type="button"
@@ -632,6 +687,17 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                   }`}
                 >
                   🔍 Search.app
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleChangeLinkFormat('direct')}
+                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold cursor-pointer transition-all ${
+                    linkFormatMode === 'direct'
+                      ? 'bg-[#059669] text-white shadow-sm'
+                      : 'text-[#475569] hover:text-[#0f172a]'
+                  }`}
+                >
+                  ⚡ Direct
                 </button>
               </div>
             </div>
@@ -840,7 +906,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
               <div className="lg:col-span-8">
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
                   <label className="block text-xs font-extrabold text-[#5b21b6]">
-                    Paste 10–20+ Links → Generates 1 Smart Healthy Link (1 URL per line, space,
+                    Paste 10–40+ Links → Generates 1 Smart Healthy Link (1 URL per line, space,
                     comma or | separated) <span className="text-[#ef4444]">*</span>
                   </label>
                   <span
@@ -858,19 +924,35 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                   value={bulkUrls}
                   onChange={(e) => setBulkUrls(e.target.value)}
                   placeholder={
-                    'https://your-site.com/link-1\nhttps://your-site.com/link-2\nhttps://your-site.com/link-3\n... (paste 10, 20, or more links here)'
+                    'https://your-site.com/link-1\nhttps://your-site.com/link-2\nhttps://your-site.com/link-3\n... (paste 10, 30, 40 or more links here — generates 1 unified Smart Link)'
                   }
                   className="w-full font-mono-code px-4 py-3 border-2 border-[#c4b5fd] rounded-2xl text-[13px] bg-gradient-to-br from-[#f5f3ff]/80 to-[#eef2ff]/60 text-[#0f172a] placeholder:text-[#64748b] outline-none focus:border-[#7c3aed] focus:bg-white focus:ring-4 focus:ring-[#7c3aed]/15 transition-all"
                 />
-                {bulkDetectedUrls.length > 0 && (
-                  <div className="mt-2 bg-gradient-to-r from-[#ecfdf5] via-[#f0f9ff] to-[#f5f3ff] border border-[#a7f3d0] text-[#065f46] px-3.5 py-2 rounded-xl text-[11.5px] font-extrabold break-all">
-                    {linkFormatMode === 'direct'
-                      ? '⚡ FB Fast Direct Link Preview → '
-                      : 'Smart Link Preview → https://search.app/?link='}
-                    {previewBaseOrigin}/{previewSlugExample} (Auto-picks healthy URL from{' '}
-                    {bulkDetectedUrls.length} destination(s))
-                  </div>
-                )}
+                {bulkDetectedUrls.length > 0 && (() => {
+                  const directPreview = `${previewBaseOrigin}/${previewSlugExample}`;
+                  const domFmt: DomainLinkFormat =
+                    activePreviewDomainRecord?.linkFormat || 'search_app';
+                  const domTag =
+                    activePreviewDomainRecord?.appendQueryTag !== undefined
+                      ? Boolean(activePreviewDomainRecord.appendQueryTag)
+                      : domFmt !== 'direct';
+                  const effectiveFmt: DomainLinkFormat =
+                    linkFormatMode === 'auto' ? domFmt : linkFormatMode;
+                  const previewLink = buildFormattedLinkPreview(
+                    directPreview,
+                    previewSlugExample,
+                    effectiveFmt,
+                    linkFormatMode === 'auto' ? domTag : effectiveFmt !== 'direct',
+                    'HTTZ2F',
+                    activePreviewDomainRecord?.customPrefix
+                  );
+                  return (
+                    <div className="mt-2 bg-gradient-to-r from-[#ecfdf5] via-[#f0f9ff] to-[#f5f3ff] border border-[#a7f3d0] text-[#065f46] px-3.5 py-2 rounded-xl text-[11.5px] font-extrabold break-all">
+                      {getDomainFormatBadgeLabel(effectiveFmt)} Smart Link Preview → {previewLink}{' '}
+                      (Auto-failover across {bulkDetectedUrls.length} destination URLs)
+                    </div>
+                  );
+                })()}
               </div>
               <div className="lg:col-span-4 space-y-3">
                 <div>
@@ -1255,29 +1337,49 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
               </div>
             </div>
           </div>
-          <div className="space-y-1.5">
-            {brokenLinksList.map((bl) => (
-              <div
-                key={bl.id}
-                className="bg-white/90 border border-[#fecaca] rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
-              >
-                <div className="min-w-0 flex-1">
-                  <span className="font-mono-code font-bold text-[#6d28d9] mr-2">
-                    /{bl.shortKey}
-                  </span>
-                  <span className="text-[#dc2626] font-bold">
-                    Broken: {(bl.brokenUrls || []).join(', ')}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onEditItem(bl)}
-                  className="px-3 py-1.5 rounded-lg bg-[#dc2626] text-white font-extrabold text-[11px] cursor-pointer hover:opacity-90 whitespace-nowrap"
+          <div className="space-y-2">
+            {brokenLinksList.map((bl) => {
+              const totalPool = bl.urlPool && bl.urlPool.length > 0 ? bl.urlPool.length : 1;
+              const brokenItems = bl.brokenUrls || [];
+              const healthyRem = Math.max(0, totalPool - brokenItems.length);
+              return (
+                <div
+                  key={bl.id}
+                  className="bg-white/95 border border-[#fecaca] rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs"
                 >
-                  Replace Broken URL
-                </button>
-              </div>
-            ))}
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono-code font-black text-[#6d28d9]">
+                        /{bl.shortKey}
+                      </span>
+                      <span className="bg-[#ecfdf5] text-[#047857] border border-[#a7f3d0] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
+                        ✓ {healthyRem}/{totalPool} Healthy Active
+                      </span>
+                      <span className="bg-[#fee2e2] text-[#dc2626] border border-[#fca5a5] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
+                        ✕ {brokenItems.length} Broken / Disabled
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {brokenItems.map((bUrl) => (
+                        <span
+                          key={bUrl}
+                          className="font-mono-code text-[10.5px] font-bold text-[#dc2626] bg-[#fef2f2] border border-[#fca5a5] px-2 py-0.5 rounded-lg break-all"
+                        >
+                          ✕ {bUrl} ({bl.urlHealth?.[bUrl]?.reason || 'Disabled / Unreachable'})
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onEditItem(bl)}
+                    className="px-3.5 py-2 rounded-lg bg-[#dc2626] text-white font-extrabold text-[11px] cursor-pointer hover:opacity-90 whitespace-nowrap"
+                  >
+                    Edit / Delete or Replace
+                  </button>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
@@ -1293,17 +1395,28 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
             </p>
           </div>
           <div className="flex flex-wrap gap-2 items-center">
-            <div className="inline-flex items-center rounded-xl border border-[#cbd5e1] bg-[#f8fafc] p-0.5">
+            <div className="inline-flex flex-wrap items-center rounded-xl border border-[#cbd5e1] bg-[#f8fafc] p-0.5">
               <button
                 type="button"
-                onClick={() => handleChangeLinkFormat('direct')}
+                onClick={() => handleChangeLinkFormat('auto')}
                 className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold cursor-pointer transition-all ${
-                  linkFormatMode === 'direct'
-                    ? 'bg-[#059669] text-white shadow-sm'
+                  linkFormatMode === 'auto'
+                    ? 'bg-[#4f46e5] text-white shadow-sm'
                     : 'text-[#475569] hover:text-[#0f172a]'
                 }`}
               >
-                ⚡ Direct (FB Fast)
+                ✨ Domain Format
+              </button>
+              <button
+                type="button"
+                onClick={() => handleChangeLinkFormat('google_translate')}
+                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold cursor-pointer transition-all ${
+                  linkFormatMode === 'google_translate'
+                    ? 'bg-[#0284c7] text-white shadow-sm'
+                    : 'text-[#475569] hover:text-[#0f172a]'
+                }`}
+              >
+                🌐 Translate
               </button>
               <button
                 type="button"
@@ -1315,6 +1428,17 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                 }`}
               >
                 🔍 Search.app
+              </button>
+              <button
+                type="button"
+                onClick={() => handleChangeLinkFormat('direct')}
+                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold cursor-pointer transition-all ${
+                  linkFormatMode === 'direct'
+                    ? 'bg-[#059669] text-white shadow-sm'
+                    : 'text-[#475569] hover:text-[#0f172a]'
+                }`}
+              >
+                ⚡ Direct
               </button>
             </div>
             <button
@@ -1412,7 +1536,12 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                         {(() => {
                           const primaryShareUrl = getPrimaryShareUrl(item);
                           const altShareUrl = getAltShareUrl(item);
-                          const isDirectMode = linkFormatMode === 'direct';
+                          const resolvedFmt: DomainLinkFormat =
+                            linkFormatMode === 'auto'
+                              ? item.domainFormat || 'search_app'
+                              : linkFormatMode;
+                          const isDirectMode = resolvedFmt === 'direct';
+                          const isTranslateMode = resolvedFmt === 'google_translate';
                           return (
                             <>
                               <div className="flex items-center gap-1.5 flex-wrap">
@@ -1421,7 +1550,11 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   className={`font-mono-code font-bold text-xs break-all no-underline hover:underline ${
-                                    isDirectMode ? 'text-[#047857]' : 'text-[#6d28d9]'
+                                    isDirectMode
+                                      ? 'text-[#047857]'
+                                      : isTranslateMode
+                                      ? 'text-[#0369a1]'
+                                      : 'text-[#6d28d9]'
                                   }`}
                                 >
                                   {primaryShareUrl}
@@ -1430,13 +1563,15 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                                   className={`px-1.5 py-0.5 rounded text-[9.5px] font-extrabold border ${
                                     isDirectMode
                                       ? 'bg-[#ecfdf5] text-[#047857] border-[#a7f3d0]'
+                                      : isTranslateMode
+                                      ? 'bg-[#f0f9ff] text-[#0369a1] border-[#bae6fd]'
                                       : 'bg-[#f5f3ff] text-[#6d28d9] border-[#ddd6fe]'
                                   }`}
                                 >
-                                  {isDirectMode ? '⚡ FB Fast' : '🔍 Search.app'}
+                                  {getDomainFormatBadgeLabel(resolvedFmt)}
                                 </span>
                               </div>
-                              <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                              <div className="mt-0.5 flex flex-wrap items-center gap-2">
                                 {item.customDomain && (
                                   <span className="bg-[#ecfdf5] text-[#047857] border border-[#a7f3d0] px-1.5 py-0.5 rounded-md text-[10px] font-extrabold">
                                     🌐 {item.customDomain}
@@ -1448,7 +1583,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                                   className="text-[10px] font-bold text-[#0369a1] hover:underline cursor-pointer break-all text-left"
                                 >
                                   {isDirectMode
-                                    ? `Copy Search.app (${altShareUrl})`
+                                    ? `Copy Wrapped (${altShareUrl})`
                                     : `Copy Direct (${altShareUrl})`}
                                 </button>
                               </div>

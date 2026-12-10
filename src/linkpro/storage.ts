@@ -1,4 +1,48 @@
-import type { LinkProAdConfig, LinkProState, RouteMode } from './types';
+import type { DomainLinkFormat, LinkProAdConfig, LinkProState, RouteMode } from './types';
+
+export function buildFormattedLinkPreview(
+  directShortUrl: string,
+  shortKey: string,
+  format: DomainLinkFormat,
+  appendQueryTag: boolean,
+  queryTag = 'HTTZ2F',
+  customPrefix?: string
+): string {
+  const cleanTag = (queryTag || '').replace(/[^a-zA-Z0-9_-]/g, '');
+  const taggedDirectUrl =
+    appendQueryTag && cleanTag
+      ? `${directShortUrl}${directShortUrl.includes('?') ? '&' : '?'}${cleanTag}`
+      : directShortUrl;
+
+  if (format === 'direct') {
+    return taggedDirectUrl;
+  }
+  if (format === 'google_translate') {
+    return `https://translate.google.com/translate?u=${taggedDirectUrl}`;
+  }
+  if (format === 'custom' && customPrefix?.trim()) {
+    const rawPrefix = customPrefix.trim();
+    const prefix = /^https?:\/\//i.test(rawPrefix) ? rawPrefix : `https://${rawPrefix}`;
+    if (prefix.includes('{url}') || prefix.includes('{slug}') || prefix.includes('{tag}')) {
+      return prefix
+        .replace(/\{url\}/g, taggedDirectUrl)
+        .replace(/\{slug\}/g, encodeURIComponent(shortKey))
+        .replace(/\{tag\}/g, cleanTag);
+    }
+    if (prefix.includes('?') && appendQueryTag && cleanTag) {
+      return `${prefix}${directShortUrl}${directShortUrl.includes('?') ? '&' : '?'}${cleanTag}`;
+    }
+    return `${prefix}${taggedDirectUrl}`;
+  }
+  return `https://search.app/?link=${taggedDirectUrl}`;
+}
+
+export function getDomainFormatBadgeLabel(format?: DomainLinkFormat): string {
+  if (format === 'google_translate') return '🌐 Google Translate';
+  if (format === 'direct') return '⚡ Direct (FB Fast)';
+  if (format === 'custom') return '🧩 Custom Prefix';
+  return '🔍 Search.app';
+}
 
 export const DB_KEY = 'linkpro_1920_live_redirect_v11';
 

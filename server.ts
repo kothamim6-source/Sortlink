@@ -24,6 +24,7 @@ import {
   matchesCustomDomainRecord,
   normalizeCustomDomain,
   normalizeUrl,
+  parseDomainSubmission,
   parseMultiUrls,
   parseUrlPool,
   pushHitLog,
@@ -33,8 +34,10 @@ import {
   refreshAllDailySubdomains,
   replaceDatabase,
   resolveMainHitUrl,
+  sanitizeCustomPrefix,
   sanitizeDeviceRules,
   sanitizeDomainAutoConnectForClient,
+  sanitizeDomainLinkFormat,
   sanitizeGeoRules,
   sanitizeHealthMonitorForClient,
   sanitizeUrlWeights,
@@ -47,6 +50,7 @@ import {
   type DeviceRedirectRules,
   type DeviceTarget,
   type DomainAutoConnectProvider,
+  type DomainLinkFormat,
   type GeoRedirectRule,
   type NoticeTone,
   type RouteMode,
@@ -869,14 +873,48 @@ async function recordLinkHit(link: ServerLink, req: Request) {
   const brokenSet = new Set(Array.isArray(link.brokenUrls) ? link.brokenUrls : []);
   const healthMap =
     link.urlHealth && typeof link.urlHealth === 'object' ? { ...link.urlHealth } : {};
+  for (const [u, st] of Object.entries(healthMap)) {
+    if (st?.status === 'broken') {
+      brokenSet.add(u);
+    }
+  }
   const skippedBroken: string[] = [];
 
-  const checkSingleCandidate = (candidate: string): boolean => {
+  const pool =
+    Array.isArray(link.urlPool) && link.urlPool.length > 0
+      ? link.urlPool
+      : [link.destinationUrl];
+  const hasMultipleBackups = pool.length > 1;
+  let liveProbesUsed = 0;
+
+  const checkSingleCandidate = async (
+    candidate: string,
+    allowLiveProbe: boolean
+  ): Promise<boolean> => {
     const cached = healthMap[candidate];
-    if (cached && cached.status === 'broken' && now - cached.checkedAt < 120000) {
+    if (
+      (cached && cached.status === 'broken') ||
+      (brokenSet.has(candidate) && (!cached || cached.status === 'broken'))
+    ) {
       brokenSet.add(candidate);
-      skippedBroken.push(candidate);
+      if (!skippedBroken.includes(candidate)) skippedBroken.push(candidate);
       return false;
+    }
+
+    if (
+      allowLiveProbe &&
+      liveProbesUsed < 5 &&
+      (!cached || now - (cached.checkedAt || 0) >= 45_000)
+    ) {
+      liveProbesUsed += 1;
+      const liveStatus = await checkDestinationUrlHealth(candidate, 1200);
+      healthMap[candidate] = liveStatus;
+      link.lastHealthCheckAt = Date.now();
+      if (liveStatus.status === 'broken') {
+        brokenSet.add(candidate);
+        if (!skippedBroken.includes(candidate)) skippedBroken.push(candidate);
+        return false;
+      }
     }
     return true;
   };
@@ -890,7 +928,7 @@ async function recordLinkHit(link: ServerLink, req: Request) {
     geo.code && Array.isArray(link.geoRules)
       ? link.geoRules.find((r) => r.countryCode.toUpperCase() === geo.code)
       : undefined;
-  if (matchedGeoRule?.url && checkSingleCandidate(matchedGeoRule.url)) {
+  if (matchedGeoRule?.url && (await checkSingleCandidate(matchedGeoRule.url, pool.length > 0))) {
     chosenBaseUrl = matchedGeoRule.url;
     routeSource = 'geo';
     routeDetail = geo.code;
@@ -899,7 +937,7 @@ async function recordLinkHit(link: ServerLink, req: Request) {
   // 2. Check Device-Targeting Rule next (Android / iOS / Desktop)
   if (!chosenBaseUrl && link.deviceRules && typeof link.deviceRules === 'object') {
     const deviceTargetUrl = link.deviceRules[det.os];
-    if (deviceTargetUrl && checkSingleCandidate(deviceTargetUrl)) {
+    if (deviceTargetUrl && (await checkSingleCandidate(deviceTargetUrl, pool.length > 0))) {
       chosenBaseUrl = deviceTargetUrl;
       routeSource = 'device';
       routeDetail = det.os;
@@ -907,11 +945,6 @@ async function recordLinkHit(link: ServerLink, req: Request) {
   }
 
   // 3. Fallback to Healthy Multi-URL Pool rotation (Weighted A/B Split or Equal Round-Robin)
-  const pool =
-    Array.isArray(link.urlPool) && link.urlPool.length > 0
-      ? link.urlPool
-      : [link.destinationUrl];
-
   const weightMap =
     link.urlWeights && typeof link.urlWeights === 'object' ? link.urlWeights : {};
   const hasCustomWeights =
@@ -941,7 +974,7 @@ async function recordLinkHit(link: ServerLink, req: Request) {
     const deferredBrokenCandidates: string[] = [];
 
     for (const candidate of ordered) {
-      if (checkSingleCandidate(candidate)) {
+      if (await checkSingleCandidate(candidate, hasMultipleBackups)) {
         chosenBaseUrl = candidate;
         break;
       }
@@ -1746,6 +1779,7 @@ async function startServer() {
         workspaceOwner,
         customDomain: itemDomainHost,
         shortKey: slug,
+        queryTag: randId(6),
         routeMode,
         urlPool: poolList,
         urlWeights,
@@ -2110,7 +2144,10 @@ async function startServer() {
     const prevHealth = link.urlHealth && typeof link.urlHealth === 'object' ? link.urlHealth : {};
     const now = Date.now();
     const urlsToVerify = allUrlsToVerify.filter(
-      (u) => !prevHealth[u] || now - (prevHealth[u].checkedAt || 0) > 60000
+      (u) =>
+        !prevHealth[u] ||
+        prevHealth[u].status === 'broken' ||
+        now - (prevHealth[u].checkedAt || 0) > 60000
     );
     const freshResults = urlsToVerify.length ? await checkUrlsHealthBatch(urlsToVerify, 10) : {};
 
@@ -2373,13 +2410,25 @@ async function startServer() {
       return;
     }
 
-    const body = req.body as { domain?: unknown; isDefault?: unknown };
-    const cleanDomain = normalizeCustomDomain(
-      typeof body.domain === 'string' ? body.domain : ''
+    const body = req.body as {
+      domain?: unknown;
+      isDefault?: unknown;
+      linkFormat?: unknown;
+      customPrefix?: unknown;
+      appendQueryTag?: unknown;
+    };
+    const requestedFormat: DomainLinkFormat =
+      body.linkFormat !== undefined ? sanitizeDomainLinkFormat(body.linkFormat) : 'search_app';
+    const parsedDomain = parseDomainSubmission(
+      typeof body.domain === 'string' ? body.domain : '',
+      requestedFormat,
+      typeof body.customPrefix === 'string' ? body.customPrefix : '',
+      typeof body.appendQueryTag === 'boolean' ? body.appendQueryTag : undefined
     );
+    const cleanDomain = parsedDomain.domain;
     if (!cleanDomain) {
       res.status(400).json({
-        error: 'Please enter a valid domain or subdomain (e.g. go.yourbrand.com).',
+        error: 'Please enter a valid domain or formatted link (e.g. urlshorty.app or https://translate.google.com/translate?u=https://urlshorty.app).',
       });
       return;
     }
@@ -2416,6 +2465,9 @@ async function startServer() {
       addedByEmail: user.email,
       addedByName: user.name,
       isDefault: shouldBeDefault,
+      linkFormat: parsedDomain.linkFormat,
+      customPrefix: parsedDomain.customPrefix,
+      appendQueryTag: parsedDomain.appendQueryTag,
       dnsStatus: dnsResult.dnsStatus,
       dnsDetail: dnsResult.dnsDetail,
       lastCheckedAt: now,
@@ -2427,6 +2479,40 @@ async function startServer() {
 
     const customDomains = getWorkspaceAndGlobalDomains(workspaceEmail);
     res.status(201).json({ domain: serializeCustomDomainForClient(newDomain), customDomains });
+  });
+
+  // Custom Domains: Update Link Format & Query Tag settings
+  app.patch('/api/linkpro/domains/:id/format', requireAuth, (req: AuthedRequest, res) => {
+    const user = req.authUser!;
+    if (!hasTeamPermission(user, 'canManageDomains')) {
+      res.status(403).json({ error: 'Your team role does not allow managing custom domains.' });
+      return;
+    }
+    const workspaceEmail = getWorkspaceOwnerEmail(user);
+    const target = (db.customDomains || []).find(
+      (d) => d.id === req.params.id && d.workspaceOwner.toLowerCase() === workspaceEmail
+    );
+    if (!target) {
+      res.status(404).json({ error: 'Custom domain not found.' });
+      return;
+    }
+    const body = req.body as {
+      linkFormat?: unknown;
+      customPrefix?: unknown;
+      appendQueryTag?: unknown;
+    };
+    if (body.linkFormat !== undefined) {
+      target.linkFormat = sanitizeDomainLinkFormat(body.linkFormat);
+    }
+    if (typeof body.customPrefix === 'string') {
+      target.customPrefix = sanitizeCustomPrefix(body.customPrefix);
+    }
+    if (typeof body.appendQueryTag === 'boolean') {
+      target.appendQueryTag = body.appendQueryTag;
+    }
+    saveDatabase();
+    const customDomains = getWorkspaceAndGlobalDomains(workspaceEmail);
+    res.json({ domain: serializeCustomDomainForClient(target), customDomains });
   });
 
   // Custom Domains: Set Default
@@ -2642,13 +2728,22 @@ async function startServer() {
       domain?: unknown;
       isDefault?: unknown;
       dailySubdomainEnabled?: unknown;
+      linkFormat?: unknown;
+      customPrefix?: unknown;
+      appendQueryTag?: unknown;
     };
-    const cleanDomain = normalizeCustomDomain(
-      typeof body.domain === 'string' ? body.domain : ''
+    const requestedFormat: DomainLinkFormat =
+      body.linkFormat !== undefined ? sanitizeDomainLinkFormat(body.linkFormat) : 'search_app';
+    const parsedDomain = parseDomainSubmission(
+      typeof body.domain === 'string' ? body.domain : '',
+      requestedFormat,
+      typeof body.customPrefix === 'string' ? body.customPrefix : '',
+      typeof body.appendQueryTag === 'boolean' ? body.appendQueryTag : undefined
     );
+    const cleanDomain = parsedDomain.domain;
     if (!cleanDomain) {
       res.status(400).json({
-        error: 'Please enter a valid domain or subdomain (e.g. crispvale.xyz).',
+        error: 'Please enter a valid domain or formatted URL (e.g. urlshorty.app or https://translate.google.com/translate?u=https://urlshorty.app).',
       });
       return;
     }
@@ -2685,6 +2780,9 @@ async function startServer() {
       isGlobal: true,
       dailySubdomainEnabled: dailyEnabled,
       previousSubdomains: [],
+      linkFormat: parsedDomain.linkFormat,
+      customPrefix: parsedDomain.customPrefix,
+      appendQueryTag: parsedDomain.appendQueryTag,
       dnsStatus: dnsResult.dnsStatus,
       dnsDetail: dnsResult.dnsDetail,
       lastCheckedAt: now,
@@ -2723,6 +2821,9 @@ async function startServer() {
     const body = req.body as {
       domains?: unknown;
       dailySubdomainEnabled?: unknown;
+      linkFormat?: unknown;
+      customPrefix?: unknown;
+      appendQueryTag?: unknown;
     };
 
     const rawList: string[] = Array.isArray(body.domains)
@@ -2731,13 +2832,33 @@ async function startServer() {
       ? body.domains.split(/[\n\r,;\s]+/)
       : [];
 
-    const uniqueClean = Array.from(
-      new Set(rawList.map((item) => normalizeCustomDomain(item)).filter(Boolean))
-    ).slice(0, 25);
+    const requestedFormat: DomainLinkFormat =
+      body.linkFormat !== undefined ? sanitizeDomainLinkFormat(body.linkFormat) : 'search_app';
+    const requestedPrefix = typeof body.customPrefix === 'string' ? body.customPrefix : '';
+    const requestedTag = typeof body.appendQueryTag === 'boolean' ? body.appendQueryTag : undefined;
 
-    if (!uniqueClean.length) {
+    const parsedMap = new Map<
+      string,
+      ReturnType<typeof parseDomainSubmission>
+    >();
+    for (const item of rawList) {
+      const parsedItem = parseDomainSubmission(
+        item,
+        requestedFormat,
+        requestedPrefix,
+        requestedTag
+      );
+      if (parsedItem.domain && !parsedMap.has(parsedItem.domain.toLowerCase())) {
+        parsedMap.set(parsedItem.domain.toLowerCase(), parsedItem);
+      }
+      if (parsedMap.size >= 25) break;
+    }
+
+    const uniqueEntries = Array.from(parsedMap.values());
+
+    if (!uniqueEntries.length) {
       res.status(400).json({
-        error: 'Please enter valid domains (one per line or comma-separated, e.g. site1.xyz, site2.xyz).',
+        error: 'Please enter valid domains (one per line or comma-separated, e.g. urlshorty.app or https://translate.google.com/translate?u=https://urlshorty.app).',
       });
       return;
     }
@@ -2747,7 +2868,8 @@ async function startServer() {
     const added: ServerCustomDomain[] = [];
     const skipped: string[] = [];
 
-    for (const cleanDomain of uniqueClean) {
+    for (const entry of uniqueEntries) {
+      const cleanDomain = entry.domain;
       const exists = db.customDomains.some(
         (d) => d.domain.toLowerCase() === cleanDomain.toLowerCase()
       );
@@ -2771,6 +2893,9 @@ async function startServer() {
         isGlobal: true,
         dailySubdomainEnabled: dailyEnabled,
         previousSubdomains: [],
+        linkFormat: entry.linkFormat,
+        customPrefix: entry.customPrefix,
+        appendQueryTag: entry.appendQueryTag,
         dnsStatus: dnsResult.dnsStatus,
         dnsDetail: dnsResult.dnsDetail,
         lastCheckedAt: now,
@@ -2806,6 +2931,38 @@ async function startServer() {
       addedCount: added.length,
       skipped,
       addedDomains: added.map((d) => serializeCustomDomainForClient(d)),
+      customDomains: getWorkspaceAndGlobalDomains(workspaceEmail),
+    });
+  });
+
+  // Admin: Update Global Domain Link Format & Query Tag settings
+  app.patch('/api/linkpro/admin/domains/:id/format', requireAdmin, (req: AuthedRequest, res) => {
+    const user = req.authUser!;
+    const target = (db.customDomains || []).find(
+      (d) => d.id === req.params.id && isGlobalCustomDomain(d)
+    );
+    if (!target) {
+      res.status(404).json({ error: 'Global custom domain not found.' });
+      return;
+    }
+    const body = req.body as {
+      linkFormat?: unknown;
+      customPrefix?: unknown;
+      appendQueryTag?: unknown;
+    };
+    if (body.linkFormat !== undefined) {
+      target.linkFormat = sanitizeDomainLinkFormat(body.linkFormat);
+    }
+    if (typeof body.customPrefix === 'string') {
+      target.customPrefix = sanitizeCustomPrefix(body.customPrefix);
+    }
+    if (typeof body.appendQueryTag === 'boolean') {
+      target.appendQueryTag = body.appendQueryTag;
+    }
+    saveDatabase();
+    const workspaceEmail = getWorkspaceOwnerEmail(user);
+    res.json({
+      domain: serializeCustomDomainForClient(target),
       customDomains: getWorkspaceAndGlobalDomains(workspaceEmail),
     });
   });
