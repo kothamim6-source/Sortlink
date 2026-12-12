@@ -553,25 +553,25 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
     <div>
       {/* KPI GRID */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-[22px]">
-        <div className="rounded-[18px] p-5 text-white shadow-[0_8px_20px_rgba(15,23,42,0.06)] bg-gradient-to-br from-[#9333ea] via-[#7e22ce] to-[#6366f1]">
+        <div className="rounded-[18px] p-5 text-white shadow-[0_8px_24px_rgba(0,0,0,0.3)] bg-gradient-to-br from-[#7e22ce] via-[#6d28d9] to-[#4f46e5] border border-purple-500/20">
           <div className="text-xs font-bold opacity-90 mb-2 flex justify-between">
             <span>Today Clicks</span>
             <span>↗</span>
           </div>
-          <div className="text-[28px] font-black leading-[1.15]">{stats.todayClicks}</div>
+          <div className="text-[28px] font-black leading-[1.15] tabular-nums">{stats.todayClicks}</div>
           <div className="text-[11px] opacity-85 mt-2">Your link clicks today</div>
         </div>
 
-        <div className="rounded-[18px] p-5 text-white shadow-[0_8px_20px_rgba(15,23,42,0.06)] bg-gradient-to-br from-[#f59e0b] via-[#f97316] to-[#ef4444]">
+        <div className="rounded-[18px] p-5 text-white shadow-[0_8px_24px_rgba(0,0,0,0.3)] bg-gradient-to-br from-[#d97706] via-[#ea580c] to-[#dc2626] border border-orange-500/20">
           <div className="text-xs font-bold opacity-90 mb-2 flex justify-between">
             <span>Total Clicks</span>
             <span>✦</span>
           </div>
-          <div className="text-[28px] font-black leading-[1.15]">{stats.totalClicks}</div>
+          <div className="text-[28px] font-black leading-[1.15] tabular-nums">{stats.totalClicks}</div>
           <div className="text-[11px] opacity-85 mt-2">All-time link clicks</div>
         </div>
 
-        <div className="rounded-[18px] p-5 text-white shadow-[0_8px_20px_rgba(15,23,42,0.06)] bg-gradient-to-br from-[#059669] via-[#10b981] to-[#34d399]">
+        <div className="rounded-[18px] p-5 text-white shadow-[0_8px_24px_rgba(0,0,0,0.3)] bg-gradient-to-br from-[#047857] via-[#059669] to-[#10b981] border border-emerald-500/20">
           <div className="text-xs font-bold opacity-90 mb-2 flex justify-between">
             <span>Rotate Status</span>
             <span>🔄</span>
@@ -582,14 +582,14 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
           <div className="text-[11px] opacity-85 mt-2">Top Geo: {topGeo}</div>
         </div>
 
-        <div className="rounded-[18px] p-5 bg-white text-[#0f172a] border border-[#e2e8f0] shadow-[0_8px_20px_rgba(15,23,42,0.06)]">
-          <div className="text-xs font-bold text-[#475569] mb-2 flex justify-between">
+        <div className="rounded-[18px] p-5 bg-[#0f172a] text-slate-100 border border-slate-800 shadow-[0_8px_24px_rgba(0,0,0,0.3)]">
+          <div className="text-xs font-bold text-slate-400 mb-2 flex justify-between">
             <span>Account Status</span>
             <span>👑</span>
           </div>
           <div
             className={`text-[18px] font-black ${
-              isVipLocked ? 'text-[#dc2626]' : 'text-[#0f172a]'
+              isVipLocked ? 'text-red-400' : 'text-slate-50'
             }`}
           >
             {user.role === 'admin'
@@ -598,12 +598,12 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
               ? 'VIP Expired (Locked)'
               : `VIP (${dLeft}d Left)`}
           </div>
-          <div className="text-[11px] text-[#64748b] mt-2 flex justify-between items-center">
+          <div className="text-[11px] text-slate-400 mt-2 flex justify-between items-center">
             <span className="truncate mr-2">{user.planName}</span>
             <button
               type="button"
               onClick={onGoToPlans}
-              className="bg-transparent border-none text-[#7c3aed] font-extrabold text-[11px] cursor-pointer whitespace-nowrap hover:underline"
+              className="bg-transparent border-none text-indigo-400 font-extrabold text-[11px] cursor-pointer whitespace-nowrap hover:underline"
             >
               Redeem Code →
             </button>
@@ -613,16 +613,16 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
 
       {/* VIP EXPIRY LOCK BANNER */}
       {isVipLocked && (
-        <div className="bg-gradient-to-r from-[#fef2f2] via-[#fff7ed] to-[#fffbeb] border border-[#fca5a5] rounded-[20px] p-5 mb-[22px] flex flex-wrap items-center justify-between gap-4 shadow-[0_6px_18px_rgba(220,38,38,0.08)]">
+        <div className="bg-red-950/45 border border-red-800/80 rounded-[20px] p-5 mb-[22px] flex flex-wrap items-center justify-between gap-4 shadow-[0_6px_18px_rgba(0,0,0,0.35)]">
           <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[#dc2626] text-white font-black flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-red-600 text-white font-black flex items-center justify-center shrink-0">
               🔒
             </div>
             <div>
-              <div className="text-[15px] font-black text-[#991b1b]">
+              <div className="text-[15px] font-black text-red-200">
                 VIP Membership Expired — Link Studio Locked
               </div>
-              <p className="text-xs text-[#7f1d1d] mt-0.5 leading-relaxed">
+              <p className="text-xs text-red-300/90 mt-0.5 leading-relaxed">
                 Creating or editing redirect links is paused because your VIP validity reached 0
                 days. Existing short links still redirect visitors. Redeem a VIP voucher code to
                 unlock immediately.
@@ -642,12 +642,12 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
       {/* GENERATOR CARD */}
       <form
         onSubmit={handleSubmitCreate}
-        className={`overflow-hidden bg-gradient-to-br from-white via-[#faf5ff]/75 to-[#fff7ed]/75 border-2 border-[#ddd6fe] rounded-[24px] mb-[22px] shadow-[0_14px_38px_rgba(124,58,237,0.1)] ${
+        className={`overflow-hidden bg-[#0f172a] border border-slate-800 rounded-[24px] mb-[22px] shadow-[0_14px_38px_rgba(0,0,0,0.35)] ${
           isVipLocked ? 'opacity-75' : ''
         }`}
       >
         {/* Top Colorful Prism Accent Strip */}
-        <div className="h-2 w-full bg-gradient-to-r from-[#4f46e5] via-[#ec4899] via-[#f97316] to-[#10b981]" />
+        <div className="h-1.5 w-full bg-gradient-to-r from-[#4f46e5] via-[#ec4899] via-[#f97316] to-[#10b981]" />
 
         <div className="p-5 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
@@ -658,7 +658,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                 className={`px-4 py-2.5 rounded-xl font-extrabold text-xs cursor-pointer transition-all duration-200 ${
                   genMode === 'bulk'
                     ? 'bg-gradient-to-r from-[#7c3aed] via-[#ec4899] to-[#f97316] text-white shadow-[0_8px_18px_rgba(236,72,153,0.28)]'
-                    : 'bg-[#f1f5f9] text-[#475569] hover:bg-[#e2e8f0] hover:text-[#0f172a]'
+                    : 'bg-[#0b1120] border border-slate-700 text-slate-300 hover:bg-slate-800 hover:text-white'
                 }`}
               >
                 Multi-Link (10–40+) → 1 Smart Link
@@ -669,7 +669,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                 className={`px-4 py-2.5 rounded-xl font-extrabold text-xs cursor-pointer transition-all duration-200 ${
                   genMode === 'single'
                     ? 'bg-gradient-to-r from-[#4f46e5] via-[#0284c7] to-[#06b6d4] text-white shadow-[0_8px_18px_rgba(79,70,229,0.28)]'
-                    : 'bg-[#f1f5f9] text-[#475569] hover:bg-[#e2e8f0] hover:text-[#0f172a]'
+                    : 'bg-[#0b1120] border border-slate-700 text-slate-300 hover:bg-slate-800 hover:text-white'
                 }`}
               >
                 + Single Link
@@ -677,16 +677,16 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
               <button
                 type="button"
                 onClick={() => void onToggleGlobalRotate()}
-                className={`px-3.5 py-2 rounded-xl font-extrabold text-[11px] border-2 cursor-pointer transition-colors ${
+                className={`px-3.5 py-2 rounded-xl font-extrabold text-[11px] border cursor-pointer transition-colors ${
                   rotateEnabled
-                    ? 'bg-gradient-to-r from-[#ecfdf5] to-[#d1fae5] text-[#047857] border-[#6ee7b7]'
-                    : 'bg-gradient-to-r from-[#fffbeb] to-[#fef3c7] text-[#b45309] border-[#fcd34d]'
+                    ? 'bg-emerald-950/60 text-emerald-300 border-emerald-700/70 hover:bg-emerald-900/60'
+                    : 'bg-amber-950/60 text-amber-300 border-amber-700/70 hover:bg-amber-900/60'
                 }`}
               >
                 {rotateEnabled ? '🔄 Link Rotate: ON' : '⏸ Link Rotate: OFF'}
               </button>
               <div
-                className="inline-flex flex-wrap items-center gap-0.5 rounded-xl border border-[#cbd5e1] bg-[#f8fafc] p-0.5"
+                className="inline-flex flex-wrap items-center gap-0.5 rounded-xl border border-slate-800 bg-[#0b1120] p-0.5"
                 title="Choose output format: Domain Default, Auto-Mix Rotation, Google Translate (sl=auto), Translate (?u=), Search.app, Google Redirect, or Direct"
               >
                 {(
@@ -707,7 +707,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                     className={`px-2 py-1.5 rounded-lg text-[10.5px] font-extrabold cursor-pointer transition-all ${
                       linkFormatMode === opt.id
                         ? `${opt.active} text-white shadow-sm`
-                        : 'text-[#475569] hover:text-[#0f172a]'
+                        : 'text-slate-400 hover:text-slate-100'
                     }`}
                   >
                     {opt.label}
@@ -717,14 +717,14 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
             </div>
 
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-xs font-extrabold text-[#4338ca]">Domain:</span>
+              <span className="text-xs font-extrabold text-indigo-300">Domain:</span>
               <select
                 value={effectiveDomain}
                 onChange={(e) => {
                   setSelectedDomain(e.target.value);
                   setDomainDirty(true);
                 }}
-                className="min-w-[190px] px-3 py-2.5 border-2 border-[#a7f3d0] rounded-xl text-[12.5px] font-bold bg-[#ecfdf5]/80 text-[#065f46] outline-none focus:border-[#059669] focus:bg-white transition-all"
+                className="min-w-[190px] px-3 py-2.5 border border-emerald-700/60 rounded-xl text-[12.5px] font-bold bg-[#0b1120] text-emerald-300 outline-none focus:border-emerald-500 transition-all"
               >
                 {customDomains.length > 0 && (
                   <option value="__auto__">🎲 Auto-Rotate All Domains ({customDomains.length})</option>
@@ -752,14 +752,14 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                 title="Generate a unique random subdomain (e.g. blog-x8k2m.domain.xyz) per link using wildcard DNS"
                 className={`px-2.5 py-2 rounded-xl border text-[11px] font-extrabold cursor-pointer transition-all ${
                   freshSubdomainPerLink
-                    ? 'bg-[#ecfdf5] text-[#047857] border-[#6ee7b7]'
-                    : 'bg-[#f8fafc] text-[#64748b] border-[#cbd5e1]'
+                    ? 'bg-emerald-950/60 text-emerald-300 border-emerald-700/70'
+                    : 'bg-[#0b1120] text-slate-400 border-slate-700'
                 }`}
               >
                 {freshSubdomainPerLink ? '🎲 Fresh Sub/Link: ON' : 'Same Sub/Link'}
               </button>
               <div
-                className="inline-flex items-center rounded-xl border border-[#a5b4fc] bg-[#eef2ff]/70 p-0.5"
+                className="inline-flex items-center rounded-xl border border-indigo-800/70 bg-[#0b1120] p-0.5"
                 title="Choose URL path structure: Deep News Path (/news/2026/12/...), Blog Slug, or Short Code"
               >
                 {(
@@ -775,8 +775,8 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                     onClick={() => setSlugStyle(st.id)}
                     className={`px-2 py-1.5 rounded-lg text-[10.5px] font-extrabold cursor-pointer transition-all ${
                       slugStyle === st.id
-                        ? 'bg-[#4338ca] text-white shadow-sm'
-                        : 'text-[#4338ca] hover:bg-white/70'
+                        ? 'bg-indigo-600 text-white shadow-sm'
+                        : 'text-indigo-300 hover:bg-slate-800'
                     }`}
                   >
                     {st.label}
@@ -786,7 +786,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
               <button
                 type="button"
                 onClick={onGoToTeamDomains}
-                className="px-2.5 py-2.5 rounded-xl border border-[#c7d2fe] bg-white text-[#4f46e5] font-extrabold text-[11px] hover:bg-[#eef2ff] cursor-pointer"
+                className="px-2.5 py-2.5 rounded-xl border border-indigo-800/70 bg-indigo-950/50 text-indigo-300 font-extrabold text-[11px] hover:bg-indigo-900/50 cursor-pointer"
                 title="Add Custom Domain or Team Member"
               >
                 + Domain
@@ -794,7 +794,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
               <select
                 value={routeMode}
                 onChange={(e) => setRouteMode(e.target.value as RouteMode)}
-                className="min-w-[200px] px-3.5 py-2.5 border-2 border-[#c7d2fe] rounded-xl text-[13px] font-bold bg-[#eef2ff]/80 text-[#1e1b4b] outline-none focus:border-[#4f46e5] focus:bg-white transition-all"
+                className="min-w-[200px] px-3.5 py-2.5 border border-slate-700 rounded-xl text-[13px] font-bold bg-[#0b1120] text-slate-100 outline-none focus:border-indigo-500 transition-all"
               >
                 <option value="live_redirect">Live Redirect Link (No 404)</option>
                 <option value="live_redirect_tag">Live Redirect + Click Tag</option>
@@ -803,14 +803,14 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
           </div>
 
           {/* All Links Dropdown */}
-          <div className="bg-gradient-to-r from-[#eef2ff]/90 via-[#f5f3ff]/90 to-[#fdf2f8]/90 border border-[#c4b5fd] rounded-2xl px-4 py-3.5 mb-5 flex flex-wrap items-center gap-2.5 shadow-sm">
-            <div className="text-xs font-extrabold text-[#4c1d95] whitespace-nowrap">
+          <div className="bg-[#0b1120] border border-slate-800 rounded-2xl px-4 py-3.5 mb-5 flex flex-wrap items-center gap-2.5">
+            <div className="text-xs font-extrabold text-indigo-300 whitespace-nowrap">
               All Links Dropdown:
             </div>
             <select
               value={selectedDropdownId}
               onChange={(e) => setSelectedDropdownId(e.target.value)}
-              className="flex-1 min-w-[220px] px-3.5 py-2.5 border border-[#c4b5fd] rounded-xl text-[13px] font-bold bg-white text-[#0f172a] outline-none focus:border-[#7c3aed]"
+              className="flex-1 min-w-[220px] px-3.5 py-2.5 border border-slate-700 rounded-xl text-[13px] font-bold bg-[#0f172a] text-slate-100 outline-none focus:border-indigo-500"
             >
               <option value="">-- All {myLinks.length} Generated Link(s) --</option>
               {myLinks.map((l) => {
@@ -826,28 +826,28 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
             <button
               type="button"
               onClick={() => handleDropdownAction('copy')}
-              className="px-3 py-2 rounded-xl bg-gradient-to-r from-[#6366f1] to-[#7c3aed] text-white font-extrabold text-[11px] shadow-sm hover:brightness-105 cursor-pointer"
+              className="px-3 py-2 rounded-xl bg-gradient-to-r from-[#6366f1] to-[#7c3aed] text-white font-extrabold text-[11px] shadow-sm hover:brightness-110 cursor-pointer"
             >
               Copy Link
             </button>
             <button
               type="button"
               onClick={() => handleDropdownAction('open')}
-              className="px-3 py-2 rounded-xl bg-gradient-to-r from-[#f59e0b] to-[#f97316] text-white font-extrabold text-[11px] shadow-sm hover:brightness-105 cursor-pointer"
+              className="px-3 py-2 rounded-xl bg-gradient-to-r from-[#f59e0b] to-[#f97316] text-white font-extrabold text-[11px] shadow-sm hover:brightness-110 cursor-pointer"
             >
               Hit Main Link
             </button>
             <button
               type="button"
               onClick={() => handleDropdownAction('rotate')}
-              className="px-3 py-2 rounded-xl bg-gradient-to-r from-[#10b981] to-[#059669] text-white font-extrabold text-[11px] shadow-sm hover:brightness-105 cursor-pointer"
+              className="px-3 py-2 rounded-xl bg-gradient-to-r from-[#10b981] to-[#059669] text-white font-extrabold text-[11px] shadow-sm hover:brightness-110 cursor-pointer"
             >
               Rotate Status
             </button>
             <button
               type="button"
               onClick={() => handleDropdownAction('delete')}
-              className="px-3 py-2 rounded-xl bg-gradient-to-r from-[#ef4444] to-[#dc2626] text-white font-extrabold text-[11px] shadow-sm hover:brightness-105 cursor-pointer"
+              className="px-3 py-2 rounded-xl bg-gradient-to-r from-[#ef4444] to-[#dc2626] text-white font-extrabold text-[11px] shadow-sm hover:brightness-110 cursor-pointer"
             >
               Delete
             </button>
@@ -857,20 +857,20 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
             <div>
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 mb-4">
                 <div className="lg:col-span-5">
-                  <label className="block text-xs font-extrabold text-[#0369a1] mb-1.5">
+                  <label className="block text-xs font-extrabold text-sky-300 mb-1.5">
                     Main Destination URL (Use | to rotate multiple URLs){' '}
-                    <span className="text-[#ef4444]">*</span>
+                    <span className="text-red-400">*</span>
                   </label>
                   <input
                     type="text"
                     value={destUrl}
                     onChange={(e) => setDestUrl(e.target.value)}
                     placeholder="https://your-main-site.com/1 | https://your-main-site.com/2"
-                    className="w-full px-3.5 py-3 border-2 border-[#bae6fd] rounded-xl text-[13px] font-medium bg-[#f0f9ff]/75 text-[#0f172a] placeholder:text-[#64748b] outline-none focus:border-[#0284c7] focus:bg-white focus:ring-4 focus:ring-[#0284c7]/15 transition-all"
+                    className="w-full px-3.5 py-3 border border-slate-700 rounded-xl text-[13px] font-medium bg-[#0b1120] text-slate-100 placeholder:text-slate-500 outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 transition-all"
                   />
                 </div>
                 <div className="lg:col-span-4">
-                  <label className="block text-xs font-extrabold text-[#6d28d9] mb-1.5">
+                  <label className="block text-xs font-extrabold text-violet-300 mb-1.5">
                     Custom Code / Tag (Optional)
                   </label>
                   <input
@@ -878,11 +878,11 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                     value={customSlug}
                     onChange={(e) => setCustomSlug(e.target.value)}
                     placeholder="e.g. offer-1"
-                    className="w-full font-mono-code px-3.5 py-3 border-2 border-[#ddd6fe] rounded-xl text-[13px] font-medium bg-[#f5f3ff]/75 text-[#0f172a] placeholder:text-[#64748b] outline-none focus:border-[#7c3aed] focus:bg-white focus:ring-4 focus:ring-[#7c3aed]/15 transition-all"
+                    className="w-full font-mono-code px-3.5 py-3 border border-slate-700 rounded-xl text-[13px] font-medium bg-[#0b1120] text-slate-100 placeholder:text-slate-500 outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-500/20 transition-all"
                   />
                 </div>
                 <div className="lg:col-span-3">
-                  <label className="block text-xs font-extrabold text-[#b45309] mb-1.5">
+                  <label className="block text-xs font-extrabold text-amber-300 mb-1.5">
                     Campaign Tag (Optional)
                   </label>
                   <input
@@ -890,14 +890,14 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                     value={campaignTag}
                     onChange={(e) => setCampaignTag(e.target.value)}
                     placeholder="e.g. fb-post"
-                    className="w-full px-3.5 py-3 border-2 border-[#fde68a] rounded-xl text-[13px] font-medium bg-[#fffbeb]/75 text-[#0f172a] placeholder:text-[#64748b] outline-none focus:border-[#d97706] focus:bg-white focus:ring-4 focus:ring-[#d97706]/15 transition-all"
+                    className="w-full px-3.5 py-3 border border-slate-700 rounded-xl text-[13px] font-medium bg-[#0b1120] text-slate-100 placeholder:text-slate-500 outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 transition-all"
                   />
                 </div>
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2.5 mb-4">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-xs font-extrabold text-[#4338ca] mr-1">
+                  <span className="text-xs font-extrabold text-indigo-300 mr-1">
                     Quantity (1-50):
                   </span>
                   {[1, 5, 10, 20].map((preset) => (
@@ -905,10 +905,10 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                       key={preset}
                       type="button"
                       onClick={() => handleQtyChange(preset)}
-                      className={`px-3 py-1.5 rounded-lg border-2 font-extrabold text-[11px] cursor-pointer transition-all ${
+                      className={`px-3 py-1.5 rounded-lg border font-extrabold text-[11px] cursor-pointer transition-all ${
                         qty === preset
-                          ? 'bg-gradient-to-r from-[#4f46e5] to-[#7c3aed] text-white border-[#6366f1] shadow-sm'
-                          : 'bg-white text-[#1e293b] border-[#c7d2fe] hover:bg-[#eef2ff]'
+                          ? 'bg-indigo-600 text-white border-indigo-500 shadow-sm'
+                          : 'bg-[#0b1120] text-slate-300 border-slate-700 hover:bg-slate-800'
                       }`}
                     >
                       {preset}x
@@ -920,10 +920,10 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                     max={50}
                     value={qty}
                     onChange={(e) => handleQtyChange(e.target.value)}
-                    className="w-[68px] px-2 py-1.5 text-center font-extrabold border-2 border-[#c7d2fe] rounded-xl text-[13px] bg-[#eef2ff]/60 text-[#0f172a] outline-none focus:border-[#4f46e5] focus:bg-white"
+                    className="w-[68px] px-2 py-1.5 text-center font-extrabold border border-slate-700 rounded-xl text-[13px] bg-[#0b1120] text-slate-100 outline-none focus:border-indigo-500"
                   />
                 </div>
-                <div className="text-[11.5px] font-extrabold text-[#6d28d9] bg-[#f5f3ff] border border-[#ddd6fe] px-3 py-1.5 rounded-xl break-all">
+                <div className="text-[11.5px] font-extrabold text-indigo-300 bg-indigo-950/50 border border-indigo-800/70 px-3 py-1.5 rounded-xl break-all">
                   {linkPreviewText}
                 </div>
               </div>
@@ -932,15 +932,15 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 mb-4">
               <div className="lg:col-span-8">
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-                  <label className="block text-xs font-extrabold text-[#5b21b6]">
+                  <label className="block text-xs font-extrabold text-indigo-300">
                     Paste 10–40+ Links → Generates 1 Smart Healthy Link (1 URL per line, space,
-                    comma or | separated) <span className="text-[#ef4444]">*</span>
+                    comma or | separated) <span className="text-red-400">*</span>
                   </label>
                   <span
                     className={`px-3 py-1 rounded-lg text-[11px] font-extrabold border ${
                       bulkDetectedUrls.length > 0
-                        ? 'bg-gradient-to-r from-[#ecfdf5] to-[#d1fae5] text-[#047857] border-[#6ee7b7]'
-                        : 'bg-[#f1f5f9] text-[#64748b] border-[#e2e8f0]'
+                        ? 'bg-emerald-950/60 text-emerald-300 border-emerald-700/70'
+                        : 'bg-[#0b1120] text-slate-400 border-slate-700'
                     }`}
                   >
                     {bulkDetectedUrls.length} URL(s) detected → 1 Smart Link
@@ -953,7 +953,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                   placeholder={
                     'https://your-site.com/link-1\nhttps://your-site.com/link-2\nhttps://your-site.com/link-3\n... (paste 10, 30, 40 or more links here — generates 1 unified Smart Link)'
                   }
-                  className="w-full font-mono-code px-4 py-3 border-2 border-[#c4b5fd] rounded-2xl text-[13px] bg-gradient-to-br from-[#f5f3ff]/80 to-[#eef2ff]/60 text-[#0f172a] placeholder:text-[#64748b] outline-none focus:border-[#7c3aed] focus:bg-white focus:ring-4 focus:ring-[#7c3aed]/15 transition-all"
+                  className="w-full font-mono-code px-4 py-3 border border-slate-700 rounded-2xl text-[13px] bg-[#0b1120] text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 transition-all"
                 />
                 {bulkDetectedUrls.length > 0 && (() => {
                   const directPreview = `${previewBaseOrigin}/${previewSlugExample}`;
@@ -974,7 +974,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                     activePreviewDomainRecord?.customPrefix
                   );
                   return (
-                    <div className="mt-2 bg-gradient-to-r from-[#ecfdf5] via-[#f0f9ff] to-[#f5f3ff] border border-[#a7f3d0] text-[#065f46] px-3.5 py-2 rounded-xl text-[11.5px] font-extrabold break-all">
+                    <div className="mt-2 bg-emerald-950/50 border border-emerald-800/70 text-emerald-300 px-3.5 py-2 rounded-xl text-[11.5px] font-extrabold break-all">
                       {getDomainFormatBadgeLabel(effectiveFmt)} Smart Link Preview → {previewLink}{' '}
                       (Auto-failover across {bulkDetectedUrls.length} destination URLs)
                     </div>
@@ -983,7 +983,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
               </div>
               <div className="lg:col-span-4 space-y-3">
                 <div>
-                  <label className="block text-xs font-extrabold text-[#0369a1] mb-1">
+                  <label className="block text-xs font-extrabold text-sky-300 mb-1">
                     Custom Code / Slug (Optional)
                   </label>
                   <input
@@ -991,11 +991,11 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                     value={customSlug}
                     onChange={(e) => setCustomSlug(e.target.value)}
                     placeholder="e.g. smart-offer"
-                    className="w-full font-mono-code px-3.5 py-2.5 border-2 border-[#bae6fd] rounded-xl text-[13px] font-medium bg-[#f0f9ff]/75 text-[#0f172a] placeholder:text-[#64748b] outline-none focus:border-[#0284c7] focus:bg-white focus:ring-4 focus:ring-[#0284c7]/15 transition-all"
+                    className="w-full font-mono-code px-3.5 py-2.5 border border-slate-700 rounded-xl text-[13px] font-medium bg-[#0b1120] text-slate-100 placeholder:text-slate-500 outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 transition-all"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-extrabold text-[#b45309] mb-1">
+                  <label className="block text-xs font-extrabold text-amber-300 mb-1">
                     Batch Campaign Tag
                   </label>
                   <input
@@ -1003,13 +1003,13 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                     value={bulkTag}
                     onChange={(e) => setBulkTag(e.target.value)}
                     placeholder="e.g. multi-smart"
-                    className="w-full px-3.5 py-2.5 border-2 border-[#fde68a] rounded-xl text-[13px] font-medium bg-[#fffbeb]/75 text-[#0f172a] placeholder:text-[#64748b] outline-none focus:border-[#d97706] focus:bg-white focus:ring-4 focus:ring-[#d97706]/15 transition-all"
+                    className="w-full px-3.5 py-2.5 border border-slate-700 rounded-xl text-[13px] font-medium bg-[#0b1120] text-slate-100 placeholder:text-slate-500 outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 transition-all"
                   />
                 </div>
-                <div className="bg-gradient-to-br from-[#eef2ff] via-[#f5f3ff] to-[#fdf2f8] border border-[#c4b5fd] text-[#4c1d95] px-3.5 py-3 rounded-2xl text-[11.5px] leading-relaxed shadow-sm">
-                  Generates <strong>1 unified short link</strong> from all pasted URLs. Visitors
-                  always open a <strong className="text-[#047857]">healthy/working</strong> URL.
-                  Disabled or broken URLs appear in <strong className="text-[#dc2626]">red</strong>{' '}
+                <div className="bg-[#0b1120] border border-slate-800 text-slate-300 px-3.5 py-3 rounded-2xl text-[11.5px] leading-relaxed">
+                  Generates <strong className="text-white">1 unified short link</strong> from all pasted URLs. Visitors
+                  always open a <strong className="text-emerald-400">healthy/working</strong> URL.
+                  Disabled or broken URLs appear in <strong className="text-red-400">red</strong>{' '}
                   on your dashboard so you can delete or replace them anytime.
                 </div>
               </div>
@@ -1022,7 +1022,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
               <button
                 type="button"
                 onClick={() => setShowWeights((v) => !v)}
-                className="w-full flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-xl border border-[#ddd6fe] bg-gradient-to-r from-[#faf5ff] via-[#fdf2f8] to-[#eef2ff] text-[#5b21b6] font-extrabold text-xs cursor-pointer hover:brightness-98 transition-all"
+                className="w-full flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-xl border border-indigo-800/70 bg-indigo-950/40 text-indigo-200 font-extrabold text-xs cursor-pointer hover:bg-indigo-950/60 transition-all"
               >
                 <span>
                   ⚖️ A/B Split Traffic Weights (%) — {weightPoolUrls.length} URLs{' '}
@@ -1032,15 +1032,15 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
               </button>
 
               {showWeights && (
-                <div className="mt-2.5 p-3.5 rounded-2xl border border-[#ddd6fe] bg-white/95 shadow-sm">
+                <div className="mt-2.5 p-3.5 rounded-2xl border border-slate-800 bg-[#0b1120]">
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
-                    <div className="text-[11px] font-bold text-[#475569]">
+                    <div className="text-[11px] font-bold text-slate-400">
                       Set higher numbers for URLs that should receive more traffic (e.g. 70 / 30 or 50 / 30 / 20):
                     </div>
                     <button
                       type="button"
                       onClick={handleEqualizeWeights}
-                      className="px-2.5 py-1 rounded-lg border border-[#ddd6fe] bg-[#f5f3ff] text-[#6d28d9] font-extrabold text-[10.5px] cursor-pointer hover:bg-[#ede9fe]"
+                      className="px-2.5 py-1 rounded-lg border border-indigo-800 bg-indigo-950/60 text-indigo-300 font-extrabold text-[10.5px] cursor-pointer hover:bg-indigo-900/60"
                     >
                       Reset Equal Split
                     </button>
@@ -1058,10 +1058,10 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                         return (
                           <div
                             key={`${idx}_${u}`}
-                            className="flex flex-wrap items-center justify-between gap-2 bg-[#f8fafc] border border-[#e2e8f0] rounded-xl px-3 py-1.5"
+                            className="flex flex-wrap items-center justify-between gap-2 bg-[#0f172a] border border-slate-800 rounded-xl px-3 py-1.5"
                           >
-                            <div className="min-w-0 flex-1 font-mono-code text-[11px] text-[#334155] truncate">
-                              <span className="font-extrabold text-[#6d28d9] mr-1.5">#{idx + 1}</span>
+                            <div className="min-w-0 flex-1 font-mono-code text-[11px] text-slate-300 truncate">
+                              <span className="font-extrabold text-indigo-400 mr-1.5">#{idx + 1}</span>
                               {u}
                             </div>
                             <div className="flex items-center gap-1.5 shrink-0">
@@ -1077,9 +1077,9 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                                   );
                                   setUrlWeights((prev) => ({ ...prev, [u]: nextVal }));
                                 }}
-                                className="w-16 px-2 py-1 border border-[#c4b5fd] rounded-lg text-center font-black text-xs text-[#4c1d95] bg-white outline-none focus:border-[#7c3aed]"
+                                className="w-16 px-2 py-1 border border-slate-700 rounded-lg text-center font-black text-xs text-slate-100 bg-[#0b1120] outline-none focus:border-indigo-500"
                               />
-                              <span className="min-w-[42px] text-right font-extrabold text-[11px] text-[#7c3aed]">
+                              <span className="min-w-[42px] text-right font-extrabold text-[11px] text-indigo-400 tabular-nums">
                                 {pct}%
                               </span>
                             </div>
@@ -1098,7 +1098,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
             <button
               type="button"
               onClick={() => setShowTargeting((v) => !v)}
-              className="w-full flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-xl border border-[#c7d2fe] bg-gradient-to-r from-[#eef2ff]/90 via-[#f5f3ff]/90 to-[#fffbeb]/90 text-[#3730a3] font-extrabold text-xs cursor-pointer hover:brightness-98 transition-all"
+              className="w-full flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-xl border border-slate-700 bg-[#0b1120] text-slate-200 font-extrabold text-xs cursor-pointer hover:bg-slate-800/80 transition-all"
             >
               <span>
                 🎯 Geo, Device, Breakout, Auto UTM &amp; FB Safe Shield{' '}
@@ -1113,7 +1113,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                     utmConfig.enabled ? ' • 🏷️ UTM ON' : ''
                   }${blockBots ? ' • 🛡️ Shield ON' : ''})`}
               </span>
-              <span>{showTargeting ? '▲ Hide Rules' : '▼ Optional Rules'}</span>
+              <span className="text-indigo-400">{showTargeting ? '▲ Hide Rules' : '▼ Optional Rules'}</span>
             </button>
 
             {showTargeting && (
@@ -1151,7 +1151,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder="Optional note (e.g. Campaign note)..."
-              className="flex-1 min-w-[220px] px-4 py-3 border-2 border-[#fecdd3] rounded-xl text-[13px] font-medium bg-[#fff1f2]/50 text-[#0f172a] placeholder:text-[#64748b] outline-none focus:border-[#e11d48] focus:bg-white focus:ring-4 focus:ring-[#e11d48]/15 transition-all"
+              className="flex-1 min-w-[220px] px-4 py-3 border border-slate-700 rounded-xl text-[13px] font-medium bg-[#0b1120] text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 transition-all"
             />
             <button
               type="submit"
@@ -1170,17 +1170,17 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
 
       {/* REAL VISITOR ANALYTICS: 7-DAY CLICK CHART + DEVICE & COUNTRY BREAKDOWN */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 mb-[22px]">
-        <div className="lg:col-span-7 bg-white border border-[#e2e8f0] rounded-[22px] p-[22px] shadow-[0_4px_16px_rgba(15,23,42,0.03)]">
+        <div className="lg:col-span-7 bg-[#0f172a] border border-slate-800 rounded-[22px] p-[22px] shadow-[0_8px_24px_rgba(0,0,0,0.3)]">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
             <div>
-              <h3 className="text-[16px] font-black text-[#0f172a]">
+              <h3 className="text-[16px] font-black text-slate-50">
                 📊 7-Day Real Click Analytics
               </h3>
-              <p className="text-[11px] text-[#64748b]">
+              <p className="text-[11px] text-slate-400">
                 Daily redirect volume across your active short links
               </p>
             </div>
-            <span className="bg-[#f5f3ff] text-[#6d28d9] border border-[#e9d5ff] px-2.5 py-1 rounded-full text-[10.5px] font-extrabold">
+            <span className="bg-indigo-950/60 text-indigo-300 border border-indigo-800/70 px-2.5 py-1 rounded-full text-[10.5px] font-extrabold tabular-nums">
               Last 7 Days:{' '}
               {(analytics.last7Days || []).reduce((s, d) => s + (d.clicks || 0), 0)} clicks
             </span>
@@ -1195,11 +1195,11 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
             >
               <defs>
                 <linearGradient id="lpBarGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#9333ea" />
+                  <stop offset="0%" stopColor="#818cf8" />
                   <stop offset="100%" stopColor="#ec4899" />
                 </linearGradient>
               </defs>
-              <line x1="12" y1="115" x2="408" y2="115" stroke="#e2e8f0" strokeWidth="1.5" />
+              <line x1="12" y1="115" x2="408" y2="115" stroke="#1e293b" strokeWidth="1.5" />
               {(analytics.last7Days || []).map((pt, idx) => {
                 const slotW = 400 / 7;
                 const barW = 28;
@@ -1215,7 +1215,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                       width={barW}
                       height={barH}
                       rx="6"
-                      fill={pt.clicks > 0 ? 'url(#lpBarGrad)' : '#e2e8f0'}
+                      fill={pt.clicks > 0 ? 'url(#lpBarGrad)' : '#1e293b'}
                     />
                     <text
                       x={x + barW / 2}
@@ -1223,7 +1223,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                       textAnchor="middle"
                       fontSize="10"
                       fontWeight="800"
-                      fill={pt.clicks > 0 ? '#0f172a' : '#94a3b8'}
+                      fill={pt.clicks > 0 ? '#f8fafc' : '#64748b'}
                     >
                       {pt.clicks}
                     </text>
@@ -1233,7 +1233,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                       textAnchor="middle"
                       fontSize="9.5"
                       fontWeight="700"
-                      fill="#64748b"
+                      fill="#94a3b8"
                     >
                       {pt.label}
                     </text>
@@ -1244,27 +1244,27 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
           </div>
         </div>
 
-        <div className="lg:col-span-5 bg-white border border-[#e2e8f0] rounded-[22px] p-[22px] shadow-[0_4px_16px_rgba(15,23,42,0.03)] flex flex-col justify-between gap-4">
+        <div className="lg:col-span-5 bg-[#0f172a] border border-slate-800 rounded-[22px] p-[22px] shadow-[0_8px_24px_rgba(0,0,0,0.3)] flex flex-col justify-between gap-4">
           <div>
-            <h3 className="text-[16px] font-black text-[#0f172a] mb-1">
+            <h3 className="text-[16px] font-black text-slate-50 mb-1">
               📱 Device &amp; 🌍 Top Countries
             </h3>
-            <p className="text-[11px] text-[#64748b] mb-3">
+            <p className="text-[11px] text-slate-400 mb-3">
               Live User-Agent &amp; IP/Header visitor detection
             </p>
 
             {/* Device split */}
-            <div className="bg-[#f8fafc] border border-[#e2e8f0] rounded-2xl p-3.5 mb-3">
-              <div className="flex justify-between text-[11.5px] font-extrabold mb-2">
-                <span className="text-[#7c3aed]">
+            <div className="bg-[#0b1120] border border-slate-800 rounded-2xl p-3.5 mb-3">
+              <div className="flex justify-between text-[11.5px] font-extrabold mb-2 tabular-nums">
+                <span className="text-indigo-400">
                   📱 Mobile: {analytics.devices?.mobile || 0} ({mobilePct}%)
                 </span>
-                <span className="text-[#059669]">
+                <span className="text-emerald-400">
                   🖥 Desktop: {analytics.devices?.desktop || 0} ({desktopPct}%)
                 </span>
               </div>
               <svg viewBox="0 0 300 12" className="w-full h-3 rounded-full overflow-hidden mb-2.5">
-                <rect x="0" y="0" width="300" height="12" rx="6" fill="#e2e8f0" />
+                <rect x="0" y="0" width="300" height="12" rx="6" fill="#1e293b" />
                 {totalDeviceClicks > 0 && (
                   <>
                     <rect
@@ -1272,7 +1272,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                       y="0"
                       width={Math.round((mobilePct / 100) * 300)}
                       height="12"
-                      fill="#7c3aed"
+                      fill="#818cf8"
                     />
                     <rect
                       x={Math.round((mobilePct / 100) * 300)}
@@ -1285,25 +1285,25 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                 )}
               </svg>
               <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] font-bold">
-                <span className="bg-white border border-[#e2e8f0] px-2 py-0.5 rounded-md text-[#047857]">
+                <span className="bg-slate-900 border border-slate-800 px-2 py-0.5 rounded-md text-emerald-400">
                   🤖 Android: {analytics.devices?.android || 0}
                 </span>
-                <span className="bg-white border border-[#e2e8f0] px-2 py-0.5 rounded-md text-[#1e293b]">
+                <span className="bg-slate-900 border border-slate-800 px-2 py-0.5 rounded-md text-slate-200">
                   🍎 iOS: {analytics.devices?.ios || 0}
                 </span>
-                <span className="bg-[#fffbeb] border border-[#fde68a] px-2 py-0.5 rounded-md text-[#92400e]">
+                <span className="bg-amber-950/60 border border-amber-800/70 px-2 py-0.5 rounded-md text-amber-300">
                   🛡️ Bots Blocked: {analytics.botsBlocked || 0}
                 </span>
               </div>
               {Array.isArray(analytics.browsers) && analytics.browsers.length > 0 && (
-                <div className="mt-2 pt-2 border-t border-[#e2e8f0] flex flex-wrap items-center gap-1.5 text-[10.5px]">
-                  <span className="font-extrabold text-[#64748b] uppercase text-[9.5px]">
+                <div className="mt-2 pt-2 border-t border-slate-800 flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                  <span className="font-extrabold text-slate-400 uppercase text-[9.5px]">
                     Browsers:
                   </span>
                   {analytics.browsers.map((b) => (
                     <span
                       key={b.browser}
-                      className="bg-white border border-[#e2e8f0] px-2 py-0.5 rounded-md font-bold text-[#334155]"
+                      className="bg-slate-900 border border-slate-800 px-2 py-0.5 rounded-md font-bold text-slate-300"
                     >
                       {b.browser}: {b.clicks}
                     </span>
@@ -1315,11 +1315,11 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
 
           {/* Country list */}
           <div>
-            <div className="text-[11px] font-extrabold uppercase text-[#64748b] mb-2">
+            <div className="text-[11px] font-extrabold uppercase text-slate-400 mb-2">
               Top Visitor Locations
             </div>
             {(analytics.topCountries || []).length === 0 ? (
-              <div className="text-xs text-[#94a3b8] bg-[#f8fafc] border border-dashed border-[#cbd5e1] rounded-xl p-3 text-center">
+              <div className="text-xs text-slate-400 bg-[#0b1120] border border-dashed border-slate-700 rounded-xl p-3 text-center">
                 No visitor traffic recorded yet. Open any short link to see real Geo &amp; Device
                 stats.
               </div>
@@ -1338,10 +1338,10 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                     return (
                       <span
                         key={c.country}
-                        className="inline-flex items-center gap-1.5 bg-[#f8fafc] border border-[#e2e8f0] px-2.5 py-1.5 rounded-xl text-[11.5px] font-bold text-[#0f172a]"
+                        className="inline-flex items-center gap-1.5 bg-[#0b1120] border border-slate-800 px-2.5 py-1.5 rounded-xl text-[11.5px] font-bold text-slate-100"
                       >
                         <span>{c.country}</span>
-                        <span className="bg-[#f3e8ff] text-[#6d28d9] px-1.5 py-0.5 rounded-md text-[10px] font-black tabular-nums">
+                        <span className="bg-indigo-950/70 text-indigo-300 px-1.5 py-0.5 rounded-md text-[10px] font-black tabular-nums">
                           {c.clicks} ({pct}%)
                         </span>
                       </span>
@@ -1356,17 +1356,17 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
 
       {/* BROKEN DESTINATION URL ALERT */}
       {brokenLinksList.length > 0 && (
-        <div className="bg-[#fef2f2] border border-[#fca5a5] rounded-[20px] p-4 mb-[22px] shadow-[0_6px_16px_rgba(220,38,38,0.08)]">
+        <div className="bg-red-950/45 border border-red-800/80 rounded-[20px] p-4 mb-[22px] shadow-[0_6px_16px_rgba(0,0,0,0.3)]">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
             <div className="flex items-center gap-2">
-              <span className="w-7 h-7 rounded-lg bg-[#dc2626] text-white font-black text-xs flex items-center justify-center">
+              <span className="w-7 h-7 rounded-lg bg-red-600 text-white font-black text-xs flex items-center justify-center">
                 !
               </span>
               <div>
-                <div className="text-[14px] font-black text-[#991b1b]">
+                <div className="text-[14px] font-black text-red-200">
                   ⚠ {brokenLinksList.length} Link(s) Have Broken / Disabled Destination URLs
                 </div>
-                <div className="text-[11px] text-[#b91c1c]">
+                <div className="text-[11px] text-red-300/90">
                   Visitors are automatically redirected to working backup URLs. Click Edit &amp;
                   Replace to fix any broken URL.
                 </div>
@@ -1381,17 +1381,17 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
               return (
                 <div
                   key={bl.id}
-                  className="bg-white/95 border border-[#fecaca] rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs"
+                  className="bg-[#140c10] border border-red-900/70 rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs"
                 >
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono-code font-black text-[#6d28d9]">
+                      <span className="font-mono-code font-black text-indigo-300">
                         /{bl.shortKey}
                       </span>
-                      <span className="bg-[#ecfdf5] text-[#047857] border border-[#a7f3d0] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
+                      <span className="bg-emerald-950/60 text-emerald-300 border border-emerald-800/70 px-2 py-0.5 rounded-full text-[10px] font-extrabold">
                         ✓ {healthyRem}/{totalPool} Healthy Active
                       </span>
-                      <span className="bg-[#fee2e2] text-[#dc2626] border border-[#fca5a5] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
+                      <span className="bg-red-950/80 text-red-300 border border-red-800/70 px-2 py-0.5 rounded-full text-[10px] font-extrabold">
                         ✕ {brokenItems.length} Broken / Disabled
                       </span>
                     </div>
@@ -1399,7 +1399,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                       {brokenItems.map((bUrl) => (
                         <span
                           key={bUrl}
-                          className="font-mono-code text-[10.5px] font-bold text-[#dc2626] bg-[#fef2f2] border border-[#fca5a5] px-2 py-0.5 rounded-lg break-all"
+                          className="font-mono-code text-[10.5px] font-bold text-red-300 bg-red-950/70 border border-red-800/80 px-2 py-0.5 rounded-lg break-all"
                         >
                           ✕ {bUrl} ({bl.urlHealth?.[bUrl]?.reason || 'Disabled / Unreachable'})
                         </span>
@@ -1409,7 +1409,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                   <button
                     type="button"
                     onClick={() => onEditItem(bl)}
-                    className="px-3.5 py-2 rounded-lg bg-[#dc2626] text-white font-extrabold text-[11px] cursor-pointer hover:opacity-90 whitespace-nowrap"
+                    className="px-3.5 py-2 rounded-lg bg-red-600 text-white font-extrabold text-[11px] cursor-pointer hover:bg-red-500 whitespace-nowrap"
                   >
                     Edit / Delete or Replace
                   </button>
@@ -1421,17 +1421,17 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
       )}
 
       {/* GENERATED LINKS TABLE CARD */}
-      <div className="bg-white border border-[#e2e8f0] rounded-[22px] p-[22px] mb-[22px] shadow-[0_4px_16px_rgba(15,23,42,0.03)]">
+      <div className="bg-[#0f172a] border border-slate-800 rounded-[22px] p-[22px] mb-[22px] shadow-[0_8px_24px_rgba(0,0,0,0.3)]">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div>
-            <h3 className="text-[17px] font-black text-[#0f172a]">Your Generated Links</h3>
-            <p className="text-[11.5px] text-[#64748b]">
+            <h3 className="text-[17px] font-black text-slate-50">Your Generated Links</h3>
+            <p className="text-[11.5px] text-slate-400">
               Showing {filteredLinks.length} of {myLinks.length} links • Link Rotate:{' '}
               {rotateEnabled ? 'ROTATING ON' : 'ROTATING OFF'}
             </p>
           </div>
           <div className="flex flex-wrap gap-2 items-center">
-            <div className="inline-flex flex-wrap items-center gap-0.5 rounded-xl border border-[#cbd5e1] bg-[#f8fafc] p-0.5">
+            <div className="inline-flex flex-wrap items-center gap-0.5 rounded-xl border border-slate-800 bg-[#0b1120] p-0.5">
               {(
                 [
                   { id: 'auto', label: '✨ Domain Format', active: 'bg-[#4f46e5]' },
@@ -1449,7 +1449,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                   className={`px-2 py-1.5 rounded-lg text-[10.5px] font-extrabold cursor-pointer transition-all ${
                     linkFormatMode === opt.id
                       ? `${opt.active} text-white shadow-sm`
-                      : 'text-[#475569] hover:text-[#0f172a]'
+                      : 'text-slate-400 hover:text-slate-100'
                   }`}
                 >
                   {opt.label}
@@ -1460,14 +1460,14 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
               type="button"
               disabled={checkingAll || myLinks.length === 0}
               onClick={() => void handleRunCheckAll()}
-              className="px-3 py-2 rounded-lg border border-[#bae6fd] bg-[#f0f9ff] text-[#0369a1] font-extrabold text-[11px] hover:bg-[#e0f2fe] disabled:opacity-50 cursor-pointer"
+              className="px-3 py-2 rounded-lg border border-sky-800/70 bg-sky-950/60 text-sky-300 font-extrabold text-[11px] hover:bg-sky-900/60 disabled:opacity-50 cursor-pointer"
             >
               {checkingAll ? 'Checking All...' : '🔍 Check All Health'}
             </button>
             <select
               value={filterMode}
               onChange={(e) => setFilterMode(e.target.value as LinkFilter)}
-              className="px-3.5 py-2 border border-[#cbd5e1] rounded-xl text-[13px] font-bold bg-[#f8fafc] text-[#0f172a] outline-none focus:border-[#7c3aed] focus:bg-white"
+              className="px-3.5 py-2 border border-slate-700 rounded-xl text-[13px] font-bold bg-[#0b1120] text-slate-100 outline-none focus:border-indigo-500"
             >
               <option value="ALL">All Links ({myLinks.length})</option>
               <option value="BROKEN">Has Broken / Disabled ({brokenLinksList.length})</option>
@@ -1479,45 +1479,45 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search link, tag..."
-              className="w-[190px] px-3.5 py-2 border border-[#cbd5e1] rounded-xl text-[13px] bg-[#f8fafc] text-[#0f172a] outline-none focus:border-[#7c3aed] focus:bg-white"
+              className="w-[190px] px-3.5 py-2 border border-slate-700 rounded-xl text-[13px] bg-[#0b1120] text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500"
             />
             <button
               type="button"
               onClick={() => handleExport('txt')}
-              className="px-2.5 py-2 rounded-lg border border-[#7c3aed] bg-[#7c3aed] text-white font-bold text-[11px] hover:opacity-90 cursor-pointer"
+              className="px-2.5 py-2 rounded-lg border border-indigo-500 bg-indigo-600 text-white font-bold text-[11px] hover:bg-indigo-500 cursor-pointer"
             >
               TXT
             </button>
             <button
               type="button"
               onClick={() => handleExport('csv')}
-              className="px-2.5 py-2 rounded-lg border border-[#a7f3d0] bg-[#ecfdf5] text-[#047857] font-bold text-[11px] hover:bg-[#d1fae5] cursor-pointer"
+              className="px-2.5 py-2 rounded-lg border border-emerald-700/70 bg-emerald-950/60 text-emerald-300 font-bold text-[11px] hover:bg-emerald-900/60 cursor-pointer"
             >
               CSV
             </button>
           </div>
         </div>
 
-        <div className="overflow-x-auto border border-[#f1f5f9] rounded-2xl">
+        <div className="overflow-x-auto border border-slate-800 rounded-2xl">
           <table className="w-full border-collapse text-[12.5px]">
             <thead>
               <tr>
-                <th className="text-left px-3.5 py-3 bg-[#f8fafc] text-[#64748b] text-[10.5px] font-extrabold uppercase border-b border-[#e2e8f0]">
+                <th className="text-left px-3.5 py-3 bg-[#0b1120] text-slate-400 text-[10.5px] font-extrabold uppercase border-b border-slate-800">
                   Generated Link &amp; Main Destination
                 </th>
-                <th className="text-left px-3.5 py-3 bg-[#f8fafc] text-[#64748b] text-[10.5px] font-extrabold uppercase border-b border-[#e2e8f0]">
+                <th className="text-left px-3.5 py-3 bg-[#0b1120] text-slate-400 text-[10.5px] font-extrabold uppercase border-b border-slate-800">
                   Rotate Status
                 </th>
-                <th className="text-left px-3.5 py-3 bg-[#f8fafc] text-[#64748b] text-[10.5px] font-extrabold uppercase border-b border-[#e2e8f0]">
+                <th className="text-left px-3.5 py-3 bg-[#0b1120] text-slate-400 text-[10.5px] font-extrabold uppercase border-b border-slate-800">
                   Campaign Tag
                 </th>
-                <th className="text-left px-3.5 py-3 bg-[#f8fafc] text-[#64748b] text-[10.5px] font-extrabold uppercase border-b border-[#e2e8f0]">
+                <th className="text-left px-3.5 py-3 bg-[#0b1120] text-slate-400 text-[10.5px] font-extrabold uppercase border-b border-slate-800">
                   Your Clicks
                 </th>
-                <th className="text-left px-3.5 py-3 bg-[#f8fafc] text-[#64748b] text-[10.5px] font-extrabold uppercase border-b border-[#e2e8f0]">
+                <th className="text-left px-3.5 py-3 bg-[#0b1120] text-slate-400 text-[10.5px] font-extrabold uppercase border-b border-slate-800">
                   Status
                 </th>
-                <th className="text-right px-3.5 py-3 bg-[#f8fafc] text-[#64748b] text-[10.5px] font-extrabold uppercase border-b border-[#e2e8f0]">
+                <th className="text-right px-3.5 py-3 bg-[#0b1120] text-slate-400 text-[10.5px] font-extrabold uppercase border-b border-slate-800">
                   Actions
                 </th>
               </tr>
@@ -1525,8 +1525,8 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
             <tbody>
               {filteredLinks.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="text-center p-8 text-[#94a3b8]">
-                    <strong>No links found</strong>
+                  <td colSpan={6} className="text-center p-8 text-slate-400">
+                    <strong className="text-slate-200">No links found</strong>
                     <br />
                     <span className="text-[11px]">
                       Enter a main destination URL above to create a working redirect link.
@@ -1543,8 +1543,8 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                   return (
                     <tr
                       key={item.id}
-                      className={`border-b border-[#f1f5f9] last:border-b-0 ${
-                        hasBroken ? 'bg-[#fef2f2]/35' : ''
+                      className={`border-b border-slate-800/80 last:border-b-0 ${
+                        hasBroken ? 'bg-red-950/25' : 'hover:bg-slate-800/35'
                       }`}
                     >
                       <td className="px-3.5 py-3 max-w-[360px] align-middle">
@@ -1568,10 +1568,10 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                                   rel="noopener noreferrer"
                                   className={`font-mono-code font-bold text-xs break-all no-underline hover:underline ${
                                     isDirectMode
-                                      ? 'text-[#047857]'
+                                      ? 'text-emerald-400'
                                       : isTranslateMode
-                                      ? 'text-[#0369a1]'
-                                      : 'text-[#6d28d9]'
+                                      ? 'text-sky-400'
+                                      : 'text-indigo-400'
                                   }`}
                                 >
                                   {primaryShareUrl}
@@ -1579,10 +1579,10 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                                 <span
                                   className={`px-1.5 py-0.5 rounded text-[9.5px] font-extrabold border ${
                                     isDirectMode
-                                      ? 'bg-[#ecfdf5] text-[#047857] border-[#a7f3d0]'
+                                      ? 'bg-emerald-950/60 text-emerald-300 border-emerald-800/70'
                                       : isTranslateMode
-                                      ? 'bg-[#f0f9ff] text-[#0369a1] border-[#bae6fd]'
-                                      : 'bg-[#f5f3ff] text-[#6d28d9] border-[#ddd6fe]'
+                                      ? 'bg-sky-950/60 text-sky-300 border-sky-800/70'
+                                      : 'bg-indigo-950/60 text-indigo-300 border-indigo-800/70'
                                   }`}
                                 >
                                   {getDomainFormatBadgeLabel(resolvedFmt)}
@@ -1590,14 +1590,14 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                               </div>
                               <div className="mt-0.5 flex flex-wrap items-center gap-2">
                                 {item.customDomain && (
-                                  <span className="bg-[#ecfdf5] text-[#047857] border border-[#a7f3d0] px-1.5 py-0.5 rounded-md text-[10px] font-extrabold">
+                                  <span className="bg-emerald-950/60 text-emerald-300 border border-emerald-800/70 px-1.5 py-0.5 rounded-md text-[10px] font-extrabold">
                                     🌐 {item.customDomain}
                                   </span>
                                 )}
                                 <button
                                   type="button"
                                   onClick={() => onCopy(altShareUrl)}
-                                  className="text-[10px] font-bold text-[#0369a1] hover:underline cursor-pointer break-all text-left"
+                                  className="text-[10px] font-bold text-sky-400 hover:underline cursor-pointer break-all text-left"
                                 >
                                   {isDirectMode
                                     ? `Copy Wrapped (${altShareUrl})`
@@ -1607,62 +1607,62 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                             </>
                           );
                         })()}
-                        <div className="font-mono-code text-[11px] text-[#475569] mt-0.5 break-all">
+                        <div className="font-mono-code text-[11px] text-slate-300 mt-0.5 break-all">
                           Main Hit: {item.destinationUrl}
                         </div>
-                        <div className="text-[10px] text-[#94a3b8] mt-0.5 flex flex-wrap items-center gap-1.5">
+                        <div className="text-[10px] text-slate-400 mt-0.5 flex flex-wrap items-center gap-1.5">
                           <span>
                             Pool: {poolCount} URL(s) • {Math.max(0, poolCount - brokenList.length)} Healthy • {fmtDate(item.createdAt)}
                           </span>
                           {item.userEmail.toLowerCase() !== user.email.toLowerCase() && (
-                            <span className="bg-[#f1f5f9] text-[#334155] border border-[#cbd5e1] px-1.5 py-0.5 rounded-md font-bold">
+                            <span className="bg-slate-800 text-slate-200 border border-slate-700 px-1.5 py-0.5 rounded-md font-bold">
                               👤 {item.userName}
                             </span>
                           )}
                           {poolCount > 1 &&
                             item.urlWeights &&
                             Object.keys(item.urlWeights).length > 0 && (
-                              <span className="bg-[#faf5ff] text-[#7c3aed] border border-[#e9d5ff] px-1.5 py-0.5 rounded-md font-extrabold">
+                              <span className="bg-purple-950/60 text-purple-300 border border-purple-800/70 px-1.5 py-0.5 rounded-md font-extrabold">
                                 ⚖️ A/B Split
                               </span>
                             )}
                           {Array.isArray(item.geoRules) && item.geoRules.length > 0 && (
-                            <span className="bg-[#eef2ff] text-[#4338ca] border border-[#c7d2fe] px-1.5 py-0.5 rounded-md font-extrabold">
+                            <span className="bg-indigo-950/60 text-indigo-300 border border-indigo-800/70 px-1.5 py-0.5 rounded-md font-extrabold">
                               🌍 {item.geoRules.length} Geo Rule(s)
                             </span>
                           )}
                           {item.deviceRules && Object.values(item.deviceRules).some(Boolean) && (
-                            <span className="bg-[#f0f9ff] text-[#0369a1] border border-[#bae6fd] px-1.5 py-0.5 rounded-md font-extrabold">
+                            <span className="bg-sky-950/60 text-sky-300 border border-sky-800/70 px-1.5 py-0.5 rounded-md font-extrabold">
                               📱 {Object.values(item.deviceRules).filter(Boolean).length} Device Rule(s)
                             </span>
                           )}
                           {item.blockBots && (
-                            <span className="bg-[#fffbeb] text-[#92400e] border border-[#fde68a] px-1.5 py-0.5 rounded-md font-extrabold">
+                            <span className="bg-amber-950/60 text-amber-300 border border-amber-800/70 px-1.5 py-0.5 rounded-md font-extrabold">
                               🛡️ FB &amp; Bot Shield{item.botsBlocked ? ` (${item.botsBlocked} blocked)` : ''}
                             </span>
                           )}
                           {item.blockBots && item.fbBridgeEnabled !== false && (
-                            <span className="bg-[#ecfdf5] text-[#047857] border border-[#a7f3d0] px-1.5 py-0.5 rounded-md font-extrabold">
+                            <span className="bg-emerald-950/60 text-emerald-300 border border-emerald-800/70 px-1.5 py-0.5 rounded-md font-extrabold">
                               🧬 Safe Bridge
                             </span>
                           )}
                           {item.inAppBreakout && (
-                            <span className="bg-[#f0fdfa] text-[#0f766e] border border-[#99f6e4] px-1.5 py-0.5 rounded-md font-extrabold">
+                            <span className="bg-teal-950/60 text-teal-300 border border-teal-800/70 px-1.5 py-0.5 rounded-md font-extrabold">
                               🚀 Breakout
                             </span>
                           )}
                           {item.utmConfig?.enabled && (
-                            <span className="bg-[#faf5ff] text-[#6d28d9] border border-[#e9d5ff] px-1.5 py-0.5 rounded-md font-extrabold">
+                            <span className="bg-purple-950/60 text-purple-300 border border-purple-800/70 px-1.5 py-0.5 rounded-md font-extrabold">
                               🏷️ UTM
                             </span>
                           )}
                           {item.isImageCard && (
-                            <span className="bg-[#fdf2f8] text-[#be185d] border border-[#fbcfe8] px-1.5 py-0.5 rounded-md font-extrabold">
+                            <span className="bg-pink-950/60 text-pink-300 border border-pink-800/70 px-1.5 py-0.5 rounded-md font-extrabold">
                               🖼️ Image Card
                             </span>
                           )}
                           {hasBroken && (
-                            <span className="bg-[#fee2e2] text-[#dc2626] border border-[#fecaca] px-1.5 py-0.5 rounded-md font-extrabold">
+                            <span className="bg-red-950/70 text-red-300 border border-red-800/70 px-1.5 py-0.5 rounded-md font-extrabold">
                               ⚠ {brokenList.length} Disabled / Broken
                             </span>
                           )}
@@ -1686,14 +1686,14 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                                   <span
                                     key={`${item.id}_w_${uIdx}`}
                                     title={u}
-                                    className="bg-[#f8fafc] border border-[#e2e8f0] rounded-md px-1.5 py-0.5 text-[9.5px] font-bold text-[#475569]"
+                                    className="bg-[#0b1120] border border-slate-800 rounded-md px-1.5 py-0.5 text-[9.5px] font-bold text-slate-300 tabular-nums"
                                   >
                                     #{uIdx + 1}: {wPct}% ({uClicks}c)
                                   </span>
                                 );
                               })}
                               {(item.urlPool?.length || 0) > 6 && (
-                                <span className="text-[9.5px] font-bold text-[#94a3b8] px-1">
+                                <span className="text-[9.5px] font-bold text-slate-500 px-1">
                                   +{(item.urlPool?.length || 0) - 6} more
                                 </span>
                               )}
@@ -1704,7 +1704,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                             {brokenList.map((bUrl) => (
                               <div
                                 key={bUrl}
-                                className="bg-[#fef2f2] border border-[#f87171] rounded-lg px-2 py-1 text-[10.5px] font-mono-code font-bold text-[#dc2626] break-all flex items-center justify-between gap-2"
+                                className="bg-red-950/60 border border-red-800/70 rounded-lg px-2 py-1 text-[10.5px] font-mono-code font-bold text-red-300 break-all flex items-center justify-between gap-2"
                               >
                                 <span>
                                   ✕ {bUrl} ({item.urlHealth?.[bUrl]?.reason || 'Disabled / Broken'})
@@ -1720,31 +1720,31 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                           onClick={() => void onToggleItemRotate(item.id)}
                           className={`px-2.5 py-1.5 rounded-lg border font-bold text-[11px] cursor-pointer whitespace-nowrap ${
                             isRot
-                              ? 'bg-[#ecfdf5] text-[#047857] border-[#a7f3d0]'
-                              : 'bg-[#fffbeb] text-[#b45309] border-[#fde68a]'
+                              ? 'bg-emerald-950/60 text-emerald-300 border-emerald-800/70'
+                              : 'bg-amber-950/60 text-amber-300 border-amber-800/70'
                           }`}
                         >
                           {isRot ? '🔄 ROTATING ON' : '⏸ ROTATING OFF'}
                         </button>
                       </td>
                       <td className="px-3.5 py-3 align-middle">
-                        <span className="bg-[#f1f5f9] text-[#334155] px-2 py-1 rounded-lg text-[10.5px] font-bold">
+                        <span className="bg-slate-800/90 text-slate-300 border border-slate-700 px-2 py-1 rounded-lg text-[10.5px] font-bold">
                           #{item.campaignTag || 'general'}
                         </span>
                       </td>
-                      <td className="px-3.5 py-3 align-middle">
-                        <div className="text-sm font-black text-[#0f172a]">{item.clicks || 0}</div>
+                      <td className="px-3.5 py-3 align-middle tabular-nums">
+                        <div className="text-sm font-black text-slate-100">{item.clicks || 0}</div>
                         {item.lastCountry && (
-                          <div className="text-[10px] text-[#64748b]">{item.lastCountry}</div>
+                          <div className="text-[10px] text-slate-400">{item.lastCountry}</div>
                         )}
                       </td>
                       <td className="px-3.5 py-3 align-middle">
                         {hasBroken ? (
-                          <span className="bg-[#fef2f2] text-[#dc2626] border border-[#fecaca] px-2.5 py-1 rounded-full text-[10px] font-extrabold whitespace-nowrap">
+                          <span className="bg-red-950/70 text-red-300 border border-red-800/70 px-2.5 py-1 rounded-full text-[10px] font-extrabold whitespace-nowrap">
                             ● FAILOVER ({brokenList.length} BAD)
                           </span>
                         ) : (
-                          <span className="bg-[#ecfdf5] text-[#047857] border border-[#a7f3d0] px-2.5 py-1 rounded-full text-[10px] font-extrabold whitespace-nowrap">
+                          <span className="bg-emerald-950/60 text-emerald-300 border border-emerald-800/70 px-2.5 py-1 rounded-full text-[10px] font-extrabold whitespace-nowrap">
                             ● {item.status || 'ACTIVE'}
                           </span>
                         )}
@@ -1753,10 +1753,10 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                         <button
                           type="button"
                           onClick={() => onCopy(getPrimaryShareUrl(item))}
-                          className={`px-2.5 py-1.5 rounded-lg border text-white font-bold text-[11px] mr-1 cursor-pointer hover:opacity-90 ${
+                          className={`px-2.5 py-1.5 rounded-lg border text-white font-bold text-[11px] mr-1 cursor-pointer hover:brightness-110 ${
                             linkFormatMode === 'direct'
-                              ? 'border-[#059669] bg-[#059669]'
-                              : 'border-[#7c3aed] bg-[#7c3aed]'
+                              ? 'border-emerald-600 bg-emerald-600'
+                              : 'border-indigo-500 bg-indigo-600'
                           }`}
                         >
                           {linkFormatMode === 'direct' ? '⚡ Copy Direct' : 'Copy'}
@@ -1769,7 +1769,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                               ? 'Copy Search.app wrapper URL'
                               : 'Copy Direct subdomain URL (FB Fast)'
                           }
-                          className="px-2 py-1.5 rounded-lg border border-[#cbd5e1] bg-[#f8fafc] text-[#334155] font-bold text-[10.5px] mr-1 cursor-pointer hover:bg-[#f1f5f9]"
+                          className="px-2 py-1.5 rounded-lg border border-slate-700 bg-slate-800/80 text-slate-200 font-bold text-[10.5px] mr-1 cursor-pointer hover:bg-slate-800"
                         >
                           {linkFormatMode === 'direct' ? 'Search.app' : '⚡ Direct'}
                         </button>
@@ -1777,14 +1777,14 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                           type="button"
                           disabled={checkingLinkId === item.id}
                           onClick={() => void handleRunHealthCheck(item.id)}
-                          className="px-2.5 py-1.5 rounded-lg border border-[#bae6fd] bg-[#f0f9ff] text-[#0369a1] font-bold text-[11px] mr-1 cursor-pointer hover:bg-[#e0f2fe] disabled:opacity-60"
+                          className="px-2.5 py-1.5 rounded-lg border border-sky-800/70 bg-sky-950/60 text-sky-300 font-bold text-[11px] mr-1 cursor-pointer hover:bg-sky-900/60 disabled:opacity-60"
                         >
                           {checkingLinkId === item.id ? 'Checking...' : 'Check'}
                         </button>
                         <button
                           type="button"
                           onClick={() => void onHitMain(item.id)}
-                          className="px-2.5 py-1.5 rounded-lg border border-[#fed7aa] bg-[#fff7ed] text-[#c2410c] font-bold text-[11px] mr-1 cursor-pointer hover:bg-[#ffedd5]"
+                          className="px-2.5 py-1.5 rounded-lg border border-amber-800/70 bg-amber-950/60 text-amber-300 font-bold text-[11px] mr-1 cursor-pointer hover:bg-amber-900/60"
                         >
                           Hit Main
                         </button>
@@ -1793,8 +1793,8 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                           onClick={() => onEditItem(item)}
                           className={`px-2.5 py-1.5 rounded-lg border font-bold text-[11px] mr-1 cursor-pointer ${
                             hasBroken
-                              ? 'border-[#dc2626] bg-[#dc2626] text-white hover:opacity-90'
-                              : 'border-[#cbd5e1] bg-white text-[#1e293b] hover:bg-[#f1f5f9]'
+                              ? 'border-red-600 bg-red-600 text-white hover:bg-red-500'
+                              : 'border-slate-700 bg-slate-800/80 text-slate-200 hover:bg-slate-800'
                           }`}
                         >
                           {hasBroken ? 'Replace Broken' : 'Edit'}
@@ -1808,7 +1808,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                               ? 'Delete permission disabled for your team role'
                               : 'Delete link'
                           }
-                          className="px-2.5 py-1.5 rounded-lg border border-[#fecaca] bg-[#fef2f2] text-[#dc2626] font-bold text-[11px] cursor-pointer hover:bg-[#fee2e2] disabled:opacity-40 disabled:cursor-not-allowed"
+                          className="px-2.5 py-1.5 rounded-lg border border-red-900/70 bg-red-950/60 text-red-300 font-bold text-[11px] cursor-pointer hover:bg-red-900/70 disabled:opacity-40 disabled:cursor-not-allowed"
                         >
                           Del
                         </button>
@@ -1823,64 +1823,64 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
       </div>
 
       {/* LIVE TRAFFIC ACTIVITY LOG (FEATURE 6) */}
-      <div className="bg-white border border-[#e2e8f0] rounded-[22px] p-[22px] mb-[22px] shadow-[0_4px_16px_rgba(15,23,42,0.03)]">
+      <div className="bg-[#0f172a] border border-slate-800 rounded-[22px] p-[22px] mb-[22px] shadow-[0_8px_24px_rgba(0,0,0,0.3)]">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5">
           <div>
-            <h3 className="text-[17px] font-black text-[#0f172a]">
+            <h3 className="text-[17px] font-black text-slate-50">
               ⚡ Live Traffic Activity Log (Recent Hits)
             </h3>
-            <p className="text-xs text-[#64748b]">
+            <p className="text-xs text-slate-400">
               Real-time log of latest clicks showing Country, Device, Target URL &amp; Failover
               status
             </p>
           </div>
-          <span className="bg-[#ecfdf5] text-[#047857] border border-[#a7f3d0] px-2.5 py-1 rounded-full text-[10.5px] font-extrabold">
+          <span className="bg-emerald-950/60 text-emerald-300 border border-emerald-800/70 px-2.5 py-1 rounded-full text-[10.5px] font-extrabold tabular-nums">
             ● {recentHits.length} Recent Hit(s)
           </span>
         </div>
 
         {recentHits.length === 0 ? (
-          <div className="text-xs text-[#94a3b8] bg-[#f8fafc] border border-dashed border-[#cbd5e1] rounded-2xl p-6 text-center">
+          <div className="text-xs text-slate-400 bg-[#0b1120] border border-dashed border-slate-700 rounded-2xl p-6 text-center">
             No live visitor clicks logged yet. Share or test any link to see real-time hit logs.
           </div>
         ) : (
-          <div className="overflow-x-auto border border-[#f1f5f9] rounded-2xl">
+          <div className="overflow-x-auto border border-slate-800 rounded-2xl">
             <table className="w-full border-collapse text-[12px]">
               <thead>
                 <tr>
-                  <th className="text-left px-3.5 py-2.5 bg-[#f8fafc] text-[#64748b] text-[10.5px] font-extrabold uppercase border-b border-[#e2e8f0]">
+                  <th className="text-left px-3.5 py-2.5 bg-[#0b1120] text-slate-400 text-[10.5px] font-extrabold uppercase border-b border-slate-800">
                     Time
                   </th>
-                  <th className="text-left px-3.5 py-2.5 bg-[#f8fafc] text-[#64748b] text-[10.5px] font-extrabold uppercase border-b border-[#e2e8f0]">
+                  <th className="text-left px-3.5 py-2.5 bg-[#0b1120] text-slate-400 text-[10.5px] font-extrabold uppercase border-b border-slate-800">
                     Short Link
                   </th>
-                  <th className="text-left px-3.5 py-2.5 bg-[#f8fafc] text-[#64748b] text-[10.5px] font-extrabold uppercase border-b border-[#e2e8f0]">
+                  <th className="text-left px-3.5 py-2.5 bg-[#0b1120] text-slate-400 text-[10.5px] font-extrabold uppercase border-b border-slate-800">
                     Country &amp; Device
                   </th>
-                  <th className="text-left px-3.5 py-2.5 bg-[#f8fafc] text-[#64748b] text-[10.5px] font-extrabold uppercase border-b border-[#e2e8f0]">
+                  <th className="text-left px-3.5 py-2.5 bg-[#0b1120] text-slate-400 text-[10.5px] font-extrabold uppercase border-b border-slate-800">
                     Routed Destination
                   </th>
-                  <th className="text-right px-3.5 py-2.5 bg-[#f8fafc] text-[#64748b] text-[10.5px] font-extrabold uppercase border-b border-[#e2e8f0]">
+                  <th className="text-right px-3.5 py-2.5 bg-[#0b1120] text-slate-400 text-[10.5px] font-extrabold uppercase border-b border-slate-800">
                     Status
                   </th>
                 </tr>
               </thead>
               <tbody>
                 {recentHits.map((hit) => (
-                  <tr key={hit.id} className="border-b border-[#f1f5f9] last:border-b-0">
-                    <td className="px-3.5 py-2.5 text-[#64748b] whitespace-nowrap">
+                  <tr key={hit.id} className="border-b border-slate-800/80 last:border-b-0 hover:bg-slate-800/35">
+                    <td className="px-3.5 py-2.5 text-slate-400 whitespace-nowrap tabular-nums">
                       {new Date(hit.timestamp).toLocaleTimeString([], {
                         hour: '2-digit',
                         minute: '2-digit',
                         second: '2-digit',
                       })}
                     </td>
-                    <td className="px-3.5 py-2.5 font-mono-code font-bold text-[#6d28d9] whitespace-nowrap">
+                    <td className="px-3.5 py-2.5 font-mono-code font-bold text-indigo-300 whitespace-nowrap">
                       /{hit.shortKey}
                     </td>
                     <td className="px-3.5 py-2.5 whitespace-nowrap">
-                      <span className="font-bold text-[#0f172a] mr-1.5">{hit.country}</span>
-                      <span className="bg-[#f1f5f9] text-[#475569] px-1.5 py-0.5 rounded text-[10px] font-extrabold uppercase mr-1">
+                      <span className="font-bold text-slate-100 mr-1.5">{hit.country}</span>
+                      <span className="bg-slate-800 text-slate-300 border border-slate-700 px-1.5 py-0.5 rounded text-[10px] font-extrabold uppercase mr-1">
                         {hit.os === 'android'
                           ? '🤖 Android'
                           : hit.os === 'ios'
@@ -1890,48 +1890,48 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                           : '🖥 Desktop'}
                       </span>
                       {hit.browser && (
-                        <span className="bg-[#eef2ff] text-[#4338ca] px-1.5 py-0.5 rounded text-[10px] font-bold">
+                        <span className="bg-indigo-950/60 text-indigo-300 border border-indigo-800/70 px-1.5 py-0.5 rounded text-[10px] font-bold">
                           {hit.browser}
                         </span>
                       )}
                     </td>
-                    <td className="px-3.5 py-2.5 font-mono-code text-[11px] text-[#334155] max-w-[300px] truncate">
+                    <td className="px-3.5 py-2.5 font-mono-code text-[11px] text-slate-300 max-w-[300px] truncate">
                       {hit.targetUrl}
                     </td>
                     <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
                       <div className="inline-flex flex-wrap items-center justify-end gap-1">
                         {hit.inAppBreakoutUsed && (
-                          <span className="bg-[#f0fdfa] text-[#0f766e] border border-[#99f6e4] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
+                          <span className="bg-teal-950/60 text-teal-300 border border-teal-800/70 px-2 py-0.5 rounded-full text-[10px] font-extrabold">
                             🚀 Breakout
                           </span>
                         )}
                         {hit.utmApplied && (
-                          <span className="bg-[#faf5ff] text-[#6d28d9] border border-[#e9d5ff] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
+                          <span className="bg-purple-950/60 text-purple-300 border border-purple-800/70 px-2 py-0.5 rounded-full text-[10px] font-extrabold">
                             🏷️ UTM
                           </span>
                         )}
                         {hit.routeSource === 'bot_blocked' ? (
-                          <span className="bg-[#fef2f2] text-[#dc2626] border border-[#fecaca] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
+                          <span className="bg-red-950/70 text-red-300 border border-red-800/70 px-2 py-0.5 rounded-full text-[10px] font-extrabold">
                             🛡️ Bot Blocked
                           </span>
                         ) : hit.routeSource === 'geo' ? (
-                          <span className="bg-[#eef2ff] text-[#4338ca] border border-[#c7d2fe] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
+                          <span className="bg-indigo-950/60 text-indigo-300 border border-indigo-800/70 px-2 py-0.5 rounded-full text-[10px] font-extrabold">
                             🌍 Geo: {hit.routeDetail}
                           </span>
                         ) : hit.routeSource === 'device' ? (
-                          <span className="bg-[#f0f9ff] text-[#0369a1] border border-[#bae6fd] px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase">
+                          <span className="bg-sky-950/60 text-sky-300 border border-sky-800/70 px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase">
                             📱 {hit.routeDetail}
                           </span>
                         ) : hit.failoverUsed ? (
-                          <span className="bg-[#fffbeb] text-[#b45309] border border-[#fde68a] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
+                          <span className="bg-amber-950/60 text-amber-300 border border-amber-800/70 px-2 py-0.5 rounded-full text-[10px] font-extrabold">
                             ⚡ Failover Switch
                           </span>
                         ) : hit.routeSource === 'pool' && hit.routeDetail === 'split' ? (
-                          <span className="bg-[#faf5ff] text-[#7c3aed] border border-[#ddd6fe] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
+                          <span className="bg-purple-950/60 text-purple-300 border border-purple-800/70 px-2 py-0.5 rounded-full text-[10px] font-extrabold">
                             ⚖️ A/B Split
                           </span>
                         ) : (
-                          <span className="bg-[#ecfdf5] text-[#047857] border border-[#a7f3d0] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
+                          <span className="bg-emerald-950/60 text-emerald-300 border border-emerald-800/70 px-2 py-0.5 rounded-full text-[10px] font-extrabold">
                             ● OK
                           </span>
                         )}

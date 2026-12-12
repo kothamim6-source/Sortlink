@@ -268,22 +268,22 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
   return (
     <div className="space-y-3.5">
       {/* 1. GEO-TARGETING RULES */}
-      <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+      <div className="rounded-xl border border-slate-800 bg-[#0b1120] p-4 space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="flex items-start gap-2.5 min-w-0">
-            <div className="w-7 h-7 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-700 shrink-0 mt-0.5">
+            <div className="w-7 h-7 rounded-lg bg-[#0f172a] border border-slate-700 flex items-center justify-center text-indigo-400 shrink-0 mt-0.5">
               <Globe className="w-4 h-4" />
             </div>
             <div>
-              <div className="text-xs font-semibold text-slate-900">
+              <div className="text-xs font-semibold text-slate-100">
                 Country Geo-Targeting (Priority 1)
               </div>
-              <div className="text-[11.5px] text-slate-500 mt-0.5">
+              <div className="text-[11.5px] text-slate-400 mt-0.5">
                 Route visitors from specific countries to dedicated URLs (falls back to main pool if unreachable).
               </div>
             </div>
           </div>
-          <span className="text-[11px] font-semibold text-slate-600 tabular-nums shrink-0">
+          <span className="text-[11px] font-semibold text-slate-400 tabular-nums shrink-0">
             {geoRules.length} rule{geoRules.length === 1 ? '' : 's'}
           </span>
         </div>
@@ -293,7 +293,7 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
             <select
               value={selectedCountry}
               onChange={(e) => setSelectedCountry(e.target.value)}
-              className="flex-1 sm:flex-none px-3 py-2 border border-slate-200 rounded-xl text-xs font-medium bg-white text-slate-900 outline-none focus:border-indigo-500"
+              className="flex-1 sm:flex-none px-3 py-2 border border-slate-700 rounded-xl text-xs font-medium bg-[#0f172a] text-slate-100 outline-none focus:border-indigo-500"
             >
               {POPULAR_COUNTRIES.map((c) => (
                 <option key={c.code} value={c.code}>
@@ -310,7 +310,7 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
                 value={customCountry}
                 onChange={(e) => setCustomCountry(e.target.value.toUpperCase())}
                 placeholder="MX"
-                className="w-20 px-2.5 py-2 border border-slate-200 rounded-xl text-xs font-mono-code font-semibold uppercase bg-white text-slate-900 outline-none focus:border-indigo-500"
+                className="w-20 px-2.5 py-2 border border-slate-700 rounded-xl text-xs font-mono-code font-semibold uppercase bg-[#0f172a] text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500"
               />
             )}
           </div>
@@ -327,13 +327,13 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
                 }
               }}
               placeholder="https://country-specific-offer.com"
-              className="flex-1 min-w-0 font-mono-code px-3 py-2 border border-slate-200 rounded-xl text-xs bg-white text-slate-900 placeholder:text-slate-400 outline-none focus:border-indigo-500"
+              className="flex-1 min-w-0 font-mono-code px-3 py-2 border border-slate-700 rounded-xl text-xs bg-[#0f172a] text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500"
             />
 
             <button
               type="button"
               onClick={handleAddGeoRule}
-              className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-slate-900 text-white font-semibold text-xs cursor-pointer hover:bg-slate-800 whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-indigo-600 text-white font-semibold text-xs cursor-pointer hover:bg-indigo-500 whitespace-nowrap shrink-0"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Add</span>
@@ -342,7 +342,7 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
         </div>
 
         {geoRules.length > 0 && (
-          <div className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white overflow-hidden">
+          <div className="divide-y divide-slate-800 rounded-xl border border-slate-800 bg-[#0f172a] overflow-hidden">
             {geoRules.map((rule) => {
               const bad = isUrlBroken(rule.url);
               const reason = urlHealth[rule.url.trim()]?.reason;
@@ -350,15 +350,15 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
                 <div
                   key={rule.countryCode}
                   className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-xs ${
-                    bad ? 'bg-red-50/70 text-red-900' : 'text-slate-900'
+                    bad ? 'bg-red-950/35 text-red-200' : 'text-slate-100'
                   }`}
                 >
                   <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
-                    <span className="font-semibold text-[11.5px] text-slate-800 whitespace-nowrap">
+                    <span className="font-semibold text-[11.5px] text-slate-200 whitespace-nowrap">
                       {formatCountryBadge(rule.countryCode)}
                     </span>
-                    <span className="text-slate-300">·</span>
-                    <span className="font-mono-code text-[11.5px] break-all text-slate-700">
+                    <span className="text-slate-600">·</span>
+                    <span className="font-mono-code text-[11.5px] break-all text-slate-300">
                       {rule.url}
                     </span>
                     {bad && (
@@ -371,7 +371,7 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
                   <button
                     type="button"
                     onClick={() => handleRemoveGeoRule(rule.countryCode)}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-red-600 hover:bg-red-50 font-medium text-[11px] cursor-pointer"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-red-400 hover:bg-red-950/60 font-medium text-[11px] cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     <span>Remove</span>
@@ -384,16 +384,16 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
       </div>
 
       {/* 2. DEVICE TARGETING RULES */}
-      <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+      <div className="rounded-xl border border-slate-800 bg-[#0b1120] p-4 space-y-3">
         <div className="flex items-start gap-2.5">
-          <div className="w-7 h-7 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-700 shrink-0 mt-0.5">
+          <div className="w-7 h-7 rounded-lg bg-[#0f172a] border border-slate-700 flex items-center justify-center text-indigo-400 shrink-0 mt-0.5">
             <Monitor className="w-4 h-4" />
           </div>
           <div>
-            <div className="text-xs font-semibold text-slate-900">
+            <div className="text-xs font-semibold text-slate-100">
               Device &amp; OS Targeting (Priority 2)
             </div>
-            <div className="text-[11.5px] text-slate-500 mt-0.5">
+            <div className="text-[11.5px] text-slate-400 mt-0.5">
               Optional URLs per operating system before falling back to the main pool.
             </div>
           </div>
@@ -423,19 +423,19 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
             const bad = isUrlBroken(val);
             return (
               <div key={dev.key}>
-                <label className="flex items-center justify-between text-[11px] font-medium text-slate-700 mb-1">
+                <label className="flex items-center justify-between text-[11px] font-medium text-slate-300 mb-1">
                   <span>{dev.label}</span>
-                  {bad && <span className="text-red-600 font-semibold">Broken</span>}
+                  {bad && <span className="text-red-400 font-semibold">Broken</span>}
                 </label>
                 <input
                   type="text"
                   value={val}
                   onChange={(e) => handleDeviceChange(dev.key, e.target.value)}
                   placeholder={dev.placeholder}
-                  className={`w-full font-mono-code px-3 py-2 border rounded-xl text-[11.5px] bg-white outline-none ${
+                  className={`w-full font-mono-code px-3 py-2 border rounded-xl text-[11.5px] bg-[#0f172a] outline-none ${
                     bad
-                      ? 'border-red-400 text-red-800 font-medium'
-                      : 'border-slate-200 text-slate-900 placeholder:text-slate-400 focus:border-indigo-500'
+                      ? 'border-red-500 text-red-300 font-medium'
+                      : 'border-slate-700 text-slate-100 placeholder:text-slate-500 focus:border-indigo-500'
                   }`}
                 />
               </div>
@@ -446,17 +446,17 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
 
       {/* 3. IN-APP BROWSER BREAKOUT */}
       {onChangeInAppBreakout && (
-        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+        <div className="rounded-xl border border-slate-800 bg-[#0b1120] p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-start gap-2.5 min-w-0 flex-1">
-              <div className="w-7 h-7 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-700 shrink-0 mt-0.5">
+              <div className="w-7 h-7 rounded-lg bg-[#0f172a] border border-slate-700 flex items-center justify-center text-indigo-400 shrink-0 mt-0.5">
                 <Smartphone className="w-4 h-4" />
               </div>
               <div className="min-w-0">
-                <div className="text-xs font-semibold text-slate-900">
+                <div className="text-xs font-semibold text-slate-100">
                   In-App Browser Breakout (FB / IG / TikTok → Chrome / Safari)
                 </div>
-                <div className="text-[11.5px] text-slate-500 mt-0.5 leading-relaxed">
+                <div className="text-[11.5px] text-slate-400 mt-0.5 leading-relaxed">
                   Escapes in-app WebViews and opens the link in Chrome (Android) or Safari (iOS)
                   for cleaner logins and conversions.
                 </div>
@@ -467,8 +467,8 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
               onClick={() => onChangeInAppBreakout(!inAppBreakout)}
               className={`px-3.5 py-2 rounded-xl font-semibold text-xs border cursor-pointer transition-colors whitespace-nowrap ${
                 inAppBreakout
-                  ? 'bg-emerald-700 text-white border-emerald-700 hover:bg-emerald-800'
-                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                  ? 'bg-emerald-600 text-white border-emerald-500 hover:bg-emerald-500'
+                  : 'bg-[#0f172a] text-slate-300 border-slate-700 hover:bg-slate-800'
               }`}
             >
               {inAppBreakout ? 'Breakout: ON' : 'Breakout: OFF'}
@@ -479,19 +479,19 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
 
       {/* 4. AUTO UTM BUILDER WITH MACROS */}
       {onChangeUtmConfig && (
-        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+        <div className="rounded-xl border border-slate-800 bg-[#0b1120] p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-start gap-2.5 min-w-0 flex-1">
-              <div className="w-7 h-7 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-700 shrink-0 mt-0.5">
+              <div className="w-7 h-7 rounded-lg bg-[#0f172a] border border-slate-700 flex items-center justify-center text-indigo-400 shrink-0 mt-0.5">
                 <Tag className="w-4 h-4" />
               </div>
               <div className="min-w-0">
-                <div className="text-xs font-semibold text-slate-900">
+                <div className="text-xs font-semibold text-slate-100">
                   Auto UTM Builder &amp; Dynamic Macros
                 </div>
-                <div className="text-[11.5px] text-slate-500 mt-0.5">
-                  Automatically appends <code className="font-mono-code">utm_source</code>,{' '}
-                  <code className="font-mono-code">utm_medium</code>, and live visitor tokens on
+                <div className="text-[11.5px] text-slate-400 mt-0.5">
+                  Automatically appends <code className="font-mono-code text-indigo-300">utm_source</code>,{' '}
+                  <code className="font-mono-code text-indigo-300">utm_medium</code>, and live visitor tokens on
                   every redirect.
                 </div>
               </div>
@@ -501,8 +501,8 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
               onClick={() => updateUtm({ enabled: !activeUtm.enabled })}
               className={`px-3.5 py-2 rounded-xl font-semibold text-xs border cursor-pointer transition-colors whitespace-nowrap ${
                 activeUtm.enabled
-                  ? 'bg-slate-900 text-white border-slate-900 hover:bg-slate-800'
-                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                  ? 'bg-indigo-600 text-white border-indigo-500 hover:bg-indigo-500'
+                  : 'bg-[#0f172a] text-slate-300 border-slate-700 hover:bg-slate-800'
               }`}
             >
               {activeUtm.enabled ? 'Auto UTM: ON' : 'Auto UTM: OFF'}
@@ -510,10 +510,10 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
           </div>
 
           {activeUtm.enabled && (
-            <div className="mt-3.5 pt-3.5 border-t border-slate-200 space-y-3">
+            <div className="mt-3.5 pt-3.5 border-t border-slate-800 space-y-3">
               {/* Presets */}
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] font-medium text-slate-500 mr-1">Presets:</span>
+                <span className="text-[11px] font-medium text-slate-400 mr-1">Presets:</span>
                 {UTM_PRESETS.map((preset) => (
                   <button
                     key={preset.label}
@@ -527,7 +527,7 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
                         utmContent: preset.content,
                       })
                     }
-                    className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-slate-700 font-medium text-[11px] hover:bg-slate-100 cursor-pointer"
+                    className="px-2.5 py-1 rounded-lg border border-slate-700 bg-[#0f172a] text-slate-200 font-medium text-[11px] hover:bg-slate-800 cursor-pointer"
                   >
                     {preset.label}
                   </button>
@@ -566,7 +566,7 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
                   ] as const
                 ).map((field) => (
                   <div key={field.key}>
-                    <label className="block text-[11px] font-medium text-slate-700 mb-1 font-mono-code">
+                    <label className="block text-[11px] font-medium text-slate-300 mb-1 font-mono-code">
                       {field.label}
                     </label>
                     <input
@@ -575,10 +575,10 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
                       onFocus={() => setFocusedUtmField(field.key)}
                       onChange={(e) => updateUtm({ [field.key]: e.target.value })}
                       placeholder={field.placeholder}
-                      className={`w-full font-mono-code px-2.5 py-2 border rounded-xl text-[11.5px] bg-white text-slate-900 outline-none ${
+                      className={`w-full font-mono-code px-2.5 py-2 border rounded-xl text-[11.5px] bg-[#0f172a] text-slate-100 placeholder:text-slate-500 outline-none ${
                         focusedUtmField === field.key
-                          ? 'border-indigo-500 ring-2 ring-indigo-500/15'
-                          : 'border-slate-200'
+                          ? 'border-indigo-500 ring-2 ring-indigo-500/20'
+                          : 'border-slate-700'
                       }`}
                     />
                   </div>
@@ -587,15 +587,15 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
 
               {/* Dynamic Macro Buttons */}
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] text-slate-500 mr-1">
-                  Insert into <span className="font-mono-code font-medium text-slate-800">{focusedUtmField}</span>:
+                <span className="text-[11px] text-slate-400 mr-1">
+                  Insert into <span className="font-mono-code font-medium text-indigo-300">{focusedUtmField}</span>:
                 </span>
                 {UTM_MACROS.map((macro) => (
                   <button
                     key={macro}
                     type="button"
                     onClick={() => insertMacroIntoUtm(macro)}
-                    className="px-2 py-0.5 rounded-md border border-slate-200 bg-white text-slate-700 font-mono-code font-medium text-[11px] hover:bg-slate-100 cursor-pointer"
+                    className="px-2 py-0.5 rounded-md border border-slate-700 bg-[#0f172a] text-slate-200 font-mono-code font-medium text-[11px] hover:bg-slate-800 cursor-pointer"
                   >
                     + {macro}
                   </button>
@@ -603,8 +603,8 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
               </div>
 
               {/* Live Query Preview */}
-              <div className="bg-white border border-slate-200 rounded-xl px-3 py-2 text-[11px] font-mono-code text-slate-700 break-all">
-                <span className="font-sans font-semibold text-slate-500 mr-1.5">Sample:</span>
+              <div className="bg-[#0f172a] border border-slate-800 rounded-xl px-3 py-2 text-[11px] font-mono-code text-slate-300 break-all">
+                <span className="font-sans font-semibold text-slate-400 mr-1.5">Sample:</span>
                 {buildUtmPreviewQuery()}
               </div>
             </div>
@@ -613,17 +613,17 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
       )}
 
       {/* 5. BOT & FACEBOOK CRAWLER SAFE SHIELD */}
-      <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+      <div className="rounded-xl border border-slate-800 bg-[#0b1120] p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-start gap-2.5 min-w-0 flex-1">
-            <div className="w-7 h-7 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-700 shrink-0 mt-0.5">
+            <div className="w-7 h-7 rounded-lg bg-[#0f172a] border border-slate-700 flex items-center justify-center text-indigo-400 shrink-0 mt-0.5">
               <Shield className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <div className="text-xs font-semibold text-slate-900">
+              <div className="text-xs font-semibold text-slate-100">
                 Facebook &amp; Bot Safe Shield (Auto-Cloaking)
               </div>
-              <div className="text-[11.5px] text-slate-500 mt-0.5 leading-relaxed">
+              <div className="text-[11.5px] text-slate-400 mt-0.5 leading-relaxed">
                 Serves a 200 OK OpenGraph safe page or custom safe URL to preview crawlers while
                 human clicks route straight to your destination.
               </div>
@@ -634,8 +634,8 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
             onClick={() => onChangeBlockBots(!blockBots)}
             className={`px-3.5 py-2 rounded-xl font-semibold text-xs border cursor-pointer transition-colors whitespace-nowrap ${
               blockBots
-                ? 'bg-emerald-700 text-white border-emerald-700 hover:bg-emerald-800'
-                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                ? 'bg-emerald-600 text-white border-emerald-500 hover:bg-emerald-500'
+                : 'bg-[#0f172a] text-slate-300 border-slate-700 hover:bg-slate-800'
             }`}
           >
             {blockBots ? 'Shield: ON' : 'Shield: OFF'}
@@ -643,14 +643,14 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
         </div>
 
         {blockBots && (
-          <div className="mt-3.5 pt-3.5 border-t border-slate-200 space-y-3">
+          <div className="mt-3.5 pt-3.5 border-t border-slate-800 space-y-3">
             {onChangeFbBridgeEnabled && (
-              <div className="flex flex-wrap items-center justify-between gap-2.5 bg-white border border-slate-200 rounded-xl px-3.5 py-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2.5 bg-[#0f172a] border border-slate-800 rounded-xl px-3.5 py-2.5">
                 <div className="min-w-0 flex-1">
-                  <div className="text-xs font-semibold text-slate-900">
+                  <div className="text-xs font-semibold text-slate-100">
                     Redirect-Chain Cloaking (JS Safe Bridge + No-Referrer)
                   </div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">
+                  <div className="text-[11px] text-slate-400 mt-0.5">
                     Hides final destination URL from inline scanners and strips the HTTP Referer.
                   </div>
                 </div>
@@ -659,8 +659,8 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
                   onClick={() => onChangeFbBridgeEnabled(!fbBridgeEnabled)}
                   className={`px-3 py-1.5 rounded-lg font-semibold text-[11px] border cursor-pointer whitespace-nowrap ${
                     fbBridgeEnabled
-                      ? 'bg-slate-900 text-white border-slate-900'
-                      : 'bg-slate-50 text-slate-700 border-slate-200'
+                      ? 'bg-indigo-600 text-white border-indigo-500'
+                      : 'bg-slate-800 text-slate-300 border-slate-700'
                   }`}
                 >
                   {fbBridgeEnabled ? 'Safe Bridge: ON' : 'Raw 302'}
@@ -669,14 +669,14 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
             )}
 
             {onChangeOgTitle && onChangeOgDescription && onChangeOgImage && (
-              <div className="bg-white border border-slate-200 rounded-xl p-3.5 space-y-2.5">
-                <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
-                  <ImageIcon className="w-3.5 h-3.5 text-slate-500" />
+              <div className="bg-[#0f172a] border border-slate-800 rounded-xl p-3.5 space-y-2.5">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-100">
+                  <ImageIcon className="w-3.5 h-3.5 text-indigo-400" />
                   <span>OpenGraph Safe Card Override (Optional)</span>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                   <div>
-                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                    <label className="block text-[11px] font-medium text-slate-400 mb-1">
                       Preview Title (og:title)
                     </label>
                     <input
@@ -684,11 +684,11 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
                       value={ogTitle}
                       onChange={(e) => onChangeOgTitle(e.target.value)}
                       placeholder="e.g. 2026 Lifestyle & Daily Tech Tips"
-                      className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs bg-white text-slate-900 outline-none focus:border-indigo-500"
+                      className="w-full px-3 py-2 border border-slate-700 rounded-xl text-xs bg-[#0b1120] text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                    <label className="block text-[11px] font-medium text-slate-400 mb-1">
                       Cover Image URL or Upload (og:image)
                     </label>
                     <div className="flex items-center gap-1.5">
@@ -697,7 +697,7 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
                         value={ogImage}
                         onChange={(e) => onChangeOgImage(e.target.value)}
                         placeholder="Auto or /media/... or https://..."
-                        className="flex-1 min-w-0 font-mono-code px-3 py-2 border border-slate-200 rounded-xl text-xs bg-white text-slate-900 outline-none focus:border-indigo-500"
+                        className="flex-1 min-w-0 font-mono-code px-3 py-2 border border-slate-700 rounded-xl text-xs bg-[#0b1120] text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500"
                       />
                       {onUploadOgImage && (
                         <>
@@ -712,7 +712,7 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
                             type="button"
                             disabled={uploadingOg}
                             onClick={() => ogFileInputRef.current?.click()}
-                            className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-700 font-semibold text-[11px] hover:bg-slate-100 cursor-pointer whitespace-nowrap disabled:opacity-60"
+                            className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-slate-700 bg-slate-800/80 text-slate-200 font-semibold text-[11px] hover:bg-slate-800 cursor-pointer whitespace-nowrap disabled:opacity-60"
                           >
                             <UploadCloud className="w-3.5 h-3.5" />
                             <span>{uploadingOg ? 'Uploading...' : 'Upload'}</span>
@@ -723,7 +723,7 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
                   </div>
                 </div>
                 <div>
-                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                  <label className="block text-[11px] font-medium text-slate-400 mb-1">
                     Preview Description (og:description)
                   </label>
                   <input
@@ -731,14 +731,14 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
                     value={ogDescription}
                     onChange={(e) => onChangeOgDescription(e.target.value)}
                     placeholder="e.g. Explore helpful insights, guides, and curated resources."
-                    className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs bg-white text-slate-900 outline-none focus:border-indigo-500"
+                    className="w-full px-3 py-2 border border-slate-700 rounded-xl text-xs bg-[#0b1120] text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500"
                   />
                 </div>
               </div>
             )}
 
             <div>
-              <label className="block text-[11px] font-medium text-slate-700 mb-1">
+              <label className="block text-[11px] font-medium text-slate-300 mb-1">
                 Custom Safe URL for Bots (Optional — leave empty to auto-serve OpenGraph card)
               </label>
               <input
@@ -746,7 +746,7 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
                 value={botRedirectUrl}
                 onChange={(e) => onChangeBotRedirectUrl(e.target.value)}
                 placeholder="https://en.wikipedia.org/wiki/Technology (optional)"
-                className="w-full font-mono-code px-3 py-2 border border-slate-200 rounded-xl text-xs bg-white text-slate-900 outline-none focus:border-indigo-500"
+                className="w-full font-mono-code px-3 py-2 border border-slate-700 rounded-xl text-xs bg-[#0f172a] text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500"
               />
             </div>
           </div>

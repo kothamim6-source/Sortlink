@@ -466,13 +466,33 @@ function isInAppBrowserUserAgent(req: Request): boolean {
   );
 }
 
+function isGoogleProxyRequest(req: Request): boolean {
+  const ua = typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'].trim() : '';
+  const referer = typeof req.headers['referer'] === 'string' ? req.headers['referer'] : '';
+  const via = typeof req.headers['via'] === 'string' ? req.headers['via'] : '';
+  const fwdHost =
+    typeof req.headers['x-forwarded-host'] === 'string' ? req.headers['x-forwarded-host'] : '';
+  if (
+    /googletranslate|translate\.google|google-read-aloud|feedfetcher-google|mediapartners-google/i.test(
+      ua
+    )
+  ) {
+    return true;
+  }
+  if (/translate\.google|translate\.goog|search\.app/i.test(`${referer} ${via} ${fwdHost}`)) {
+    return true;
+  }
+  return false;
+}
+
 function isBotUserAgent(req: Request): boolean {
   const ua = typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'].trim() : '';
   if (!ua) return true;
   if (isSocialPreviewCrawler(req)) return true;
+  if (isGoogleProxyRequest(req)) return false;
   if (isInAppBrowserUserAgent(req)) return false;
   if (
-    /bot\b|crawler|spider|slurp|mediapartners|adsbot|bingpreview|headlesschrome|phantomjs|selenium|webdriver|puppeteer|playwright|python-requests|python-urllib|aiohttp|scrapy|curl\/|wget\/|go-http-client|httpunit|nutch|phpcrawl|msnbot|yandex|baiduspider|duckduckbot|ahrefsbot|semrushbot|mj12bot|dotbot|petalbot|bytespider|gptbot|claudebot|ccbot|barkrowler|dataforseobot/i.test(
+    /bot\b|crawler|spider|slurp|adsbot|bingpreview|headlesschrome|phantomjs|selenium|webdriver|puppeteer|playwright|python-requests|python-urllib|aiohttp|scrapy|curl\/|wget\/|go-http-client|httpunit|nutch|phpcrawl|msnbot|yandex|baiduspider|duckduckbot|ahrefsbot|semrushbot|mj12bot|dotbot|petalbot|bytespider|gptbot|claudebot|ccbot|barkrowler|dataforseobot/i.test(
       ua
     )
   ) {
@@ -511,7 +531,60 @@ function canManageTeam(user: ServerUser): boolean {
   return user.teamRole === 'manager';
 }
 
-async function probeDomainDns(domain: string): Promise<{
+async function probeEndpointHealth(host: string): Promise<{
+  reachable: boolean;
+  verifiedApp: boolean;
+  status: number;
+  error?: string;
+}> {
+  for (const proto of ['https', 'http'] as const) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), proto === 'https' ? 3500 : 2500);
+    try {
+      const resp = await fetch(`${proto}://${host}/api/health`, {
+        method: 'GET',
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': '19-20-LinkPro-DNS-Verifier/1.0',
+        },
+        redirect: 'manual',
+        signal: controller.signal,
+      });
+      const text = await resp.text().catch(() => '');
+      let parsed: { ok?: unknown; service?: unknown } | null = null;
+      try {
+        parsed = JSON.parse(text) as { ok?: unknown; service?: unknown };
+      } catch {
+        parsed = null;
+      }
+      if (resp.ok && parsed?.ok === true && parsed?.service === '19-20-linkpro') {
+        return { reachable: true, verifiedApp: true, status: resp.status };
+      }
+      return {
+        reachable: true,
+        verifiedApp: false,
+        status: resp.status,
+      };
+    } catch (err) {
+      if (proto === 'http') {
+        return {
+          reachable: false,
+          verifiedApp: false,
+          status: 0,
+          error: err instanceof Error ? err.message : 'Unreachable',
+        };
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return { reachable: false, verifiedApp: false, status: 0 };
+}
+
+async function probeDomainDns(
+  domain: string,
+  expectedOriginHost?: string
+): Promise<{
   dnsStatus: 'verified' | 'pending' | 'error';
   dnsDetail: string;
 }> {
@@ -522,28 +595,88 @@ async function probeDomainDns(domain: string): Promise<{
     ]);
 
   try {
-    const cnames = await timeoutPromise(dns.promises.resolveCname(domain)).catch(() => []);
-    if (Array.isArray(cnames) && cnames.length > 0) {
+    const [cnames, ipv4] = await Promise.all([
+      timeoutPromise(dns.promises.resolveCname(domain)).catch(() => [] as string[]),
+      timeoutPromise(dns.promises.resolve4(domain)).catch(() => [] as string[]),
+    ]);
+
+    const hasCname = Array.isArray(cnames) && cnames.length > 0;
+    const hasIpv4 = Array.isArray(ipv4) && ipv4.length > 0;
+
+    if (!hasCname && !hasIpv4) {
       return {
-        dnsStatus: 'verified',
-        dnsDetail: `CNAME → ${cnames[0]}`,
+        dnsStatus: 'error',
+        dnsDetail:
+          'No DNS A or CNAME record found for this domain yet. Point DNS records to your hosting server first.',
       };
     }
-    const ipv4 = await timeoutPromise(dns.promises.resolve4(domain)).catch(() => []);
-    if (Array.isArray(ipv4) && ipv4.length > 0) {
+
+    const dnsSummary = hasCname ? `CNAME → ${cnames[0]}` : `A → ${ipv4[0]}`;
+    const wildcardHost = `dnsprobe-${randId(4)}.${domain}`;
+
+    const [rootHttp, wildcardCnames, wildcardIpv4] = await Promise.all([
+      probeEndpointHealth(domain),
+      timeoutPromise(dns.promises.resolveCname(wildcardHost)).catch(() => [] as string[]),
+      timeoutPromise(dns.promises.resolve4(wildcardHost)).catch(() => [] as string[]),
+    ]);
+    const hasWildcardDns = wildcardCnames.length > 0 || wildcardIpv4.length > 0;
+
+    if (rootHttp.verifiedApp) {
+      let wildcardNote = '';
+      if (hasWildcardDns) {
+        const wildHttp = await probeEndpointHealth(wildcardHost);
+        wildcardNote = wildHttp.verifiedApp
+          ? ' — Wildcard * Subdomains Active'
+          : ` — Wildcard DNS resolved (verify HTTPS/SSL for *.${domain})`;
+      } else {
+        wildcardNote = ` — Add *.${domain} Wildcard record for Daily Subdomains`;
+      }
       return {
         dnsStatus: 'verified',
-        dnsDetail: `A Record → ${ipv4[0]}`,
+        dnsDetail: `Live & Connected (${dnsSummary})${wildcardNote}`,
       };
     }
+
+    if (rootHttp.reachable && !rootHttp.verifiedApp) {
+      return {
+        dnsStatus: 'error',
+        dnsDetail: `DNS resolves (${dnsSummary}), but HTTP ${rootHttp.status || 'response'} is from another server/parking page — NOT connected to this app.`,
+      };
+    }
+
+    // Fallback if same-host outbound HTTP loopback is blocked by server firewall:
+    const cleanExpected = (expectedOriginHost || '').replace(/:\d+$/, '').trim().toLowerCase();
+    if (
+      cleanExpected &&
+      cleanExpected !== domain.toLowerCase() &&
+      cleanExpected !== 'localhost' &&
+      cleanExpected !== '127.0.0.1' &&
+      !cleanExpected.endsWith('.run.app') &&
+      !cleanExpected.endsWith('.googleusercontent.com')
+    ) {
+      const originIps = await timeoutPromise(dns.promises.resolve4(cleanExpected)).catch(
+        () => [] as string[]
+      );
+      if (hasIpv4 && originIps.some((ip) => ipv4.includes(ip))) {
+        return {
+          dnsStatus: 'verified',
+          dnsDetail: `Server IP matched (${dnsSummary})${
+            hasWildcardDns
+              ? ' — Wildcard * DNS resolved'
+              : ` — Add *.${domain} Wildcard record for subdomains`
+          }`,
+        };
+      }
+    }
+
     return {
-      dnsStatus: 'pending',
-      dnsDetail: 'No CNAME or A record found yet. Point DNS to this server host.',
+      dnsStatus: 'error',
+      dnsDetail: `DNS resolves (${dnsSummary}), but /api/health is NOT reachable or NOT pointed to this 19-20 LinkPro server.`,
     };
   } catch {
     return {
-      dnsStatus: 'pending',
-      dnsDetail: 'DNS pending propagation or unreachable.',
+      dnsStatus: 'error',
+      dnsDetail: 'DNS lookup failed or unreachable. Check domain spelling and DNS records.',
     };
   }
 }
@@ -806,11 +939,15 @@ async function recordLinkHit(link: ServerLink, req: Request) {
   const det = detectDetailedDevice(req);
 
   const socialCrawlerHit = isSocialPreviewCrawler(req);
+  const googleProxyHit = isGoogleProxyRequest(req) && !socialCrawlerHit;
   const hasCustomSocialCard = Boolean(
     link.isImageCard || (link.ogImage && link.ogImage.trim()) || (link.ogTitle && link.ogTitle.trim())
   );
 
-  if ((link.blockBots && isBotUserAgent(req)) || (socialCrawlerHit && hasCustomSocialCard)) {
+  if (
+    (!googleProxyHit && link.blockBots && isBotUserAgent(req)) ||
+    (socialCrawlerHit && hasCustomSocialCard)
+  ) {
     if (link.blockBots) {
       link.botsBlocked = (link.botsBlocked || 0) + 1;
     }
@@ -1429,6 +1566,13 @@ async function handleShortRedirect(
     return;
   }
 
+  if (isGoogleProxyRequest(req) && !isSocialPreviewCrawler(req)) {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.redirect(302, mainHitUrl);
+    return;
+  }
+
   if (inAppBreakoutUsed) {
     res
       .status(200)
@@ -1566,10 +1710,79 @@ async function startServer() {
 
   app.use(express.json({ limit: '10mb' }));
 
-  app.get('/api/health', (_req, res) => {
+  const STATIC_ASSET_EXTENSIONS = new Set([
+    '.js',
+    '.mjs',
+    '.cjs',
+    '.css',
+    '.map',
+    '.png',
+    '.jpg',
+    '.jpeg',
+    '.gif',
+    '.webp',
+    '.svg',
+    '.ico',
+    '.avif',
+    '.woff',
+    '.woff2',
+    '.ttf',
+    '.eot',
+    '.otf',
+    '.json',
+    '.webmanifest',
+    '.xml',
+    '.txt',
+    '.pdf',
+    '.zip',
+    '.mp4',
+    '.mp3',
+    '.webm',
+  ]);
+
+  const isStaticAssetPath = (candidatePath: string): boolean => {
+    const lower = candidatePath.toLowerCase();
+    if (
+      lower === 'favicon.ico' ||
+      lower === 'robots.txt' ||
+      lower === 'sitemap.xml' ||
+      lower === 'sw.js' ||
+      lower === 'manifest.webmanifest' ||
+      lower === 'og-cover.jpg'
+    ) {
+      return true;
+    }
+    const ext = path.extname(lower);
+    return Boolean(ext && STATIC_ASSET_EXTENSIONS.has(ext));
+  };
+
+  const findShortLinkByCandidate = (rawCandidate: string): ServerLink | undefined => {
+    let decoded = rawCandidate;
+    try {
+      decoded = decodeURIComponent(rawCandidate);
+    } catch {
+      decoded = rawCandidate;
+    }
+    const trimmed = decoded.replace(/^\/+|\/+$/g, '').trim();
+    if (!trimmed) return undefined;
+    const strippedR = /^r\//i.test(trimmed) ? trimmed.replace(/^r\/+/i, '').trim() : trimmed;
+    const lower = strippedR.toLowerCase();
+    const exact = db.links.find(
+      (l) => l.shortKey.toLowerCase() === lower || l.id.toLowerCase() === lower
+    );
+    if (exact) return exact;
+    if (/\.(html?|php)$/i.test(strippedR)) {
+      const withoutExt = strippedR.replace(/\.(html?|php)$/i, '').toLowerCase();
+      return db.links.find((l) => l.shortKey.toLowerCase() === withoutExt);
+    }
+    return undefined;
+  };
+
+  app.get('/api/health', (req, res) => {
     res.json({
       ok: true,
       service: '19-20-linkpro',
+      host: extractRequestHostname(req),
       storage: 'node-json',
       timestamp: Date.now(),
     });
@@ -1577,16 +1790,12 @@ async function startServer() {
 
   // Live server-side redirect endpoint for generated short links (/r/:slug or /r/deep/path)
   app.get(['/r/:slug', '/r/*'], async (req: AuthedRequest, res) => {
-    let rawSlug = '';
-    try {
-      rawSlug = decodeURIComponent(req.path).replace(/^\/r\/+/i, '').replace(/\/+$/, '').trim();
-    } catch {
-      rawSlug = req.path.replace(/^\/r\/+/i, '').replace(/\/+$/, '').trim();
-    }
-    const link = db.links.find(
-      (l) => l.shortKey.toLowerCase() === rawSlug.toLowerCase() || l.id === rawSlug
-    );
+    const link = findShortLinkByCandidate(req.path);
     if (!link) {
+      if (isCustomDomainStealthRequest(req)) {
+        sendCustomDomainStealthResponse(req, res);
+        return;
+      }
       res.redirect(302, `${req.baseMountPrefix || ''}/`);
       return;
     }
@@ -1705,22 +1914,15 @@ async function startServer() {
       return;
     }
     if (req.method === 'GET' && !req.path.startsWith('/api/')) {
-      let decodedPath = req.path;
-      try {
-        decodedPath = decodeURIComponent(req.path);
-      } catch {
-        decodedPath = req.path;
-      }
-      const trimmedPath = decodedPath.replace(/^\/+|\/+$/g, '');
+      const trimmedPath = req.path.replace(/^\/+|\/+$/g, '');
       const slugCandidate = /^r\//i.test(trimmedPath)
         ? trimmedPath.replace(/^r\/+/i, '')
         : trimmedPath;
       const firstSegment = (slugCandidate.split('/')[0] || '').toLowerCase();
       if (
         slugCandidate &&
-        !slugCandidate.includes('.') &&
         !RESERVED_SLUGS.has(firstSegment) &&
-        db.links.some((l) => l.shortKey.toLowerCase() === slugCandidate.toLowerCase())
+        Boolean(findShortLinkByCandidate(req.path))
       ) {
         next();
         return;
@@ -2810,7 +3012,7 @@ async function startServer() {
       return;
     }
 
-    const dnsResult = await probeDomainDns(cleanDomain);
+    const dnsResult = await probeDomainDns(cleanDomain, extractRequestHostname(req));
     const workspaceExisting = db.customDomains.filter(
       (d) => d.workspaceOwner.toLowerCase() === workspaceEmail
     );
@@ -2913,7 +3115,7 @@ async function startServer() {
       res.status(404).json({ error: 'Custom domain not found.' });
       return;
     }
-    const dnsResult = await probeDomainDns(target.domain);
+    const dnsResult = await probeDomainDns(target.domain, extractRequestHostname(req));
     target.dnsStatus = dnsResult.dnsStatus;
     target.dnsDetail = dnsResult.dnsDetail;
     target.lastCheckedAt = Date.now();
@@ -3123,7 +3325,7 @@ async function startServer() {
       return;
     }
 
-    const dnsResult = await probeDomainDns(cleanDomain);
+    const dnsResult = await probeDomainDns(cleanDomain, extractRequestHostname(req));
     const existingGlobals = db.customDomains.filter((d) => isGlobalCustomDomain(d));
     const shouldBeDefault = Boolean(body.isDefault) || existingGlobals.length === 0;
     if (shouldBeDefault) {
@@ -3240,7 +3442,7 @@ async function startServer() {
         continue;
       }
 
-      const dnsResult = await probeDomainDns(cleanDomain);
+      const dnsResult = await probeDomainDns(cleanDomain, extractRequestHostname(req));
       const hasDefault = db.customDomains.some(
         (d) => isGlobalCustomDomain(d) && d.isDefault
       );
@@ -3364,7 +3566,7 @@ async function startServer() {
       db.domainAutoConnect,
       getRequestBaseUrl(req)
     );
-    const dnsResult = await probeDomainDns(target.domain);
+    const dnsResult = await probeDomainDns(target.domain, extractRequestHostname(req));
     target.dnsStatus = dnsResult.dnsStatus;
     target.dnsDetail = dnsResult.dnsDetail;
     target.lastCheckedAt = Date.now();
@@ -3462,7 +3664,7 @@ async function startServer() {
       res.status(404).json({ error: 'Global custom domain not found.' });
       return;
     }
-    const dnsResult = await probeDomainDns(target.domain);
+    const dnsResult = await probeDomainDns(target.domain, extractRequestHostname(req));
     target.dnsStatus = dnsResult.dnsStatus;
     target.dnsDetail = dnsResult.dnsDetail;
     target.lastCheckedAt = Date.now();
@@ -3873,12 +4075,16 @@ async function startServer() {
       candidatePath = req.path.replace(/^\/+|\/+$/g, '').trim();
     }
     const firstSeg = (candidatePath.split('/')[0] || '').toLowerCase();
-    if (!candidatePath || candidatePath.includes('.') || RESERVED_SLUGS.has(firstSeg)) {
+    if (!candidatePath || RESERVED_SLUGS.has(firstSeg)) {
       next();
       return;
     }
-    const link = db.links.find((l) => l.shortKey.toLowerCase() === candidatePath.toLowerCase());
+    const link = findShortLinkByCandidate(candidatePath);
     if (!link) {
+      if (isStaticAssetPath(candidatePath)) {
+        next();
+        return;
+      }
       next();
       return;
     }

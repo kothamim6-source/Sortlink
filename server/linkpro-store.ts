@@ -267,36 +267,45 @@ export interface LinkProAnalytics {
 }
 
 function resolveAppRoot(): string {
+  const candidates: string[] = [];
   const cwd = process.cwd();
-  if (
-    fs.existsSync(path.join(cwd, 'package.json')) ||
-    fs.existsSync(path.join(cwd, 'dist')) ||
-    fs.existsSync(path.join(cwd, 'cpanel_dist'))
-  ) {
-    return cwd;
-  }
+  let thisDir = '';
   try {
     const thisFile = fileURLToPath(import.meta.url);
-    const thisDir = path.dirname(thisFile);
-    if (
-      fs.existsSync(path.join(thisDir, 'package.json')) ||
-      fs.existsSync(path.join(thisDir, 'dist')) ||
-      fs.existsSync(path.join(thisDir, 'cpanel_dist'))
-    ) {
-      return thisDir;
-    }
-    const parentDir = path.dirname(thisDir);
-    if (
-      fs.existsSync(path.join(parentDir, 'package.json')) ||
-      fs.existsSync(path.join(parentDir, 'dist')) ||
-      fs.existsSync(path.join(parentDir, 'cpanel_dist'))
-    ) {
-      return parentDir;
-    }
-    return thisDir;
+    thisDir = path.dirname(thisFile);
   } catch {
-    return cwd;
+    thisDir = '';
   }
+
+  for (const dir of [thisDir, cwd, thisDir ? path.dirname(thisDir) : '']) {
+    if (dir && !candidates.includes(dir)) {
+      candidates.push(dir);
+    }
+  }
+
+  // 1. Always prefer the directory that already contains persisted data
+  for (const dir of candidates) {
+    if (
+      fs.existsSync(path.join(dir, 'data', 'linkpro-db.json')) ||
+      fs.existsSync(path.join(dir, 'data', 'linkpro-db.bak.json'))
+    ) {
+      return dir;
+    }
+  }
+
+  // 2. Otherwise prefer the directory containing server/app files (thisDir first for cPanel Passenger)
+  for (const dir of candidates) {
+    if (
+      fs.existsSync(path.join(dir, 'cpanel_dist')) ||
+      fs.existsSync(path.join(dir, 'server.mjs')) ||
+      fs.existsSync(path.join(dir, 'package.json')) ||
+      fs.existsSync(path.join(dir, 'dist'))
+    ) {
+      return dir;
+    }
+  }
+
+  return thisDir || cwd;
 }
 
 export const appRoot = resolveAppRoot();
@@ -308,6 +317,8 @@ export const uploadsDir = process.env.LINKPRO_UPLOADS_DIR
 const dbFilePath = process.env.LINKPRO_DB_PATH
   ? path.resolve(process.env.LINKPRO_DB_PATH)
   : path.join(appRoot, 'data', 'linkpro-db.json');
+
+const dbBackupFilePath = `${dbFilePath.replace(/\.json$/i, '')}.bak.json`;
 
 export function todayKey(): string {
   const d = new Date();
@@ -698,6 +709,14 @@ export function parseDomainSubmission(
   };
 }
 
+function encodeInnerQuerySeparators(rawUrl: string): string {
+  const qIdx = rawUrl.indexOf('?');
+  if (qIdx === -1) return rawUrl;
+  const base = rawUrl.slice(0, qIdx + 1);
+  const query = rawUrl.slice(qIdx + 1).replace(/&/g, '%26');
+  return `${base}${query}`;
+}
+
 export function buildFormattedShortUrl(
   directShortUrl: string,
   shortKey: string,
@@ -711,6 +730,7 @@ export function buildFormattedShortUrl(
     appendQueryTag && cleanTag
       ? `${directShortUrl}${directShortUrl.includes('?') ? '&' : '?'}${cleanTag}`
       : directShortUrl;
+  const paramSafeTaggedUrl = encodeInnerQuerySeparators(taggedDirectUrl);
 
   const resolvedFormat =
     format === 'auto_mix'
@@ -721,28 +741,28 @@ export function buildFormattedShortUrl(
     return taggedDirectUrl;
   }
   if (resolvedFormat === 'google_translate') {
-    return `https://translate.google.com/translate?u=${taggedDirectUrl}`;
+    return `https://translate.google.com/translate?u=${paramSafeTaggedUrl}`;
   }
   if (resolvedFormat === 'google_translate_auto') {
-    return `https://translate.google.com/translate?sl=auto&tl=en&hl=en&u=${taggedDirectUrl}`;
+    return `https://translate.google.com/translate?sl=auto&tl=en&hl=en&u=${paramSafeTaggedUrl}`;
   }
   if (resolvedFormat === 'google_url') {
-    return `https://www.google.com/url?q=${taggedDirectUrl}`;
+    return `https://www.google.com/url?q=${paramSafeTaggedUrl}`;
   }
   if (resolvedFormat === 'custom' && customPrefix) {
     const prefix = sanitizeCustomPrefix(customPrefix);
     if (prefix.includes('{url}') || prefix.includes('{slug}') || prefix.includes('{tag}')) {
       return prefix
-        .replace(/\{url\}/g, taggedDirectUrl)
+        .replace(/\{url\}/g, paramSafeTaggedUrl)
         .replace(/\{slug\}/g, encodeShortKeyPath(shortKey))
         .replace(/\{tag\}/g, cleanTag);
     }
     if (prefix.includes('?') && appendQueryTag && cleanTag) {
-      return `${prefix}${directShortUrl}${directShortUrl.includes('?') ? '&' : '?'}${cleanTag}`;
+      return `${prefix}${encodeInnerQuerySeparators(`${directShortUrl}${directShortUrl.includes('?') ? '&' : '?'}${cleanTag}`)}`;
     }
-    return `${prefix}${taggedDirectUrl}`;
+    return `${prefix}${prefix.includes('?') ? paramSafeTaggedUrl : taggedDirectUrl}`;
   }
-  return `https://search.app/?link=${taggedDirectUrl}`;
+  return `https://search.app/?link=${paramSafeTaggedUrl}`;
 }
 
 export function generateSubdomainLabel(): string {
@@ -982,24 +1002,46 @@ export async function checkDestinationUrlHealth(
       signal: AbortSignal.timeout(Math.max(400, timeoutMs)),
       headers: {
         'User-Agent':
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
+        'Accept-Language': 'en-US,en;q=0.9',
+        'Upgrade-Insecure-Requests': '1',
       },
     });
-    if (res.body) {
+    let bodySnippet = '';
+    if (method === 'GET' && (res.status === 403 || res.status === 503) && res.body) {
+      try {
+        const reader = res.body.getReader();
+        const { value } = await reader.read();
+        if (value) {
+          bodySnippet = Buffer.from(value).toString('utf-8', 0, Math.min(value.length, 2048));
+        }
+        await reader.cancel().catch(() => undefined);
+      } catch {
+        // ignore stream peek errors
+      }
+    } else if (res.body) {
       try {
         await res.body.cancel();
       } catch {
         // ignore cancel errors
       }
     }
-    return res;
+    return { res, bodySnippet };
   };
 
   try {
-    let res = await probe('HEAD');
-    if (res.status === 405 || res.status === 501 || res.status === 403 || res.status === 400) {
-      res = await probe('GET');
+    let { res, bodySnippet } = await probe('HEAD');
+    if (
+      res.status === 405 ||
+      res.status === 501 ||
+      res.status === 403 ||
+      res.status === 400 ||
+      res.status === 406 ||
+      res.status === 429 ||
+      res.status === 503
+    ) {
+      ({ res, bodySnippet } = await probe('GET'));
     }
 
     if (res.status >= 200 && res.status < 400) {
@@ -1011,11 +1053,43 @@ export async function checkDestinationUrlHealth(
       };
     }
 
+    const cfMitigated = (res.headers.get('cf-mitigated') || '').toLowerCase();
+    const serverHeader = (res.headers.get('server') || '').toLowerCase();
+    const hasChallengeMarker =
+      cfMitigated === 'challenge' ||
+      /cloudflare|ddos-guard|sucuri|akamai|imperva/i.test(serverHeader) ||
+      /just a moment|challenge-platform|cf-chl|ddos-guard|imunify360/i.test(bodySnippet);
+
+    // Cloudflare/WAF/Bot-Fight protections return 403/401/406/429 (or 503 JS challenge)
+    // to server-side fetch probes even when the page loads 100% normally in real browsers.
+    if (
+      res.status === 403 ||
+      res.status === 401 ||
+      res.status === 406 ||
+      res.status === 429 ||
+      (res.status === 503 && hasChallengeMarker)
+    ) {
+      return {
+        status: 'healthy',
+        reason: hasChallengeMarker
+          ? `HTTP ${res.status} (WAF / Bot Shield — Live)`
+          : `HTTP ${res.status} (Protected — Live in Browsers)`,
+        statusCode: res.status,
+        checkedAt,
+      };
+    }
+
     const reasonMap: Record<number, string> = {
-      403: 'HTTP 403 Disabled / Forbidden',
       404: 'HTTP 404 Not Found',
       410: 'HTTP 410 Removed',
       451: 'HTTP 451 Unavailable',
+      500: 'HTTP 500 Server Error',
+      502: 'HTTP 502 Bad Gateway',
+      503: 'HTTP 503 Service Unavailable',
+      504: 'HTTP 504 Gateway Timeout',
+      521: 'HTTP 521 Origin Server Down',
+      522: 'HTTP 522 Origin Timeout',
+      523: 'HTTP 523 Origin Unreachable',
     };
     return {
       status: 'broken',
@@ -1317,6 +1391,36 @@ function normalizeDatabaseObject(
     }
   }
 
+  // Clear legacy false-positive 403/401/406/429 WAF broken flags from cached link health
+  for (const l of normalized.links) {
+    if (!l.urlHealth || typeof l.urlHealth !== 'object') continue;
+    let changed = false;
+    for (const [u, st] of Object.entries(l.urlHealth)) {
+      if (
+        st &&
+        st.status === 'broken' &&
+        (st.statusCode === 403 ||
+          st.statusCode === 401 ||
+          st.statusCode === 406 ||
+          st.statusCode === 429 ||
+          /HTTP (?:403|401|406|429)\b/i.test(st.reason || ''))
+      ) {
+        l.urlHealth[u] = {
+          status: 'healthy',
+          reason: `HTTP ${st.statusCode || 403} (WAF / Browser Check — Live)`,
+          statusCode: st.statusCode || 403,
+          checkedAt: st.checkedAt || Date.now(),
+        };
+        changed = true;
+      }
+    }
+    if (changed) {
+      l.brokenUrls = Object.entries(l.urlHealth)
+        .filter(([, st]) => st?.status === 'broken')
+        .map(([u]) => u);
+    }
+  }
+
   return normalized;
 }
 
@@ -1424,24 +1528,64 @@ function createInitialDb(): LinkProDatabase {
   };
 }
 
+let dbRecoveredFromBackup = false;
+let dbLoadHadCorruptFile = false;
+
+function readAndNormalizeDbFile(filePath: string, fallback: LinkProDatabase): LinkProDatabase | null {
+  if (!fs.existsSync(filePath)) return null;
+  const raw = fs.readFileSync(filePath, 'utf-8').trim();
+  if (!raw) return null;
+  const parsed = JSON.parse(raw) as Partial<LinkProDatabase>;
+  return normalizeDatabaseObject(parsed, fallback);
+}
+
 function loadDatabase(): LinkProDatabase {
   const fallback = createInitialDb();
-  try {
-    const dir = path.dirname(dbFilePath);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-    if (!fs.existsSync(dbFilePath)) {
-      saveDatabase(fallback);
-      return fallback;
-    }
-    const raw = fs.readFileSync(dbFilePath, 'utf-8');
-    const parsed = JSON.parse(raw) as Partial<LinkProDatabase>;
-    return normalizeDatabaseObject(parsed, fallback);
-  } catch (err) {
-    console.warn('LinkPro DB load fallback:', err);
-    return fallback;
+  const dir = path.dirname(dbFilePath);
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
   }
+
+  try {
+    const loaded = readAndNormalizeDbFile(dbFilePath, fallback);
+    if (loaded) {
+      return loaded;
+    }
+  } catch (err) {
+    dbLoadHadCorruptFile = true;
+    console.error('Primary LinkPro DB unreadable, attempting backup restore:', err);
+    try {
+      if (fs.existsSync(dbFilePath)) {
+        const corruptCopy = path.join(dir, `linkpro-db.corrupt-${Date.now()}.json`);
+        fs.copyFileSync(dbFilePath, corruptCopy);
+      }
+    } catch {
+      // ignore archive error
+    }
+  }
+
+  try {
+    const restored = readAndNormalizeDbFile(dbBackupFilePath, fallback);
+    if (restored) {
+      dbRecoveredFromBackup = true;
+      console.warn('Restored LinkPro DB cleanly from rolling backup:', dbBackupFilePath);
+      try {
+        const tmp = `${dbFilePath}.tmp`;
+        fs.writeFileSync(tmp, JSON.stringify(restored, null, 2), 'utf-8');
+        fs.renameSync(tmp, dbFilePath);
+      } catch {
+        // ignore write error during boot
+      }
+      return restored;
+    }
+  } catch (bakErr) {
+    console.error('Backup LinkPro DB unreadable:', bakErr);
+  }
+
+  if (!dbLoadHadCorruptFile && !fs.existsSync(dbFilePath)) {
+    saveDatabase(fallback);
+  }
+  return fallback;
 }
 
 export const db: LinkProDatabase = loadDatabase();
@@ -1516,9 +1660,23 @@ export function saveDatabase(targetDb: LinkProDatabase = db): void {
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
     }
+    const serialized = JSON.stringify(targetDb, null, 2);
     const tmp = `${dbFilePath}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(targetDb, null, 2), 'utf-8');
+    fs.writeFileSync(tmp, serialized, 'utf-8');
     fs.renameSync(tmp, dbFilePath);
+
+    // Keep rolling backup whenever DB has meaningful state so restarts never wipe domains/links
+    const hasMeaningfulState =
+      (Array.isArray(targetDb.customDomains) && targetDb.customDomains.length > 0) ||
+      (Array.isArray(targetDb.links) && targetDb.links.length > 0) ||
+      (Array.isArray(targetDb.users) && targetDb.users.length > 1) ||
+      !dbLoadHadCorruptFile ||
+      dbRecoveredFromBackup;
+    if (hasMeaningfulState) {
+      const bakTmp = `${dbBackupFilePath}.tmp`;
+      fs.writeFileSync(bakTmp, serialized, 'utf-8');
+      fs.renameSync(bakTmp, dbBackupFilePath);
+    }
   } catch (err) {
     console.error('Failed to save LinkPro DB:', err);
   }
@@ -1603,9 +1761,9 @@ export function serializeLinkForClient(l: ServerLink, baseUrl: string) {
       ? Boolean(matchedDomainRecord.appendQueryTag)
       : domainFormat !== 'direct';
 
-  const taggedForWrapper = appendQueryTag
-    ? `${directShortUrl}?${queryTag}`
-    : directShortUrl;
+  const taggedForWrapper = encodeInnerQuerySeparators(
+    appendQueryTag ? `${directShortUrl}?${queryTag}` : directShortUrl
+  );
 
   const formattedShortUrl = buildFormattedShortUrl(
     directShortUrl,

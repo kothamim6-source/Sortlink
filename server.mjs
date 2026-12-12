@@ -16,28 +16,36 @@ import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 function resolveAppRoot() {
+  const candidates = [];
   const cwd = process.cwd();
-  if (fs.existsSync(path.join(cwd, "package.json")) || fs.existsSync(path.join(cwd, "dist")) || fs.existsSync(path.join(cwd, "cpanel_dist"))) {
-    return cwd;
-  }
+  let thisDir = "";
   try {
     const thisFile = fileURLToPath(import.meta.url);
-    const thisDir = path.dirname(thisFile);
-    if (fs.existsSync(path.join(thisDir, "package.json")) || fs.existsSync(path.join(thisDir, "dist")) || fs.existsSync(path.join(thisDir, "cpanel_dist"))) {
-      return thisDir;
-    }
-    const parentDir = path.dirname(thisDir);
-    if (fs.existsSync(path.join(parentDir, "package.json")) || fs.existsSync(path.join(parentDir, "dist")) || fs.existsSync(path.join(parentDir, "cpanel_dist"))) {
-      return parentDir;
-    }
-    return thisDir;
+    thisDir = path.dirname(thisFile);
   } catch {
-    return cwd;
+    thisDir = "";
   }
+  for (const dir of [thisDir, cwd, thisDir ? path.dirname(thisDir) : ""]) {
+    if (dir && !candidates.includes(dir)) {
+      candidates.push(dir);
+    }
+  }
+  for (const dir of candidates) {
+    if (fs.existsSync(path.join(dir, "data", "linkpro-db.json")) || fs.existsSync(path.join(dir, "data", "linkpro-db.bak.json"))) {
+      return dir;
+    }
+  }
+  for (const dir of candidates) {
+    if (fs.existsSync(path.join(dir, "cpanel_dist")) || fs.existsSync(path.join(dir, "server.mjs")) || fs.existsSync(path.join(dir, "package.json")) || fs.existsSync(path.join(dir, "dist"))) {
+      return dir;
+    }
+  }
+  return thisDir || cwd;
 }
 var appRoot = resolveAppRoot();
 var uploadsDir = process.env.LINKPRO_UPLOADS_DIR ? path.resolve(process.env.LINKPRO_UPLOADS_DIR) : path.join(appRoot, "data", "uploads");
 var dbFilePath = process.env.LINKPRO_DB_PATH ? path.resolve(process.env.LINKPRO_DB_PATH) : path.join(appRoot, "data", "linkpro-db.json");
+var dbBackupFilePath = `${dbFilePath.replace(/\.json$/i, "")}.bak.json`;
 function todayKey() {
   const d = /* @__PURE__ */ new Date();
   return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
@@ -330,33 +338,41 @@ function parseDomainSubmission(rawInput, fallbackFormat, fallbackCustomPrefix, f
     appendQueryTag: detectedTag
   };
 }
+function encodeInnerQuerySeparators(rawUrl) {
+  const qIdx = rawUrl.indexOf("?");
+  if (qIdx === -1) return rawUrl;
+  const base = rawUrl.slice(0, qIdx + 1);
+  const query = rawUrl.slice(qIdx + 1).replace(/&/g, "%26");
+  return `${base}${query}`;
+}
 function buildFormattedShortUrl(directShortUrl, shortKey, format, appendQueryTag, queryTag, customPrefix) {
   const cleanTag = (queryTag || "").replace(/[^a-zA-Z0-9_-]/g, "");
   const taggedDirectUrl = appendQueryTag && cleanTag ? `${directShortUrl}${directShortUrl.includes("?") ? "&" : "?"}${cleanTag}` : directShortUrl;
+  const paramSafeTaggedUrl = encodeInnerQuerySeparators(taggedDirectUrl);
   const resolvedFormat = format === "auto_mix" ? pickAutoMixConcreteFormat(shortKey || taggedDirectUrl, Boolean(customPrefix)) : format;
   if (resolvedFormat === "direct") {
     return taggedDirectUrl;
   }
   if (resolvedFormat === "google_translate") {
-    return `https://translate.google.com/translate?u=${taggedDirectUrl}`;
+    return `https://translate.google.com/translate?u=${paramSafeTaggedUrl}`;
   }
   if (resolvedFormat === "google_translate_auto") {
-    return `https://translate.google.com/translate?sl=auto&tl=en&hl=en&u=${taggedDirectUrl}`;
+    return `https://translate.google.com/translate?sl=auto&tl=en&hl=en&u=${paramSafeTaggedUrl}`;
   }
   if (resolvedFormat === "google_url") {
-    return `https://www.google.com/url?q=${taggedDirectUrl}`;
+    return `https://www.google.com/url?q=${paramSafeTaggedUrl}`;
   }
   if (resolvedFormat === "custom" && customPrefix) {
     const prefix = sanitizeCustomPrefix(customPrefix);
     if (prefix.includes("{url}") || prefix.includes("{slug}") || prefix.includes("{tag}")) {
-      return prefix.replace(/\{url\}/g, taggedDirectUrl).replace(/\{slug\}/g, encodeShortKeyPath(shortKey)).replace(/\{tag\}/g, cleanTag);
+      return prefix.replace(/\{url\}/g, paramSafeTaggedUrl).replace(/\{slug\}/g, encodeShortKeyPath(shortKey)).replace(/\{tag\}/g, cleanTag);
     }
     if (prefix.includes("?") && appendQueryTag && cleanTag) {
-      return `${prefix}${directShortUrl}${directShortUrl.includes("?") ? "&" : "?"}${cleanTag}`;
+      return `${prefix}${encodeInnerQuerySeparators(`${directShortUrl}${directShortUrl.includes("?") ? "&" : "?"}${cleanTag}`)}`;
     }
-    return `${prefix}${taggedDirectUrl}`;
+    return `${prefix}${prefix.includes("?") ? paramSafeTaggedUrl : taggedDirectUrl}`;
   }
-  return `https://search.app/?link=${taggedDirectUrl}`;
+  return `https://search.app/?link=${paramSafeTaggedUrl}`;
 }
 function generateSubdomainLabel() {
   const letters = "abcdefghjkmnpqrstuvwxyz";
@@ -556,22 +572,35 @@ async function checkDestinationUrlHealth(rawUrl, timeoutMs = 2500) {
       redirect: "manual",
       signal: AbortSignal.timeout(Math.max(400, timeoutMs)),
       headers: {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-        Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+        Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
+        "Upgrade-Insecure-Requests": "1"
       }
     });
-    if (res.body) {
+    let bodySnippet = "";
+    if (method === "GET" && (res.status === 403 || res.status === 503) && res.body) {
+      try {
+        const reader = res.body.getReader();
+        const { value } = await reader.read();
+        if (value) {
+          bodySnippet = Buffer.from(value).toString("utf-8", 0, Math.min(value.length, 2048));
+        }
+        await reader.cancel().catch(() => void 0);
+      } catch {
+      }
+    } else if (res.body) {
       try {
         await res.body.cancel();
       } catch {
       }
     }
-    return res;
+    return { res, bodySnippet };
   };
   try {
-    let res = await probe("HEAD");
-    if (res.status === 405 || res.status === 501 || res.status === 403 || res.status === 400) {
-      res = await probe("GET");
+    let { res, bodySnippet } = await probe("HEAD");
+    if (res.status === 405 || res.status === 501 || res.status === 403 || res.status === 400 || res.status === 406 || res.status === 429 || res.status === 503) {
+      ({ res, bodySnippet } = await probe("GET"));
     }
     if (res.status >= 200 && res.status < 400) {
       return {
@@ -581,11 +610,28 @@ async function checkDestinationUrlHealth(rawUrl, timeoutMs = 2500) {
         checkedAt
       };
     }
+    const cfMitigated = (res.headers.get("cf-mitigated") || "").toLowerCase();
+    const serverHeader = (res.headers.get("server") || "").toLowerCase();
+    const hasChallengeMarker = cfMitigated === "challenge" || /cloudflare|ddos-guard|sucuri|akamai|imperva/i.test(serverHeader) || /just a moment|challenge-platform|cf-chl|ddos-guard|imunify360/i.test(bodySnippet);
+    if (res.status === 403 || res.status === 401 || res.status === 406 || res.status === 429 || res.status === 503 && hasChallengeMarker) {
+      return {
+        status: "healthy",
+        reason: hasChallengeMarker ? `HTTP ${res.status} (WAF / Bot Shield \u2014 Live)` : `HTTP ${res.status} (Protected \u2014 Live in Browsers)`,
+        statusCode: res.status,
+        checkedAt
+      };
+    }
     const reasonMap = {
-      403: "HTTP 403 Disabled / Forbidden",
       404: "HTTP 404 Not Found",
       410: "HTTP 410 Removed",
-      451: "HTTP 451 Unavailable"
+      451: "HTTP 451 Unavailable",
+      500: "HTTP 500 Server Error",
+      502: "HTTP 502 Bad Gateway",
+      503: "HTTP 503 Service Unavailable",
+      504: "HTTP 504 Gateway Timeout",
+      521: "HTTP 521 Origin Server Down",
+      522: "HTTP 522 Origin Timeout",
+      523: "HTTP 523 Origin Unreachable"
     };
     return {
       status: "broken",
@@ -784,6 +830,24 @@ function normalizeDatabaseObject(parsed, fallback) {
       }
     }
   }
+  for (const l of normalized.links) {
+    if (!l.urlHealth || typeof l.urlHealth !== "object") continue;
+    let changed = false;
+    for (const [u, st] of Object.entries(l.urlHealth)) {
+      if (st && st.status === "broken" && (st.statusCode === 403 || st.statusCode === 401 || st.statusCode === 406 || st.statusCode === 429 || /HTTP (?:403|401|406|429)\b/i.test(st.reason || ""))) {
+        l.urlHealth[u] = {
+          status: "healthy",
+          reason: `HTTP ${st.statusCode || 403} (WAF / Browser Check \u2014 Live)`,
+          statusCode: st.statusCode || 403,
+          checkedAt: st.checkedAt || Date.now()
+        };
+        changed = true;
+      }
+    }
+    if (changed) {
+      l.brokenUrls = Object.entries(l.urlHealth).filter(([, st]) => st?.status === "broken").map(([u]) => u);
+    }
+  }
   return normalized;
 }
 function createInitialDb() {
@@ -889,24 +953,57 @@ function createInitialDb() {
     recentHits: []
   };
 }
+var dbRecoveredFromBackup = false;
+var dbLoadHadCorruptFile = false;
+function readAndNormalizeDbFile(filePath, fallback) {
+  if (!fs.existsSync(filePath)) return null;
+  const raw = fs.readFileSync(filePath, "utf-8").trim();
+  if (!raw) return null;
+  const parsed = JSON.parse(raw);
+  return normalizeDatabaseObject(parsed, fallback);
+}
 function loadDatabase() {
   const fallback = createInitialDb();
-  try {
-    const dir = path.dirname(dbFilePath);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-    if (!fs.existsSync(dbFilePath)) {
-      saveDatabase(fallback);
-      return fallback;
-    }
-    const raw = fs.readFileSync(dbFilePath, "utf-8");
-    const parsed = JSON.parse(raw);
-    return normalizeDatabaseObject(parsed, fallback);
-  } catch (err) {
-    console.warn("LinkPro DB load fallback:", err);
-    return fallback;
+  const dir = path.dirname(dbFilePath);
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
   }
+  try {
+    const loaded = readAndNormalizeDbFile(dbFilePath, fallback);
+    if (loaded) {
+      return loaded;
+    }
+  } catch (err) {
+    dbLoadHadCorruptFile = true;
+    console.error("Primary LinkPro DB unreadable, attempting backup restore:", err);
+    try {
+      if (fs.existsSync(dbFilePath)) {
+        const corruptCopy = path.join(dir, `linkpro-db.corrupt-${Date.now()}.json`);
+        fs.copyFileSync(dbFilePath, corruptCopy);
+      }
+    } catch {
+    }
+  }
+  try {
+    const restored = readAndNormalizeDbFile(dbBackupFilePath, fallback);
+    if (restored) {
+      dbRecoveredFromBackup = true;
+      console.warn("Restored LinkPro DB cleanly from rolling backup:", dbBackupFilePath);
+      try {
+        const tmp = `${dbFilePath}.tmp`;
+        fs.writeFileSync(tmp, JSON.stringify(restored, null, 2), "utf-8");
+        fs.renameSync(tmp, dbFilePath);
+      } catch {
+      }
+      return restored;
+    }
+  } catch (bakErr) {
+    console.error("Backup LinkPro DB unreadable:", bakErr);
+  }
+  if (!dbLoadHadCorruptFile && !fs.existsSync(dbFilePath)) {
+    saveDatabase(fallback);
+  }
+  return fallback;
 }
 var db = loadDatabase();
 function replaceDatabase(candidate, currentAdminToken) {
@@ -963,9 +1060,16 @@ function saveDatabase(targetDb = db) {
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
     }
+    const serialized = JSON.stringify(targetDb, null, 2);
     const tmp = `${dbFilePath}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(targetDb, null, 2), "utf-8");
+    fs.writeFileSync(tmp, serialized, "utf-8");
     fs.renameSync(tmp, dbFilePath);
+    const hasMeaningfulState = Array.isArray(targetDb.customDomains) && targetDb.customDomains.length > 0 || Array.isArray(targetDb.links) && targetDb.links.length > 0 || Array.isArray(targetDb.users) && targetDb.users.length > 1 || !dbLoadHadCorruptFile || dbRecoveredFromBackup;
+    if (hasMeaningfulState) {
+      const bakTmp = `${dbBackupFilePath}.tmp`;
+      fs.writeFileSync(bakTmp, serialized, "utf-8");
+      fs.renameSync(bakTmp, dbBackupFilePath);
+    }
   } catch (err) {
     console.error("Failed to save LinkPro DB:", err);
   }
@@ -1009,7 +1113,9 @@ function serializeLinkForClient(l, baseUrl) {
   const customPrefix = matchedDomainRecord?.customPrefix || "";
   const domainFormat = configuredFormat === "auto_mix" ? pickAutoMixConcreteFormat(`${l.id || ""}:${l.shortKey}`, Boolean(customPrefix)) : configuredFormat;
   const appendQueryTag = matchedDomainRecord?.appendQueryTag !== void 0 ? Boolean(matchedDomainRecord.appendQueryTag) : domainFormat !== "direct";
-  const taggedForWrapper = appendQueryTag ? `${directShortUrl}?${queryTag}` : directShortUrl;
+  const taggedForWrapper = encodeInnerQuerySeparators(
+    appendQueryTag ? `${directShortUrl}?${queryTag}` : directShortUrl
+  );
   const formattedShortUrl = buildFormattedShortUrl(
     directShortUrl,
     l.shortKey,
@@ -1792,12 +1898,28 @@ function isInAppBrowserUserAgent(req) {
     ua
   );
 }
+function isGoogleProxyRequest(req) {
+  const ua = typeof req.headers["user-agent"] === "string" ? req.headers["user-agent"].trim() : "";
+  const referer = typeof req.headers["referer"] === "string" ? req.headers["referer"] : "";
+  const via = typeof req.headers["via"] === "string" ? req.headers["via"] : "";
+  const fwdHost = typeof req.headers["x-forwarded-host"] === "string" ? req.headers["x-forwarded-host"] : "";
+  if (/googletranslate|translate\.google|google-read-aloud|feedfetcher-google|mediapartners-google/i.test(
+    ua
+  )) {
+    return true;
+  }
+  if (/translate\.google|translate\.goog|search\.app/i.test(`${referer} ${via} ${fwdHost}`)) {
+    return true;
+  }
+  return false;
+}
 function isBotUserAgent(req) {
   const ua = typeof req.headers["user-agent"] === "string" ? req.headers["user-agent"].trim() : "";
   if (!ua) return true;
   if (isSocialPreviewCrawler(req)) return true;
+  if (isGoogleProxyRequest(req)) return false;
   if (isInAppBrowserUserAgent(req)) return false;
-  if (/bot\b|crawler|spider|slurp|mediapartners|adsbot|bingpreview|headlesschrome|phantomjs|selenium|webdriver|puppeteer|playwright|python-requests|python-urllib|aiohttp|scrapy|curl\/|wget\/|go-http-client|httpunit|nutch|phpcrawl|msnbot|yandex|baiduspider|duckduckbot|ahrefsbot|semrushbot|mj12bot|dotbot|petalbot|bytespider|gptbot|claudebot|ccbot|barkrowler|dataforseobot/i.test(
+  if (/bot\b|crawler|spider|slurp|adsbot|bingpreview|headlesschrome|phantomjs|selenium|webdriver|puppeteer|playwright|python-requests|python-urllib|aiohttp|scrapy|curl\/|wget\/|go-http-client|httpunit|nutch|phpcrawl|msnbot|yandex|baiduspider|duckduckbot|ahrefsbot|semrushbot|mj12bot|dotbot|petalbot|bytespider|gptbot|claudebot|ccbot|barkrowler|dataforseobot/i.test(
     ua
   )) {
     return true;
@@ -1826,34 +1948,115 @@ function canManageTeam(user) {
   if (user.role === "admin" || !user.teamOwnerEmail) return true;
   return user.teamRole === "manager";
 }
-async function probeDomainDns(domain) {
+async function probeEndpointHealth(host) {
+  for (const proto of ["https", "http"]) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), proto === "https" ? 3500 : 2500);
+    try {
+      const resp = await fetch(`${proto}://${host}/api/health`, {
+        method: "GET",
+        headers: {
+          Accept: "application/json",
+          "User-Agent": "19-20-LinkPro-DNS-Verifier/1.0"
+        },
+        redirect: "manual",
+        signal: controller.signal
+      });
+      const text = await resp.text().catch(() => "");
+      let parsed = null;
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        parsed = null;
+      }
+      if (resp.ok && parsed?.ok === true && parsed?.service === "19-20-linkpro") {
+        return { reachable: true, verifiedApp: true, status: resp.status };
+      }
+      return {
+        reachable: true,
+        verifiedApp: false,
+        status: resp.status
+      };
+    } catch (err) {
+      if (proto === "http") {
+        return {
+          reachable: false,
+          verifiedApp: false,
+          status: 0,
+          error: err instanceof Error ? err.message : "Unreachable"
+        };
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return { reachable: false, verifiedApp: false, status: 0 };
+}
+async function probeDomainDns(domain, expectedOriginHost) {
   const timeoutPromise = (p, ms = 2500) => Promise.race([
     p,
     new Promise((_, reject) => setTimeout(() => reject(new Error("DNS timeout")), ms))
   ]);
   try {
-    const cnames = await timeoutPromise(dns2.promises.resolveCname(domain)).catch(() => []);
-    if (Array.isArray(cnames) && cnames.length > 0) {
+    const [cnames, ipv4] = await Promise.all([
+      timeoutPromise(dns2.promises.resolveCname(domain)).catch(() => []),
+      timeoutPromise(dns2.promises.resolve4(domain)).catch(() => [])
+    ]);
+    const hasCname = Array.isArray(cnames) && cnames.length > 0;
+    const hasIpv4 = Array.isArray(ipv4) && ipv4.length > 0;
+    if (!hasCname && !hasIpv4) {
       return {
-        dnsStatus: "verified",
-        dnsDetail: `CNAME \u2192 ${cnames[0]}`
+        dnsStatus: "error",
+        dnsDetail: "No DNS A or CNAME record found for this domain yet. Point DNS records to your hosting server first."
       };
     }
-    const ipv4 = await timeoutPromise(dns2.promises.resolve4(domain)).catch(() => []);
-    if (Array.isArray(ipv4) && ipv4.length > 0) {
+    const dnsSummary = hasCname ? `CNAME \u2192 ${cnames[0]}` : `A \u2192 ${ipv4[0]}`;
+    const wildcardHost = `dnsprobe-${randId(4)}.${domain}`;
+    const [rootHttp, wildcardCnames, wildcardIpv4] = await Promise.all([
+      probeEndpointHealth(domain),
+      timeoutPromise(dns2.promises.resolveCname(wildcardHost)).catch(() => []),
+      timeoutPromise(dns2.promises.resolve4(wildcardHost)).catch(() => [])
+    ]);
+    const hasWildcardDns = wildcardCnames.length > 0 || wildcardIpv4.length > 0;
+    if (rootHttp.verifiedApp) {
+      let wildcardNote = "";
+      if (hasWildcardDns) {
+        const wildHttp = await probeEndpointHealth(wildcardHost);
+        wildcardNote = wildHttp.verifiedApp ? " \u2014 Wildcard * Subdomains Active" : ` \u2014 Wildcard DNS resolved (verify HTTPS/SSL for *.${domain})`;
+      } else {
+        wildcardNote = ` \u2014 Add *.${domain} Wildcard record for Daily Subdomains`;
+      }
       return {
         dnsStatus: "verified",
-        dnsDetail: `A Record \u2192 ${ipv4[0]}`
+        dnsDetail: `Live & Connected (${dnsSummary})${wildcardNote}`
       };
+    }
+    if (rootHttp.reachable && !rootHttp.verifiedApp) {
+      return {
+        dnsStatus: "error",
+        dnsDetail: `DNS resolves (${dnsSummary}), but HTTP ${rootHttp.status || "response"} is from another server/parking page \u2014 NOT connected to this app.`
+      };
+    }
+    const cleanExpected = (expectedOriginHost || "").replace(/:\d+$/, "").trim().toLowerCase();
+    if (cleanExpected && cleanExpected !== domain.toLowerCase() && cleanExpected !== "localhost" && cleanExpected !== "127.0.0.1" && !cleanExpected.endsWith(".run.app") && !cleanExpected.endsWith(".googleusercontent.com")) {
+      const originIps = await timeoutPromise(dns2.promises.resolve4(cleanExpected)).catch(
+        () => []
+      );
+      if (hasIpv4 && originIps.some((ip) => ipv4.includes(ip))) {
+        return {
+          dnsStatus: "verified",
+          dnsDetail: `Server IP matched (${dnsSummary})${hasWildcardDns ? " \u2014 Wildcard * DNS resolved" : ` \u2014 Add *.${domain} Wildcard record for subdomains`}`
+        };
+      }
     }
     return {
-      dnsStatus: "pending",
-      dnsDetail: "No CNAME or A record found yet. Point DNS to this server host."
+      dnsStatus: "error",
+      dnsDetail: `DNS resolves (${dnsSummary}), but /api/health is NOT reachable or NOT pointed to this 19-20 LinkPro server.`
     };
   } catch {
     return {
-      dnsStatus: "pending",
-      dnsDetail: "DNS pending propagation or unreachable."
+      dnsStatus: "error",
+      dnsDetail: "DNS lookup failed or unreachable. Check domain spelling and DNS records."
     };
   }
 }
@@ -2067,10 +2270,11 @@ async function recordLinkHit(link, req) {
   const geo = await detectCountryGeo(req);
   const det = detectDetailedDevice(req);
   const socialCrawlerHit = isSocialPreviewCrawler(req);
+  const googleProxyHit = isGoogleProxyRequest(req) && !socialCrawlerHit;
   const hasCustomSocialCard = Boolean(
     link.isImageCard || link.ogImage && link.ogImage.trim() || link.ogTitle && link.ogTitle.trim()
   );
-  if (link.blockBots && isBotUserAgent(req) || socialCrawlerHit && hasCustomSocialCard) {
+  if (!googleProxyHit && link.blockBots && isBotUserAgent(req) || socialCrawlerHit && hasCustomSocialCard) {
     if (link.blockBots) {
       link.botsBlocked = (link.botsBlocked || 0) + 1;
     }
@@ -2558,6 +2762,12 @@ async function handleShortRedirect(req, res, link) {
 </html>`);
     return;
   }
+  if (isGoogleProxyRequest(req) && !isSocialPreviewCrawler(req)) {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    res.redirect(302, mainHitUrl);
+    return;
+  }
   if (inAppBreakoutUsed) {
     res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").setHeader("Cache-Control", "no-store, no-cache, must-revalidate").setHeader("Referrer-Policy", "no-referrer").send(renderBreakoutHtml(og, mainHitUrl, sponsorUrl, triggerAd));
     return;
@@ -2674,25 +2884,80 @@ async function startServer() {
     next();
   });
   app.use(express.json({ limit: "10mb" }));
-  app.get("/api/health", (_req, res) => {
+  const STATIC_ASSET_EXTENSIONS = /* @__PURE__ */ new Set([
+    ".js",
+    ".mjs",
+    ".cjs",
+    ".css",
+    ".map",
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".gif",
+    ".webp",
+    ".svg",
+    ".ico",
+    ".avif",
+    ".woff",
+    ".woff2",
+    ".ttf",
+    ".eot",
+    ".otf",
+    ".json",
+    ".webmanifest",
+    ".xml",
+    ".txt",
+    ".pdf",
+    ".zip",
+    ".mp4",
+    ".mp3",
+    ".webm"
+  ]);
+  const isStaticAssetPath = (candidatePath) => {
+    const lower = candidatePath.toLowerCase();
+    if (lower === "favicon.ico" || lower === "robots.txt" || lower === "sitemap.xml" || lower === "sw.js" || lower === "manifest.webmanifest" || lower === "og-cover.jpg") {
+      return true;
+    }
+    const ext = path2.extname(lower);
+    return Boolean(ext && STATIC_ASSET_EXTENSIONS.has(ext));
+  };
+  const findShortLinkByCandidate = (rawCandidate) => {
+    let decoded = rawCandidate;
+    try {
+      decoded = decodeURIComponent(rawCandidate);
+    } catch {
+      decoded = rawCandidate;
+    }
+    const trimmed = decoded.replace(/^\/+|\/+$/g, "").trim();
+    if (!trimmed) return void 0;
+    const strippedR = /^r\//i.test(trimmed) ? trimmed.replace(/^r\/+/i, "").trim() : trimmed;
+    const lower = strippedR.toLowerCase();
+    const exact = db.links.find(
+      (l) => l.shortKey.toLowerCase() === lower || l.id.toLowerCase() === lower
+    );
+    if (exact) return exact;
+    if (/\.(html?|php)$/i.test(strippedR)) {
+      const withoutExt = strippedR.replace(/\.(html?|php)$/i, "").toLowerCase();
+      return db.links.find((l) => l.shortKey.toLowerCase() === withoutExt);
+    }
+    return void 0;
+  };
+  app.get("/api/health", (req, res) => {
     res.json({
       ok: true,
       service: "19-20-linkpro",
+      host: extractRequestHostname(req),
       storage: "node-json",
       timestamp: Date.now()
     });
   });
   app.get(["/r/:slug", "/r/*"], async (req, res) => {
-    let rawSlug = "";
-    try {
-      rawSlug = decodeURIComponent(req.path).replace(/^\/r\/+/i, "").replace(/\/+$/, "").trim();
-    } catch {
-      rawSlug = req.path.replace(/^\/r\/+/i, "").replace(/\/+$/, "").trim();
-    }
-    const link = db.links.find(
-      (l) => l.shortKey.toLowerCase() === rawSlug.toLowerCase() || l.id === rawSlug
-    );
+    const link = findShortLinkByCandidate(req.path);
     if (!link) {
+      if (isCustomDomainStealthRequest(req)) {
+        sendCustomDomainStealthResponse(req, res);
+        return;
+      }
       res.redirect(302, `${req.baseMountPrefix || ""}/`);
       return;
     }
@@ -2788,16 +3053,10 @@ async function startServer() {
       return;
     }
     if (req.method === "GET" && !req.path.startsWith("/api/")) {
-      let decodedPath = req.path;
-      try {
-        decodedPath = decodeURIComponent(req.path);
-      } catch {
-        decodedPath = req.path;
-      }
-      const trimmedPath = decodedPath.replace(/^\/+|\/+$/g, "");
+      const trimmedPath = req.path.replace(/^\/+|\/+$/g, "");
       const slugCandidate = /^r\//i.test(trimmedPath) ? trimmedPath.replace(/^r\/+/i, "") : trimmedPath;
       const firstSegment = (slugCandidate.split("/")[0] || "").toLowerCase();
-      if (slugCandidate && !slugCandidate.includes(".") && !RESERVED_SLUGS.has(firstSegment) && db.links.some((l) => l.shortKey.toLowerCase() === slugCandidate.toLowerCase())) {
+      if (slugCandidate && !RESERVED_SLUGS.has(firstSegment) && Boolean(findShortLinkByCandidate(req.path))) {
         next();
         return;
       }
@@ -3596,7 +3855,7 @@ async function startServer() {
       });
       return;
     }
-    const dnsResult = await probeDomainDns(cleanDomain);
+    const dnsResult = await probeDomainDns(cleanDomain, extractRequestHostname(req));
     const workspaceExisting = db.customDomains.filter(
       (d) => d.workspaceOwner.toLowerCase() === workspaceEmail
     );
@@ -3686,7 +3945,7 @@ async function startServer() {
       res.status(404).json({ error: "Custom domain not found." });
       return;
     }
-    const dnsResult = await probeDomainDns(target.domain);
+    const dnsResult = await probeDomainDns(target.domain, extractRequestHostname(req));
     target.dnsStatus = dnsResult.dnsStatus;
     target.dnsDetail = dnsResult.dnsDetail;
     target.lastCheckedAt = Date.now();
@@ -3833,7 +4092,7 @@ async function startServer() {
       });
       return;
     }
-    const dnsResult = await probeDomainDns(cleanDomain);
+    const dnsResult = await probeDomainDns(cleanDomain, extractRequestHostname(req));
     const existingGlobals = db.customDomains.filter((d) => isGlobalCustomDomain(d));
     const shouldBeDefault = Boolean(body.isDefault) || existingGlobals.length === 0;
     if (shouldBeDefault) {
@@ -3919,7 +4178,7 @@ async function startServer() {
         skipped.push(cleanDomain);
         continue;
       }
-      const dnsResult = await probeDomainDns(cleanDomain);
+      const dnsResult = await probeDomainDns(cleanDomain, extractRequestHostname(req));
       const hasDefault = db.customDomains.some(
         (d) => isGlobalCustomDomain(d) && d.isDefault
       );
@@ -4028,7 +4287,7 @@ async function startServer() {
       db.domainAutoConnect,
       getRequestBaseUrl(req)
     );
-    const dnsResult = await probeDomainDns(target.domain);
+    const dnsResult = await probeDomainDns(target.domain, extractRequestHostname(req));
     target.dnsStatus = dnsResult.dnsStatus;
     target.dnsDetail = dnsResult.dnsDetail;
     target.lastCheckedAt = Date.now();
@@ -4117,7 +4376,7 @@ async function startServer() {
       res.status(404).json({ error: "Global custom domain not found." });
       return;
     }
-    const dnsResult = await probeDomainDns(target.domain);
+    const dnsResult = await probeDomainDns(target.domain, extractRequestHostname(req));
     target.dnsStatus = dnsResult.dnsStatus;
     target.dnsDetail = dnsResult.dnsDetail;
     target.lastCheckedAt = Date.now();
@@ -4441,12 +4700,16 @@ async function startServer() {
       candidatePath = req.path.replace(/^\/+|\/+$/g, "").trim();
     }
     const firstSeg = (candidatePath.split("/")[0] || "").toLowerCase();
-    if (!candidatePath || candidatePath.includes(".") || RESERVED_SLUGS.has(firstSeg)) {
+    if (!candidatePath || RESERVED_SLUGS.has(firstSeg)) {
       next();
       return;
     }
-    const link = db.links.find((l) => l.shortKey.toLowerCase() === candidatePath.toLowerCase());
+    const link = findShortLinkByCandidate(candidatePath);
     if (!link) {
+      if (isStaticAssetPath(candidatePath)) {
+        next();
+        return;
+      }
       next();
       return;
     }

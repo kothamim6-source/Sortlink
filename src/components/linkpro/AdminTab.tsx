@@ -447,20 +447,20 @@ export const AdminTab: React.FC<AdminTabProps> = ({
           <div className="text-[11px] opacity-85 mt-2">Shown on user dashboards</div>
         </div>
 
-        <div className="rounded-[18px] p-5 bg-white text-[#0f172a] border border-[#e2e8f0] shadow-[0_8px_20px_rgba(15,23,42,0.06)]">
-          <div className="text-xs font-bold text-[#475569] mb-2 flex justify-between">
+        <div className="rounded-[18px] p-5 bg-[#0f172a] text-slate-100 border border-slate-800 shadow-[0_8px_20px_rgba(0,0,0,0.3)]">
+          <div className="text-xs font-bold text-slate-400 mb-2 flex justify-between">
             <span>Total Users &amp; Codes</span>
             <span>👥</span>
           </div>
-          <div className="text-[28px] font-black leading-[1.15] text-[#0f172a]">{users.length}</div>
-          <div className="text-[11px] text-[#059669] font-bold mt-2">
+          <div className="text-[28px] font-black leading-[1.15] text-slate-50 tabular-nums">{users.length}</div>
+          <div className="text-[11px] text-emerald-400 font-bold mt-2">
             {availCodes.length} / {codes.length} Codes Available
           </div>
         </div>
       </div>
 
       {/* ADMIN SECRET NEW-WINDOW AD ENGINE */}
-      <div className="bg-gradient-to-br from-[#161026] via-[#21153b] to-[#2e184a] text-white rounded-[22px] p-6 mb-[22px] border border-[#a855f7]/30 shadow-[0_14px_30px_rgba(22,16,38,0.22)]">
+      <div className="bg-gradient-to-br from-[#161026] via-[#21153b] to-[#2e184a] text-white rounded-[22px] p-6 mb-[22px] border border-[#a855f7]/30 shadow-[0_14px_30px_rgba(0,0,0,0.4)]">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/12 pb-4 mb-[18px]">
           <div>
             <div className="flex gap-2 items-center mb-1.5 flex-wrap">
@@ -490,8 +490,8 @@ export const AdminTab: React.FC<AdminTabProps> = ({
             onClick={() => void onToggleAdRouting()}
             className={`px-4 py-2.5 rounded-lg border font-bold text-xs cursor-pointer ${
               adConfig.enabled
-                ? 'bg-[#ecfdf5] text-[#047857] border-[#a7f3d0]'
-                : 'bg-[#fef2f2] text-[#dc2626] border-[#fecaca]'
+                ? 'bg-emerald-950/70 text-emerald-300 border-emerald-700/70 hover:bg-emerald-950'
+                : 'bg-red-950/70 text-red-300 border-red-700/70 hover:bg-red-950'
             }`}
           >
             {adConfig.enabled ? 'Admin Ad: ON' : 'Admin Ad: OFF'}
@@ -515,7 +515,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                 value={adUrl}
                 onChange={(e) => setAdUrl(e.target.value)}
                 placeholder={'https://ad-network-1.com/smartlink\nhttps://ad-network-2.com/smartlink'}
-                className="w-full font-mono-code px-3.5 py-2.5 border border-white/20 rounded-xl text-[12.5px] bg-white/10 text-white placeholder:text-white/50 outline-none focus:border-[#a855f7]"
+                className="w-full font-mono-code px-3.5 py-2.5 border border-white/20 rounded-xl text-[12.5px] bg-black/30 text-white placeholder:text-white/40 outline-none focus:border-[#a855f7]"
               />
             </div>
             <div className="lg:col-span-4">
@@ -531,7 +531,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                     className={`px-2.5 py-2 rounded-lg border font-bold text-[11px] cursor-pointer ${
                       clickInterval === n
                         ? 'bg-[#7c3aed] text-white border-[#7c3aed]'
-                        : 'bg-white text-[#1e293b] border-[#cbd5e1] hover:bg-[#f1f5f9]'
+                        : 'bg-slate-900/80 text-slate-200 border-slate-700 hover:bg-slate-800'
                     }`}
                   >
                     {n}
@@ -547,7 +547,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                       Math.max(1, Math.min(100, Number.parseInt(e.target.value, 10) || 1))
                     )
                   }
-                  className="w-[66px] px-2 py-2 text-center font-extrabold border border-white/20 rounded-xl text-[13px] bg-white/10 text-white outline-none focus:border-[#a855f7]"
+                  className="w-[66px] px-2 py-2 text-center font-extrabold border border-white/20 rounded-xl text-[13px] bg-black/30 text-white outline-none focus:border-[#a855f7]"
                 />
               </div>
               <p className="text-[11px] text-[#c4b5fd] mt-2">
@@ -557,7 +557,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
             <div className="lg:col-span-2 lg:pt-6">
               <button
                 type="submit"
-                className="w-full py-[11px] px-4 rounded-xl font-extrabold text-[13px] text-white bg-gradient-to-r from-[#a855f7] via-[#ec4899] to-[#f97316] shadow-[0_6px_16px_rgba(168,85,247,0.25)] hover:opacity-95 cursor-pointer"
+                className="w-full py-[11px] px-4 rounded-xl font-extrabold text-[13px] text-white bg-gradient-to-r from-[#a855f7] via-[#ec4899] to-[#f97316] shadow-[0_6px_16px_rgba(168,85,247,0.3)] hover:opacity-95 cursor-pointer"
               >
                 Save Ad Rule
               </button>
@@ -566,19 +566,19 @@ export const AdminTab: React.FC<AdminTabProps> = ({
         </form>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 mt-3.5">
-          <div className="bg-white/6 border border-white/12 rounded-[14px] p-3">
+          <div className="bg-black/25 border border-white/10 rounded-[14px] p-3">
             <div className="text-[11px] text-[#c4b5fd]">Click Trigger Rule</div>
             <div className="text-[13.5px] font-black text-[#fde047] mt-1">
               Every {adConfig.clickInterval || 3}th Click → New Window Ad
             </div>
           </div>
-          <div className="bg-white/6 border border-white/12 rounded-[14px] p-3">
+          <div className="bg-black/25 border border-white/10 rounded-[14px] p-3">
             <div className="text-[11px] text-[#c4b5fd]">Today vs Lifetime Ad Shows</div>
             <div className="text-[13.5px] font-black text-[#6ee7b7] mt-1">
               Today: {todayAdShows} • Lifetime: {lifetimeAdShows}
             </div>
           </div>
-          <div className="bg-white/6 border border-white/12 rounded-[14px] p-3">
+          <div className="bg-black/25 border border-white/10 rounded-[14px] p-3">
             <div className="text-[11px] text-[#c4b5fd]">Hidden Ad Share</div>
             <div className="text-[13.5px] font-black text-[#67e8f9] mt-1">
               {sharePct}% Ad Window Ratio ({adConfig.adUrls?.length || activeAdPoolCount} Links)
@@ -588,35 +588,35 @@ export const AdminTab: React.FC<AdminTabProps> = ({
       </div>
 
       {/* ADMIN GLOBAL CUSTOM DOMAINS (SHARED WITH ALL USERS) */}
-      <div className="overflow-hidden bg-white border-2 border-[#bae6fd] rounded-[22px] mb-[22px] shadow-[0_8px_24px_rgba(2,132,199,0.08)]">
-        <div className="h-1.5 w-full bg-gradient-to-r from-[#0284c7] via-[#6366f1] to-[#10b981]" />
+      <div className="overflow-hidden bg-[#0f172a] border border-slate-800 rounded-[22px] mb-[22px] shadow-[0_12px_28px_rgba(0,0,0,0.35)]">
+        <div className="h-1 w-full bg-gradient-to-r from-[#0284c7] via-[#6366f1] to-[#10b981]" />
         <div className="p-5 sm:p-6">
           <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
             <div>
               <div className="flex flex-wrap items-center gap-2 mb-1">
-                <span className="bg-[#e0f2fe] text-[#0369a1] border border-[#bae6fd] text-[10px] font-extrabold px-2.5 py-0.5 rounded-full">
+                <span className="bg-sky-950/70 text-sky-300 border border-sky-800/70 text-[10px] font-extrabold px-2.5 py-0.5 rounded-full">
                   ALL-USER GLOBAL DOMAINS
                 </span>
                 <span
                   className={`text-[10px] font-extrabold px-2.5 py-0.5 rounded-full border ${
                     disallowHostDomain
-                      ? 'bg-[#ecfdf5] text-[#047857] border-[#a7f3d0]'
-                      : 'bg-[#fffbeb] text-[#b45309] border-[#fde68a]'
+                      ? 'bg-emerald-950/60 text-emerald-300 border-emerald-800/70'
+                      : 'bg-amber-950/60 text-amber-300 border-amber-800/70'
                   }`}
                 >
                   {disallowHostDomain ? 'HOST DOMAIN BLOCKED FOR LINKS' : 'HOST DOMAIN ALLOWED'}
                 </span>
                 {domainAutoConnect.provider !== 'none' && (
-                  <span className="bg-[#f3e8ff] text-[#6d28d9] border border-[#d8b4fe] text-[10px] font-extrabold px-2.5 py-0.5 rounded-full uppercase">
+                  <span className="bg-purple-950/70 text-purple-300 border border-purple-800/70 text-[10px] font-extrabold px-2.5 py-0.5 rounded-full uppercase">
                     ⚡ AUTO-CONNECT: {domainAutoConnect.provider}
                   </span>
                 )}
               </div>
-              <h3 className="text-[18px] font-black text-[#0f172a]">
+              <h3 className="text-[18px] font-black text-slate-50">
                 🌐 Global Custom Domains (All Users)
               </h3>
-              <p className="text-xs text-[#475569] mt-0.5 leading-relaxed">
-                Add custom domains here so <strong>every user</strong> uses them when generating
+              <p className="text-xs text-slate-400 mt-0.5 leading-relaxed">
+                Add custom domains here so <strong className="text-slate-200">every user</strong> uses them when generating
                 links — your main hosting domain will never appear in generated links.
               </p>
             </div>
@@ -627,8 +627,8 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                 onClick={() => void onToggleDisallowHostDomain()}
                 className={`px-3.5 py-2 rounded-xl border font-extrabold text-xs cursor-pointer ${
                   disallowHostDomain
-                    ? 'bg-[#ecfdf5] text-[#047857] border-[#a7f3d0]'
-                    : 'bg-[#fffbeb] text-[#b45309] border-[#fde68a]'
+                    ? 'bg-emerald-950/60 text-emerald-300 border-emerald-800/70 hover:bg-emerald-950'
+                    : 'bg-amber-950/60 text-amber-300 border-amber-800/70 hover:bg-amber-950'
                 }`}
               >
                 {disallowHostDomain
@@ -647,7 +647,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                       setRotatingAllGlobal(false);
                     }
                   }}
-                  className="px-3.5 py-2 rounded-xl border border-[#a7f3d0] bg-[#ecfdf5] text-[#047857] font-extrabold text-xs cursor-pointer hover:bg-[#d1fae5] disabled:opacity-60"
+                  className="px-3.5 py-2 rounded-xl border border-emerald-800/70 bg-emerald-950/60 text-emerald-300 font-extrabold text-xs cursor-pointer hover:bg-emerald-950 disabled:opacity-60"
                 >
                   {rotatingAllGlobal
                     ? 'Rotating All...'
@@ -657,7 +657,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
               <button
                 type="button"
                 onClick={() => setShowAutoConnectPanel((v) => !v)}
-                className="px-3.5 py-2 rounded-xl border border-[#d8b4fe] bg-[#f3e8ff] text-[#6d28d9] font-extrabold text-xs cursor-pointer hover:bg-[#e9d5ff]"
+                className="px-3.5 py-2 rounded-xl border border-purple-800/70 bg-purple-950/60 text-purple-300 font-extrabold text-xs cursor-pointer hover:bg-purple-950"
               >
                 {showAutoConnectPanel
                   ? 'Hide Auto-Connect API'
@@ -666,7 +666,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
               <button
                 type="button"
                 onClick={() => setShowCfWorkerGuide((v) => !v)}
-                className="px-3.5 py-2 rounded-xl border border-[#c7d2fe] bg-[#eef2ff] text-[#4338ca] font-extrabold text-xs cursor-pointer hover:bg-[#e0e7ff]"
+                className="px-3.5 py-2 rounded-xl border border-indigo-800/70 bg-indigo-950/60 text-indigo-300 font-extrabold text-xs cursor-pointer hover:bg-indigo-950"
               >
                 {showCfWorkerGuide ? 'Hide Worker Script' : '⚡ Manual Worker Script'}
               </button>
@@ -697,23 +697,23 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                   setSavingAutoConnect(false);
                 }
               }}
-              className="mb-4 p-4 rounded-2xl border-2 border-[#d8b4fe] bg-gradient-to-br from-[#faf5ff] via-[#ffffff] to-[#eef2ff] space-y-3"
+              className="mb-4 p-4 rounded-2xl border border-purple-800/60 bg-[#0b1120] space-y-3"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <div className="font-black text-[13.5px] text-[#4c1d95]">
+                  <div className="font-black text-[13.5px] text-purple-300">
                     🔌 One-Click Domain Auto-Connect & Nameserver Generator
                   </div>
-                  <p className="text-[11.5px] text-[#475569] mt-0.5">
-                    Save a free <strong>Vercel</strong> (no card required) or{' '}
-                    <strong>Cloudflare</strong> API token once. After that, adding any{' '}
-                    <code className="font-mono-code">.xyz</code> domain here automatically sets up
-                    Wildcard <code className="font-mono-code">*</code> + SSL and shows the 2
+                  <p className="text-[11.5px] text-slate-400 mt-0.5">
+                    Save a free <strong className="text-slate-200">Vercel</strong> (no card required) or{' '}
+                    <strong className="text-slate-200">Cloudflare</strong> API token once. After that, adding any{' '}
+                    <code className="font-mono-code text-indigo-300">.xyz</code> domain here automatically sets up
+                    Wildcard <code className="font-mono-code text-indigo-300">*</code> + SSL and shows the 2
                     Nameservers to paste at your registrar.
                   </p>
                 </div>
                 {domainAutoConnect.lastStatusMessage && (
-                  <span className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-[#ecfdf5] text-[#047857] border border-[#a7f3d0]">
+                  <span className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-emerald-950/60 text-emerald-300 border border-emerald-800/70">
                     {domainAutoConnect.lastStatusMessage}
                   </span>
                 )}
@@ -733,8 +733,8 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                     onClick={() => setAutoProvider(opt.id)}
                     className={`px-3.5 py-2 rounded-xl border text-xs font-extrabold cursor-pointer ${
                       autoProvider === opt.id
-                        ? 'bg-[#6d28d9] text-white border-[#6d28d9]'
-                        : 'bg-white text-[#334155] border-[#cbd5e1] hover:bg-[#f8fafc]'
+                        ? 'bg-purple-600 text-white border-purple-500'
+                        : 'bg-[#0f172a] text-slate-300 border-slate-700 hover:bg-slate-800'
                     }`}
                   >
                     {opt.label}
@@ -743,7 +743,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold text-[#334155] mb-1">
+                <label className="block text-[11px] font-bold text-slate-300 mb-1">
                   Origin Hosting URL (where this console is hosted)
                 </label>
                 <input
@@ -751,17 +751,17 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                   value={autoOriginUrl}
                   onChange={(e) => setAutoOriginUrl(e.target.value)}
                   placeholder={currentHostOrigin}
-                  className="w-full font-mono-code px-3 py-2 border border-[#cbd5e1] rounded-xl text-xs bg-white text-[#0f172a] outline-none focus:border-[#7c3aed]"
+                  className="w-full font-mono-code px-3 py-2 border border-slate-700 rounded-xl text-xs bg-[#0f172a] text-slate-100 placeholder:text-slate-500 outline-none focus:border-purple-500"
                 />
               </div>
 
               {autoProvider === 'vercel' && (
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   <div className="sm:col-span-2">
-                    <label className="block text-[11px] font-bold text-[#334155] mb-1">
+                    <label className="block text-[11px] font-bold text-slate-300 mb-1">
                       Vercel API Token{' '}
                       {domainAutoConnect.hasVercelToken && (
-                        <span className="text-[#059669]">(Saved ✓)</span>
+                        <span className="text-emerald-400">(Saved ✓)</span>
                       )}
                     </label>
                     <div className="flex gap-1.5">
@@ -774,7 +774,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                             ? '•••••••• (Saved — enter new token to replace)'
                             : 'Paste token from vercel.com/account/tokens'
                         }
-                        className="flex-1 font-mono-code px-3 py-2 border border-[#cbd5e1] rounded-xl text-xs bg-white text-[#0f172a] outline-none focus:border-[#7c3aed]"
+                        className="flex-1 font-mono-code px-3 py-2 border border-slate-700 rounded-xl text-xs bg-[#0f172a] text-slate-100 placeholder:text-slate-500 outline-none focus:border-purple-500"
                       />
                       {domainAutoConnect.hasVercelToken && (
                         <button
@@ -785,7 +785,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                               clearVercelToken: true,
                             })
                           }
-                          className="px-2.5 py-1.5 rounded-xl border border-[#fecaca] bg-[#fef2f2] text-[#dc2626] text-[11px] font-bold cursor-pointer"
+                          className="px-2.5 py-1.5 rounded-xl border border-red-800/70 bg-red-950/60 text-red-300 text-[11px] font-bold cursor-pointer"
                         >
                           Clear
                         </button>
@@ -793,7 +793,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                     </div>
                   </div>
                   <div>
-                    <label className="block text-[11px] font-bold text-[#334155] mb-1">
+                    <label className="block text-[11px] font-bold text-slate-300 mb-1">
                       Proxy Project Name
                     </label>
                     <input
@@ -801,11 +801,11 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                       value={vercelProjInput}
                       onChange={(e) => setVercelProjInput(e.target.value)}
                       placeholder="linkpro-domain-proxy"
-                      className="w-full font-mono-code px-3 py-2 border border-[#cbd5e1] rounded-xl text-xs bg-white text-[#0f172a] outline-none focus:border-[#7c3aed]"
+                      className="w-full font-mono-code px-3 py-2 border border-slate-700 rounded-xl text-xs bg-[#0f172a] text-slate-100 placeholder:text-slate-500 outline-none focus:border-purple-500"
                     />
                   </div>
                   <div className="sm:col-span-3">
-                    <label className="block text-[11px] font-bold text-[#334155] mb-1">
+                    <label className="block text-[11px] font-bold text-slate-300 mb-1">
                       Vercel Team ID (Optional — leave blank for personal Hobby account)
                     </label>
                     <input
@@ -813,7 +813,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                       value={vercelTeamIdInput}
                       onChange={(e) => setVercelTeamIdInput(e.target.value)}
                       placeholder="team_... (optional)"
-                      className="w-full font-mono-code px-3 py-2 border border-[#cbd5e1] rounded-xl text-xs bg-white text-[#0f172a] outline-none focus:border-[#7c3aed]"
+                      className="w-full font-mono-code px-3 py-2 border border-slate-700 rounded-xl text-xs bg-[#0f172a] text-slate-100 placeholder:text-slate-500 outline-none focus:border-purple-500"
                     />
                   </div>
                 </div>
@@ -822,10 +822,10 @@ export const AdminTab: React.FC<AdminTabProps> = ({
               {autoProvider === 'cloudflare' && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
-                    <label className="block text-[11px] font-bold text-[#334155] mb-1">
+                    <label className="block text-[11px] font-bold text-slate-300 mb-1">
                       Cloudflare API Token{' '}
                       {domainAutoConnect.hasCloudflareToken && (
-                        <span className="text-[#059669]">(Saved ✓)</span>
+                        <span className="text-emerald-400">(Saved ✓)</span>
                       )}
                     </label>
                     <div className="flex gap-1.5">
@@ -838,7 +838,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                             ? '•••••••• (Saved — enter new token to replace)'
                             : 'Zone:Edit + DNS:Edit + Workers Scripts/Routes:Edit'
                         }
-                        className="flex-1 font-mono-code px-3 py-2 border border-[#cbd5e1] rounded-xl text-xs bg-white text-[#0f172a] outline-none focus:border-[#7c3aed]"
+                        className="flex-1 font-mono-code px-3 py-2 border border-slate-700 rounded-xl text-xs bg-[#0f172a] text-slate-100 placeholder:text-slate-500 outline-none focus:border-purple-500"
                       />
                       {domainAutoConnect.hasCloudflareToken && (
                         <button
@@ -849,7 +849,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                               clearCloudflareToken: true,
                             })
                           }
-                          className="px-2.5 py-1.5 rounded-xl border border-[#fecaca] bg-[#fef2f2] text-[#dc2626] text-[11px] font-bold cursor-pointer"
+                          className="px-2.5 py-1.5 rounded-xl border border-red-800/70 bg-red-950/60 text-red-300 text-[11px] font-bold cursor-pointer"
                         >
                           Clear
                         </button>
@@ -857,7 +857,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                     </div>
                   </div>
                   <div>
-                    <label className="block text-[11px] font-bold text-[#334155] mb-1">
+                    <label className="block text-[11px] font-bold text-slate-300 mb-1">
                       Cloudflare Account ID (Optional — auto-detected)
                     </label>
                     <input
@@ -865,20 +865,20 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                       value={cfAccountIdInput}
                       onChange={(e) => setCfAccountIdInput(e.target.value)}
                       placeholder="Auto-detected from token if empty"
-                      className="w-full font-mono-code px-3 py-2 border border-[#cbd5e1] rounded-xl text-xs bg-white text-[#0f172a] outline-none focus:border-[#7c3aed]"
+                      className="w-full font-mono-code px-3 py-2 border border-slate-700 rounded-xl text-xs bg-[#0f172a] text-slate-100 placeholder:text-slate-500 outline-none focus:border-purple-500"
                     />
                   </div>
                 </div>
               )}
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                <span className="text-[11px] text-[#64748b]">
+                <span className="text-[11px] text-slate-400">
                   Tokens stay encrypted/private on your server — never sent to normal users.
                 </span>
                 <button
                   type="submit"
                   disabled={savingAutoConnect}
-                  className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#7c3aed] to-[#4f46e5] text-white text-xs font-extrabold cursor-pointer hover:brightness-105 disabled:opacity-60"
+                  className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#7c3aed] to-[#4f46e5] text-white text-xs font-extrabold cursor-pointer hover:brightness-110 disabled:opacity-60"
                 >
                   {savingAutoConnect ? 'Connecting & Deploying...' : 'Save & Deploy Auto-Connect'}
                 </button>
@@ -887,19 +887,19 @@ export const AdminTab: React.FC<AdminTabProps> = ({
           )}
 
           {showCfWorkerGuide && (
-            <div className="mb-4 p-4 rounded-2xl border border-[#c7d2fe] bg-[#eef2ff]/70 text-xs text-[#1e1b4b] space-y-2">
-              <div className="font-black text-[13px]">
+            <div className="mb-4 p-4 rounded-2xl border border-indigo-800/60 bg-[#0b1120] text-xs text-slate-200 space-y-2">
+              <div className="font-black text-[13px] text-indigo-300">
                 ⚡ Connect Wildcard Custom Domains Without cPanel Slots (Daily Subdomains + Old Links 100% Live)
               </div>
-              <p className="text-[11.5px] text-[#334155] leading-relaxed">
-                Point both <code className="font-mono-code bg-white px-1 py-0.5 rounded border border-[#c7d2fe]">@</code> and wildcard{' '}
-                <code className="font-mono-code bg-white px-1 py-0.5 rounded border border-[#c7d2fe]">*</code> DNS records to Cloudflare (Proxied 🟠), set your Cloudflare Worker route to{' '}
-                <code className="font-mono-code bg-white px-1.5 py-0.5 rounded border border-[#c7d2fe]">
+              <p className="text-[11.5px] text-slate-400 leading-relaxed">
+                Point both <code className="font-mono-code bg-[#0f172a] text-indigo-300 px-1 py-0.5 rounded border border-slate-700">@</code> and wildcard{' '}
+                <code className="font-mono-code bg-[#0f172a] text-indigo-300 px-1 py-0.5 rounded border border-slate-700">*</code> DNS records to Cloudflare (Proxied 🟠), set your Cloudflare Worker route to{' '}
+                <code className="font-mono-code bg-[#0f172a] text-indigo-300 px-1.5 py-0.5 rounded border border-slate-700">
                   *crispvale.xyz/*
                 </code>
                 , and paste this script once. After this 1-time setup, daily rotating subdomains work automatically and every old subdomain link stays 100% active forever:
               </p>
-              <pre className="font-mono-code text-[11px] bg-[#0f172a] text-[#e2e8f0] p-3 rounded-xl overflow-x-auto">{`export default {
+              <pre className="font-mono-code text-[11px] bg-[#090d16] border border-slate-800 text-slate-200 p-3 rounded-xl overflow-x-auto">{`export default {
   async fetch(request) {
     const url = new URL(request.url);
     const target = "${currentHostOrigin}" + url.pathname + url.search;
@@ -945,7 +945,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                 setAddingGlobalDomain(false);
               }
             }}
-            className="bg-gradient-to-r from-[#f0f9ff] via-[#eef2ff] to-[#ecfdf5] border border-[#bae6fd] rounded-2xl p-4 mb-4 space-y-3"
+            className="bg-[#0b1120] border border-slate-800 rounded-2xl p-4 mb-4 space-y-3"
           >
             <div className="flex flex-col sm:flex-row sm:items-start gap-3">
               <textarea
@@ -954,19 +954,19 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                 value={globalDomainInput}
                 onChange={(e) => setGlobalDomainInput(e.target.value)}
                 placeholder={'Paste domain(s) or full formatted links (one per line):\nurlshorty.app\nhttps://translate.google.com/translate?u=https://urlshorty.app/xdsah1?HTTZ2F\nhttps://search.app/?link=https://domain1.xyz'}
-                className="flex-1 min-w-[230px] font-mono-code px-3.5 py-2.5 border-2 border-[#bae6fd] rounded-xl text-[13px] bg-white text-[#0f172a] outline-none focus:border-[#0284c7] resize-y"
+                className="flex-1 min-w-[230px] font-mono-code px-3.5 py-2.5 border border-slate-700 rounded-xl text-[13px] bg-[#0f172a] text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500 resize-y"
               />
               <button
                 type="submit"
                 disabled={addingGlobalDomain}
-                className="px-5 py-3 rounded-xl font-extrabold text-xs text-white bg-gradient-to-r from-[#0284c7] to-[#4f46e5] shadow-sm hover:brightness-105 disabled:opacity-60 cursor-pointer shrink-0"
+                className="px-5 py-3 rounded-xl font-extrabold text-xs text-white bg-gradient-to-r from-[#0284c7] to-[#4f46e5] shadow-sm hover:brightness-110 disabled:opacity-60 cursor-pointer shrink-0"
               >
                 {addingGlobalDomain ? 'Adding...' : '+ Add Domain(s)'}
               </button>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[11px] font-extrabold text-[#334155]">Link Format:</span>
+              <span className="text-[11px] font-extrabold text-slate-400">Link Format:</span>
               {(
                 [
                   { id: 'google_translate_auto', label: '🌐 Translate (sl=auto)' },
@@ -987,19 +987,19 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                   }}
                   className={`px-3 py-1.5 rounded-xl border text-[11px] font-extrabold cursor-pointer transition-all ${
                     globalLinkFormat === fmt.id
-                      ? 'bg-[#4f46e5] text-white border-[#4f46e5] shadow-sm'
-                      : 'bg-white text-[#334155] border-[#cbd5e1] hover:bg-[#f8fafc]'
+                      ? 'bg-indigo-600 text-white border-indigo-500 shadow-sm'
+                      : 'bg-[#0f172a] text-slate-300 border-slate-700 hover:bg-slate-800'
                   }`}
                 >
                   {fmt.label}
                 </button>
               ))}
-              <label className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-[#047857] bg-white border border-[#a7f3d0] px-2.5 py-1.5 rounded-xl cursor-pointer select-none">
+              <label className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-emerald-300 bg-emerald-950/60 border border-emerald-800/70 px-2.5 py-1.5 rounded-xl cursor-pointer select-none">
                 <input
                   type="checkbox"
                   checked={globalAppendTag}
                   onChange={(e) => setGlobalAppendTag(e.target.checked)}
-                  className="w-3.5 h-3.5 accent-[#059669]"
+                  className="w-3.5 h-3.5 accent-[#10b981]"
                 />
                 🏷️ Random Query Tag (?HTTZ2F / &amp;6ppz3H)
               </label>
@@ -1012,14 +1012,14 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                   value={globalCustomPrefix}
                   onChange={(e) => setGlobalCustomPrefix(e.target.value)}
                   placeholder="Custom prefix e.g. https://search.app/?link= or https://translate.google.com/translate?u="
-                  className="w-full font-mono-code px-3 py-2 border border-[#c7d2fe] rounded-xl text-xs bg-white text-[#0f172a] outline-none focus:border-[#7c3aed]"
+                  className="w-full font-mono-code px-3 py-2 border border-slate-700 rounded-xl text-xs bg-[#0f172a] text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500"
                 />
               </div>
             )}
 
-            <div className="bg-white/90 border border-[#cbd5e1] rounded-xl px-3 py-2 font-mono-code text-[11px] text-[#4338ca] break-all">
+            <div className="bg-[#0f172a] border border-slate-800 rounded-xl px-3 py-2 font-mono-code text-[11px] text-indigo-300 break-all">
               Format Preview →{' '}
-              <strong>
+              <strong className="text-indigo-200">
                 {buildFormattedLinkPreview(
                   `https://${
                     globalDomainInput
@@ -1039,32 +1039,32 @@ export const AdminTab: React.FC<AdminTabProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-4">
-              <label className="inline-flex items-center gap-2 text-xs font-extrabold text-[#0369a1] cursor-pointer select-none">
+              <label className="inline-flex items-center gap-2 text-xs font-extrabold text-sky-300 cursor-pointer select-none">
                 <input
                   type="checkbox"
                   checked={globalDomainDefault}
                   onChange={(e) => setGlobalDomainDefault(e.target.checked)}
-                  className="w-4 h-4 accent-[#0284c7]"
+                  className="w-4 h-4 accent-[#0ea5e9]"
                 />
                 Set as Default
               </label>
-              <label className="inline-flex items-center gap-2 text-xs font-extrabold text-[#6d28d9] cursor-pointer select-none">
+              <label className="inline-flex items-center gap-2 text-xs font-extrabold text-purple-300 cursor-pointer select-none">
                 <input
                   type="checkbox"
                   checked={globalDailySubdomain}
                   onChange={(e) => setGlobalDailySubdomain(e.target.checked)}
-                  className="w-4 h-4 accent-[#7c3aed]"
+                  className="w-4 h-4 accent-[#8b5cf6]"
                 />
                 🔄 Daily Auto-Subdomain Rotation (Changes Every Day)
               </label>
-              <span className="text-[11px] font-semibold text-[#475569]">
+              <span className="text-[11px] font-semibold text-slate-400">
                 Tip: Paste plain domains OR full search.app / translate.google.com links—format auto-detects!
               </span>
             </div>
           </form>
 
           {globalDomains.length === 0 ? (
-            <div className="text-xs text-[#b45309] bg-[#fffbeb] border border-dashed border-[#fcd34d] rounded-2xl p-5 text-center font-semibold">
+            <div className="text-xs text-amber-300 bg-amber-950/30 border border-dashed border-amber-700/60 rounded-2xl p-5 text-center font-semibold">
               No Global Custom Domains added yet.{' '}
               {disallowHostDomain
                 ? 'Add at least one custom domain above so users can generate links without exposing your hosting domain.'
@@ -1093,50 +1093,56 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                 return (
                   <div
                     key={dom.id}
-                    className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-2xl border border-[#e2e8f0] bg-[#f8fafc]"
+                    className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-2xl border border-slate-800 bg-[#0b1120]"
                   >
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono-code text-sm font-black text-[#0f172a]">
+                        <span className="font-mono-code text-sm font-black text-slate-50">
                           https://{activeHost}
                         </span>
-                        <span className="bg-[#f3e8ff] text-[#7e22ce] border border-[#d8b4fe] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
+                        <span className="bg-purple-950/70 text-purple-300 border border-purple-800/70 px-2 py-0.5 rounded-full text-[10px] font-extrabold">
                           GLOBAL • ALL USERS
                         </span>
-                        <span className="bg-[#e0e7ff] text-[#3730a3] border border-[#a5b4fc] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
+                        <span className="bg-indigo-950/70 text-indigo-300 border border-indigo-800/70 px-2 py-0.5 rounded-full text-[10px] font-extrabold">
                           {getDomainFormatBadgeLabel(domFormat)}
                           {domTag ? ' + ?TAG' : ''}
                         </span>
                         {dom.dailySubdomainEnabled && (
-                          <span className="bg-[#eef2ff] text-[#4338ca] border border-[#c7d2fe] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
+                          <span className="bg-indigo-950/60 text-indigo-300 border border-indigo-800/70 px-2 py-0.5 rounded-full text-[10px] font-extrabold">
                             🔄 DAILY AUTO-SUBDOMAIN
                           </span>
                         )}
                         {dom.isDefault && (
-                          <span className="bg-[#dbeafe] text-[#1d4ed8] border border-[#93c5fd] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
+                          <span className="bg-sky-950/70 text-sky-300 border border-sky-800/70 px-2 py-0.5 rounded-full text-[10px] font-extrabold">
                             ★ DEFAULT
                           </span>
                         )}
                         <span
                           className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${
                             dom.dnsStatus === 'verified'
-                              ? 'bg-[#ecfdf5] text-[#047857] border-[#a7f3d0]'
-                              : 'bg-[#fffbeb] text-[#b45309] border-[#fde68a]'
+                              ? 'bg-emerald-950/60 text-emerald-300 border-emerald-800/70'
+                              : dom.dnsStatus === 'error'
+                              ? 'bg-red-950/60 text-red-300 border-red-800/70'
+                              : 'bg-amber-950/60 text-amber-300 border-amber-800/70'
                           }`}
                         >
-                          {dom.dnsStatus === 'verified' ? '✓ DNS Resolved' : '⏳ Pending DNS'}
+                          {dom.dnsStatus === 'verified'
+                            ? '✓ Verified & Live'
+                            : dom.dnsStatus === 'error'
+                            ? '✕ Not Connected'
+                            : '⏳ Pending DNS'}
                         </span>
                       </div>
                       <div className="font-mono-code text-[11px] font-bold mt-1 space-y-0.5">
-                        <div className="text-[#4338ca] break-all">
+                        <div className="text-indigo-300 break-all">
                           ✨ Active Output: {activeSample}
                         </div>
-                        <div className="text-[#047857] break-all">
+                        <div className="text-emerald-400 break-all">
                           ⚡ Direct: https://{activeHost}/xdsah1
                         </div>
                       </div>
-                      <div className="text-[11px] text-[#64748b] mt-0.5">
-                        Base: <strong>*.{dom.domain}</strong>
+                      <div className="text-[11px] text-slate-400 mt-0.5">
+                        Base: <strong className="text-slate-300">*.{dom.domain}</strong>
                         {dom.dailySubdomainEnabled && dom.activeSubdomainDate
                           ? ` • Active Date: ${dom.activeSubdomainDate}`
                           : ''}
@@ -1144,10 +1150,10 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                         {dom.dnsDetail} • Added {fmtDate(dom.createdAt)}
                       </div>
                       {((dom.nameservers && dom.nameservers.length > 0) || dom.providerDetail) && (
-                        <div className="mt-2 p-2.5 rounded-xl border border-[#c7d2fe] bg-white space-y-1.5">
+                        <div className="mt-2 p-2.5 rounded-xl border border-indigo-800/60 bg-[#0f172a] space-y-1.5">
                           {dom.nameservers && dom.nameservers.length > 0 && (
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="text-[10.5px] font-extrabold text-[#4338ca]">
+                              <span className="text-[10.5px] font-extrabold text-indigo-300">
                                 Nameservers ({dom.provider === 'vercel' ? 'Vercel' : 'Cloudflare'}):
                               </span>
                               {dom.nameservers.map((ns) => (
@@ -1156,7 +1162,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                                   type="button"
                                   onClick={() => onCopy(ns)}
                                   title="Click to copy Nameserver"
-                                  className="font-mono-code text-[11px] font-bold px-2 py-0.5 rounded-lg bg-[#eef2ff] text-[#3730a3] border border-[#c7d2fe] hover:bg-[#e0e7ff] cursor-pointer"
+                                  className="font-mono-code text-[11px] font-bold px-2 py-0.5 rounded-lg bg-indigo-950/70 text-indigo-200 border border-indigo-800/70 hover:bg-indigo-950 cursor-pointer"
                                 >
                                   {ns} 📋
                                 </button>
@@ -1167,10 +1173,10 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                             <div
                               className={`text-[10.5px] font-semibold ${
                                 dom.providerStatus === 'error'
-                                  ? 'text-[#dc2626]'
+                                  ? 'text-red-400'
                                   : dom.providerStatus === 'connected'
-                                  ? 'text-[#047857]'
-                                  : 'text-[#b45309]'
+                                  ? 'text-emerald-400'
+                                  : 'text-amber-400'
                               }`}
                             >
                               {dom.providerDetail}
@@ -1189,7 +1195,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                           })
                         }
                         title="Change Link Output Format for this domain"
-                        className="px-2.5 py-1.5 rounded-lg border border-[#c7d2fe] bg-white text-[#3730a3] font-bold text-[11px] outline-none cursor-pointer"
+                        className="px-2.5 py-1.5 rounded-lg border border-indigo-800/70 bg-[#0f172a] text-indigo-300 font-bold text-[11px] outline-none cursor-pointer"
                       >
                         <option value="google_translate_auto">🌐 Translate (sl=auto)</option>
                         <option value="google_translate">🌐 Translate (?u=)</option>
@@ -1209,8 +1215,8 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                         title="Toggle random ?TAG suffix"
                         className={`px-2.5 py-1.5 rounded-lg border font-bold text-[11px] cursor-pointer ${
                           domTag
-                            ? 'border-[#a7f3d0] bg-[#ecfdf5] text-[#047857]'
-                            : 'border-[#cbd5e1] bg-white text-[#64748b]'
+                            ? 'border-emerald-800/70 bg-emerald-950/60 text-emerald-300'
+                            : 'border-slate-700 bg-[#0f172a] text-slate-400'
                         }`}
                       >
                         {domTag ? '🏷️ ?TAG: ON' : '🏷️ ?TAG: OFF'}
@@ -1227,7 +1233,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                               setProvisioningGlobalId(null);
                             }
                           }}
-                          className="px-3 py-1.5 rounded-lg border border-[#a5b4fc] bg-[#e0e7ff] text-[#3730a3] font-bold text-[11px] cursor-pointer hover:bg-[#c7d2fe] disabled:opacity-60"
+                          className="px-3 py-1.5 rounded-lg border border-indigo-800/70 bg-indigo-950/60 text-indigo-300 font-bold text-[11px] cursor-pointer hover:bg-indigo-950 disabled:opacity-60"
                         >
                           {provisioningGlobalId === dom.id
                             ? 'Syncing...'
@@ -1245,7 +1251,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                             setRotatingGlobalId(null);
                           }
                         }}
-                        className="px-3 py-1.5 rounded-lg border border-[#d8b4fe] bg-[#f3e8ff] text-[#6d28d9] font-bold text-[11px] cursor-pointer hover:bg-[#e9d5ff] disabled:opacity-60"
+                        className="px-3 py-1.5 rounded-lg border border-purple-800/70 bg-purple-950/60 text-purple-300 font-bold text-[11px] cursor-pointer hover:bg-purple-950 disabled:opacity-60"
                       >
                         {rotatingGlobalId === dom.id ? 'Rotating...' : '🔄 Rotate Subdomain'}
                       </button>
@@ -1254,8 +1260,8 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                         onClick={() => void onToggleDailySubdomain(dom.id)}
                         className={`px-3 py-1.5 rounded-lg border font-bold text-[11px] cursor-pointer ${
                           dom.dailySubdomainEnabled
-                            ? 'border-[#a7f3d0] bg-[#ecfdf5] text-[#047857]'
-                            : 'border-[#cbd5e1] bg-white text-[#475569]'
+                            ? 'border-emerald-800/70 bg-emerald-950/60 text-emerald-300'
+                            : 'border-slate-700 bg-[#0f172a] text-slate-400'
                         }`}
                       >
                         {dom.dailySubdomainEnabled ? 'Daily: ON' : 'Daily: OFF'}
@@ -1271,7 +1277,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                             setVerifyingGlobalId(null);
                           }
                         }}
-                        className="px-3 py-1.5 rounded-lg border border-[#bae6fd] bg-[#f0f9ff] text-[#0369a1] font-bold text-[11px] cursor-pointer hover:bg-[#e0f2fe] disabled:opacity-60"
+                        className="px-3 py-1.5 rounded-lg border border-sky-800/70 bg-sky-950/60 text-sky-300 font-bold text-[11px] cursor-pointer hover:bg-sky-950 disabled:opacity-60"
                       >
                         {verifyingGlobalId === dom.id ? 'Checking...' : 'Verify DNS'}
                       </button>
@@ -1279,7 +1285,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                         <button
                           type="button"
                           onClick={() => void onSetDefaultGlobalDomain(dom.id)}
-                          className="px-3 py-1.5 rounded-lg border border-[#c7d2fe] bg-[#eef2ff] text-[#4338ca] font-bold text-[11px] cursor-pointer hover:bg-[#e0e7ff]"
+                          className="px-3 py-1.5 rounded-lg border border-indigo-800/70 bg-indigo-950/60 text-indigo-300 font-bold text-[11px] cursor-pointer hover:bg-indigo-950"
                         >
                           Set Default
                         </button>
@@ -1287,7 +1293,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                       <button
                         type="button"
                         onClick={() => void onDeleteGlobalDomain(dom.id)}
-                        className="px-3 py-1.5 rounded-lg border border-[#fecaca] bg-[#fef2f2] text-[#dc2626] font-bold text-[11px] cursor-pointer hover:bg-[#fee2e2]"
+                        className="px-3 py-1.5 rounded-lg border border-red-800/70 bg-red-950/60 text-red-300 font-bold text-[11px] cursor-pointer hover:bg-red-950"
                       >
                         Remove
                       </button>
@@ -1305,14 +1311,14 @@ export const AdminTab: React.FC<AdminTabProps> = ({
         {/* Live Announcement / Notice Banner Control */}
         <form
           onSubmit={handleSaveNoticeForm}
-          className="lg:col-span-7 bg-white border border-[#e2e8f0] rounded-[22px] p-[22px] shadow-[0_4px_16px_rgba(15,23,42,0.03)]"
+          className="lg:col-span-7 bg-[#0f172a] border border-slate-800 rounded-[22px] p-[22px] shadow-[0_12px_28px_rgba(0,0,0,0.35)]"
         >
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
             <div>
-              <h3 className="text-[17px] font-black text-[#0f172a]">
+              <h3 className="text-[17px] font-black text-slate-50">
                 📢 Live Admin Notice Banner
               </h3>
-              <p className="text-xs text-[#64748b]">
+              <p className="text-xs text-slate-400">
                 Broadcast real-time updates, offers, or alerts to every logged-in user dashboard.
               </p>
             </div>
@@ -1321,8 +1327,8 @@ export const AdminTab: React.FC<AdminTabProps> = ({
               onClick={() => setNoticeEnabled((v) => !v)}
               className={`px-3.5 py-1.5 rounded-full border text-xs font-extrabold cursor-pointer ${
                 noticeEnabled
-                  ? 'bg-[#ecfdf5] text-[#047857] border-[#a7f3d0]'
-                  : 'bg-[#f1f5f9] text-[#64748b] border-[#cbd5e1]'
+                  ? 'bg-emerald-950/60 text-emerald-300 border-emerald-800/70'
+                  : 'bg-slate-800/80 text-slate-400 border-slate-700'
               }`}
             >
               {noticeEnabled ? '● Notice: ON' : '○ Notice: OFF'}
@@ -1331,24 +1337,24 @@ export const AdminTab: React.FC<AdminTabProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 mb-3">
             <div className="sm:col-span-7">
-              <label className="block text-xs font-bold text-[#334155] mb-1">Banner Title</label>
+              <label className="block text-xs font-bold text-slate-300 mb-1">Banner Title</label>
               <input
                 type="text"
                 value={noticeTitle}
                 onChange={(e) => setNoticeTitle(e.target.value)}
                 placeholder="e.g. Important Update / Offer"
-                className="w-full px-3.5 py-2 border border-[#cbd5e1] rounded-xl text-[13px] bg-[#f8fafc] text-[#0f172a] outline-none focus:border-[#7c3aed] focus:bg-white"
+                className="w-full px-3.5 py-2 border border-slate-700 rounded-xl text-[13px] bg-[#0b1120] text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500"
               />
             </div>
             <div className="sm:col-span-5">
-              <label className="block text-xs font-bold text-[#334155] mb-1">Banner Style</label>
+              <label className="block text-xs font-bold text-slate-300 mb-1">Banner Style</label>
               <div className="flex gap-1.5">
                 {(
                   [
-                    { id: 'purple', label: 'Purple', cls: 'bg-[#f3e8ff] text-[#7e22ce] border-[#d8b4fe]' },
-                    { id: 'amber', label: 'Amber', cls: 'bg-[#fffbeb] text-[#b45309] border-[#fde68a]' },
-                    { id: 'green', label: 'Green', cls: 'bg-[#ecfdf5] text-[#047857] border-[#a7f3d0]' },
-                    { id: 'red', label: 'Alert', cls: 'bg-[#fef2f2] text-[#dc2626] border-[#fecaca]' },
+                    { id: 'purple', label: 'Purple', cls: 'bg-purple-950/80 text-purple-300 border-purple-700' },
+                    { id: 'amber', label: 'Amber', cls: 'bg-amber-950/80 text-amber-300 border-amber-700' },
+                    { id: 'green', label: 'Green', cls: 'bg-emerald-950/80 text-emerald-300 border-emerald-700' },
+                    { id: 'red', label: 'Alert', cls: 'bg-red-950/80 text-red-300 border-red-700' },
                   ] as const
                 ).map((t) => (
                   <button
@@ -1357,8 +1363,8 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                     onClick={() => setNoticeTone(t.id)}
                     className={`flex-1 py-2 px-1.5 rounded-lg border text-[11px] font-extrabold cursor-pointer ${
                       noticeTone === t.id
-                        ? `${t.cls} ring-2 ring-[#7c3aed]/35`
-                        : 'bg-white text-[#64748b] border-[#cbd5e1]'
+                        ? `${t.cls} ring-2 ring-indigo-500/40`
+                        : 'bg-[#0b1120] text-slate-400 border-slate-700 hover:bg-slate-800/80'
                     }`}
                   >
                     {t.label}
@@ -1369,7 +1375,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
           </div>
 
           <div className="mb-3">
-            <label className="block text-xs font-bold text-[#334155] mb-1">
+            <label className="block text-xs font-bold text-slate-300 mb-1">
               Announcement Message
             </label>
             <textarea
@@ -1377,7 +1383,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
               value={noticeMessage}
               onChange={(e) => setNoticeMessage(e.target.value)}
               placeholder="Write your announcement message for all VIP users..."
-              className="w-full px-3.5 py-2 border border-[#cbd5e1] rounded-xl text-[13px] bg-[#f8fafc] text-[#0f172a] outline-none focus:border-[#7c3aed] focus:bg-white"
+              className="w-full px-3.5 py-2 border border-slate-700 rounded-xl text-[13px] bg-[#0b1120] text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500"
             />
           </div>
 
@@ -1393,19 +1399,19 @@ export const AdminTab: React.FC<AdminTabProps> = ({
         </form>
 
         {/* One-Click Database Backup & Restore */}
-        <div className="lg:col-span-5 bg-white border border-[#e2e8f0] rounded-[22px] p-[22px] shadow-[0_4px_16px_rgba(15,23,42,0.03)] flex flex-col justify-between">
+        <div className="lg:col-span-5 bg-[#0f172a] border border-slate-800 rounded-[22px] p-[22px] shadow-[0_12px_28px_rgba(0,0,0,0.35)] flex flex-col justify-between">
           <div>
-            <h3 className="text-[17px] font-black text-[#0f172a] mb-1">
+            <h3 className="text-[17px] font-black text-slate-50 mb-1">
               💾 Database Backup &amp; Restore
             </h3>
-            <p className="text-xs text-[#64748b] mb-3.5">
+            <p className="text-xs text-slate-400 mb-3.5">
               Download a full JSON snapshot of users, links, redeem codes, ad rules, and notices, or
               restore from a previous backup.
             </p>
 
-            <div className="bg-[#f8fafc] border border-[#e2e8f0] rounded-2xl p-3.5 mb-3.5 flex flex-wrap gap-2 justify-between items-center text-xs">
-              <span className="font-bold text-[#475569]">Current Snapshot:</span>
-              <span className="font-extrabold text-[#0f172a]">
+            <div className="bg-[#0b1120] border border-slate-800 rounded-2xl p-3.5 mb-3.5 flex flex-wrap gap-2 justify-between items-center text-xs">
+              <span className="font-bold text-slate-400">Current Snapshot:</span>
+              <span className="font-extrabold text-slate-100">
                 {users.length} Users • {links.length} Links • {codes.length} Codes
               </span>
             </div>
@@ -1428,7 +1434,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
               ⬇ Download Full JSON Backup
             </button>
 
-            <label className="block w-full text-center py-2.5 px-4 rounded-xl font-extrabold text-xs text-[#6d28d9] bg-[#f5f3ff] border border-[#ddd6fe] hover:bg-[#ede9fe] cursor-pointer">
+            <label className="block w-full text-center py-2.5 px-4 rounded-xl font-extrabold text-xs text-purple-300 bg-purple-950/60 border border-purple-800/70 hover:bg-purple-950 cursor-pointer">
               ⬆ Upload JSON Backup to Restore
               <input
                 type="file"
@@ -1439,22 +1445,22 @@ export const AdminTab: React.FC<AdminTabProps> = ({
             </label>
 
             {restoreErr && (
-              <div className="bg-[#fef2f2] border border-[#fecaca] text-[#dc2626] rounded-xl px-3 py-2 text-[11.5px] font-bold">
+              <div className="bg-red-950/60 border border-red-800/70 text-red-300 rounded-xl px-3 py-2 text-[11.5px] font-bold">
                 {restoreErr}
               </div>
             )}
 
             {pendingRestore && (
-              <div className="bg-[#fffbeb] border border-[#fde68a] rounded-xl p-3 text-xs">
-                <div className="font-extrabold text-[#92400e] mb-0.5">
+              <div className="bg-amber-950/50 border border-amber-800/70 rounded-xl p-3 text-xs">
+                <div className="font-extrabold text-amber-200 mb-0.5">
                   Ready to restore: {pendingRestore.fileName}
                 </div>
-                <div className="text-[11px] text-[#b45309] mb-2">{pendingRestore.summary}</div>
+                <div className="text-[11px] text-amber-300 mb-2">{pendingRestore.summary}</div>
                 <div className="flex gap-2 justify-end">
                   <button
                     type="button"
                     onClick={() => setPendingRestore(null)}
-                    className="px-3 py-1.5 rounded-lg border border-[#cbd5e1] bg-white text-[#475569] font-bold text-[11px] cursor-pointer"
+                    className="px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-800 text-slate-200 font-bold text-[11px] cursor-pointer"
                   >
                     Cancel
                   </button>
@@ -1462,7 +1468,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                     type="button"
                     disabled={restoringDb}
                     onClick={() => void handleConfirmRestore()}
-                    className="px-3.5 py-1.5 rounded-lg bg-[#dc2626] text-white font-extrabold text-[11px] cursor-pointer hover:opacity-90 disabled:opacity-60"
+                    className="px-3.5 py-1.5 rounded-lg bg-red-600 text-white font-extrabold text-[11px] cursor-pointer hover:bg-red-500 disabled:opacity-60"
                   >
                     {restoringDb ? 'Restoring...' : 'Confirm Overwrite Restore'}
                   </button>
@@ -1491,14 +1497,14 @@ export const AdminTab: React.FC<AdminTabProps> = ({
             setSavingMonitor(false);
           }
         }}
-        className="bg-white border border-[#e2e8f0] rounded-[22px] p-[22px] mb-[22px] shadow-[0_4px_16px_rgba(15,23,42,0.03)]"
+        className="bg-[#0f172a] border border-slate-800 rounded-[22px] p-[22px] mb-[22px] shadow-[0_12px_28px_rgba(0,0,0,0.35)]"
       >
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5">
           <div>
-            <h3 className="text-[17px] font-black text-[#0f172a]">
+            <h3 className="text-[17px] font-black text-slate-50">
               🤖 Background Auto Health-Check &amp; Telegram Alerts
             </h3>
-            <p className="text-xs text-[#64748b]">
+            <p className="text-xs text-slate-400">
               Automatically scans every destination URL in the background on schedule, flags broken URLs in red, and sends Telegram alerts before traffic hits dead links.
             </p>
           </div>
@@ -1508,8 +1514,8 @@ export const AdminTab: React.FC<AdminTabProps> = ({
               onClick={() => setMonitorEnabled((v) => !v)}
               className={`px-3.5 py-1.5 rounded-full border text-xs font-extrabold cursor-pointer ${
                 monitorEnabled
-                  ? 'bg-[#ecfdf5] text-[#047857] border-[#a7f3d0]'
-                  : 'bg-[#f1f5f9] text-[#64748b] border-[#cbd5e1]'
+                  ? 'bg-emerald-950/60 text-emerald-300 border-emerald-800/70'
+                  : 'bg-slate-800/80 text-slate-400 border-slate-700'
               }`}
             >
               {monitorEnabled ? '● Auto Monitor: ON' : '○ Auto Monitor: OFF'}
@@ -1526,7 +1532,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                   setRunningSweep(false);
                 }
               }}
-              className="px-3.5 py-1.5 rounded-xl border border-[#bae6fd] bg-[#f0f9ff] text-[#0369a1] font-extrabold text-xs cursor-pointer hover:bg-[#e0f2fe] disabled:opacity-60"
+              className="px-3.5 py-1.5 rounded-xl border border-sky-800/70 bg-sky-950/60 text-sky-300 font-extrabold text-xs cursor-pointer hover:bg-sky-950 disabled:opacity-60"
             >
               {runningSweep ? 'Scanning...' : '🔍 Run Sweep Now'}
             </button>
@@ -1535,13 +1541,13 @@ export const AdminTab: React.FC<AdminTabProps> = ({
 
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3 mb-3">
           <div className="md:col-span-3">
-            <label className="block text-xs font-bold text-[#334155] mb-1">
+            <label className="block text-xs font-bold text-slate-300 mb-1">
               Check Interval (Minutes)
             </label>
             <select
               value={monitorInterval}
               onChange={(e) => setMonitorInterval(Number.parseInt(e.target.value, 10) || 5)}
-              className="w-full px-3.5 py-2.5 border border-[#cbd5e1] rounded-xl text-[13px] font-bold bg-[#f8fafc] text-[#0f172a] outline-none focus:border-[#7c3aed] focus:bg-white"
+              className="w-full px-3.5 py-2.5 border border-slate-700 rounded-xl text-[13px] font-bold bg-[#0b1120] text-slate-100 outline-none focus:border-indigo-500"
             >
               <option value={1}>Every 1 minute</option>
               <option value={5}>Every 5 minutes</option>
@@ -1552,7 +1558,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
           </div>
 
           <div className="md:col-span-4">
-            <label className="block text-xs font-bold text-[#334155] mb-1">
+            <label className="block text-xs font-bold text-slate-300 mb-1">
               Telegram Bot Token {healthMonitor.hasTelegramToken ? '(Saved — leave blank to keep)' : '(Optional)'}
             </label>
             <input
@@ -1560,12 +1566,12 @@ export const AdminTab: React.FC<AdminTabProps> = ({
               value={tgTokenInput}
               onChange={(e) => setTgTokenInput(e.target.value)}
               placeholder={healthMonitor.hasTelegramToken ? '••••••••••••••••••••' : '123456789:ABCdef...'}
-              className="w-full font-mono-code px-3.5 py-2.5 border border-[#cbd5e1] rounded-xl text-[13px] bg-[#f8fafc] text-[#0f172a] outline-none focus:border-[#7c3aed] focus:bg-white"
+              className="w-full font-mono-code px-3.5 py-2.5 border border-slate-700 rounded-xl text-[13px] bg-[#0b1120] text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500"
             />
           </div>
 
           <div className="md:col-span-3">
-            <label className="block text-xs font-bold text-[#334155] mb-1">
+            <label className="block text-xs font-bold text-slate-300 mb-1">
               Telegram Chat ID (Optional)
             </label>
             <input
@@ -1573,7 +1579,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
               value={tgChatInput}
               onChange={(e) => setTgChatInput(e.target.value)}
               placeholder="-1001234567890"
-              className="w-full font-mono-code px-3.5 py-2.5 border border-[#cbd5e1] rounded-xl text-[13px] bg-[#f8fafc] text-[#0f172a] outline-none focus:border-[#7c3aed] focus:bg-white"
+              className="w-full font-mono-code px-3.5 py-2.5 border border-slate-700 rounded-xl text-[13px] bg-[#0b1120] text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500"
             />
           </div>
 
@@ -1588,26 +1594,26 @@ export const AdminTab: React.FC<AdminTabProps> = ({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 bg-[#f8fafc] border border-[#e2e8f0] rounded-2xl px-4 py-2.5 text-xs">
-          <div className="flex flex-wrap items-center gap-3 text-[#475569] font-semibold">
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0b1120] border border-slate-800 rounded-2xl px-4 py-2.5 text-xs">
+          <div className="flex flex-wrap items-center gap-3 text-slate-400 font-semibold">
             <span>
               Last Auto Sweep:{' '}
-              <strong className="text-[#0f172a]">
+              <strong className="text-slate-100">
                 {healthMonitor.lastSweepAt
                   ? new Date(healthMonitor.lastSweepAt).toLocaleTimeString()
                   : 'Pending first cycle'}
               </strong>
             </span>
             <span>
-              Checked: <strong className="text-[#0f172a]">{healthMonitor.lastSweepCheckedUrls || 0} URL(s)</strong>
+              Checked: <strong className="text-slate-100">{healthMonitor.lastSweepCheckedUrls || 0} URL(s)</strong>
             </span>
             <span>
               Broken:{' '}
               <strong
                 className={
                   (healthMonitor.lastSweepBrokenUrls || 0) > 0
-                    ? 'text-[#dc2626]'
-                    : 'text-[#047857]'
+                    ? 'text-red-400'
+                    : 'text-emerald-400'
                 }
               >
                 {healthMonitor.lastSweepBrokenUrls || 0}
@@ -1627,7 +1633,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                   setTestingTg(false);
                 }
               }}
-              className="px-3 py-1 rounded-lg border border-[#a7f3d0] bg-[#ecfdf5] text-[#047857] font-extrabold text-[11px] cursor-pointer hover:bg-[#d1fae5] disabled:opacity-60"
+              className="px-3 py-1 rounded-lg border border-emerald-800/70 bg-emerald-950/60 text-emerald-300 font-extrabold text-[11px] cursor-pointer hover:bg-emerald-950 disabled:opacity-60"
             >
               {testingTg ? 'Sending...' : '📨 Send Test Telegram Alert'}
             </button>
@@ -1636,18 +1642,18 @@ export const AdminTab: React.FC<AdminTabProps> = ({
       </form>
 
       {/* REDEEM CODE GENERATOR */}
-      <div className="bg-white border border-[#e2e8f0] rounded-[22px] p-[22px] mb-[22px] shadow-[0_4px_16px_rgba(15,23,42,0.03)]">
-        <h3 className="text-[17px] font-black text-[#0f172a] mb-1">
+      <div className="bg-[#0f172a] border border-slate-800 rounded-[22px] p-[22px] mb-[22px] shadow-[0_12px_28px_rgba(0,0,0,0.35)]">
+        <h3 className="text-[17px] font-black text-slate-50 mb-1">
           🔑 Redeem Code Generator (Admin Only)
         </h3>
-        <p className="text-xs text-[#64748b] mb-4">
+        <p className="text-xs text-slate-400 mb-4">
           Generate VIP voucher codes for 7, 15, or 30 days and copy them privately.
         </p>
 
         <form onSubmit={handleGenerateCodes} className="mb-4">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-end">
             <div className="lg:col-span-4">
-              <label className="block text-xs font-bold text-[#334155] mb-1.5">
+              <label className="block text-xs font-bold text-slate-300 mb-1.5">
                 Validity Duration (Days)
               </label>
               <div className="flex gap-1.5 items-center">
@@ -1659,7 +1665,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                     className={`px-2.5 py-2 rounded-lg border font-bold text-[11px] cursor-pointer ${
                       planDays === d
                         ? 'bg-[#7c3aed] text-white border-[#7c3aed]'
-                        : 'bg-white text-[#1e293b] border-[#cbd5e1] hover:bg-[#f1f5f9]'
+                        : 'bg-[#0b1120] text-slate-200 border-slate-700 hover:bg-slate-800'
                     }`}
                   >
                     {d}d
@@ -1673,12 +1679,12 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                   onChange={(e) =>
                     setPlanDays(Math.max(1, Number.parseInt(e.target.value, 10) || 7))
                   }
-                  className="w-[68px] px-2 py-2 text-center font-extrabold border border-[#cbd5e1] rounded-xl text-[13px] bg-[#f8fafc] text-[#0f172a] outline-none focus:border-[#7c3aed] focus:bg-white"
+                  className="w-[68px] px-2 py-2 text-center font-extrabold border border-slate-700 rounded-xl text-[13px] bg-[#0b1120] text-slate-100 outline-none focus:border-indigo-500"
                 />
               </div>
             </div>
             <div className="lg:col-span-2">
-              <label className="block text-xs font-bold text-[#334155] mb-1.5">Batch Qty</label>
+              <label className="block text-xs font-bold text-slate-300 mb-1.5">Batch Qty</label>
               <input
                 type="number"
                 min={1}
@@ -1687,11 +1693,11 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                 onChange={(e) =>
                   setCodeQty(Math.min(25, Math.max(1, Number.parseInt(e.target.value, 10) || 1)))
                 }
-                className="w-full px-3 py-2 text-center font-extrabold border border-[#cbd5e1] rounded-xl text-[13px] bg-[#f8fafc] text-[#0f172a] outline-none focus:border-[#7c3aed] focus:bg-white"
+                className="w-full px-3 py-2 text-center font-extrabold border border-slate-700 rounded-xl text-[13px] bg-[#0b1120] text-slate-100 outline-none focus:border-indigo-500"
               />
             </div>
             <div className="lg:col-span-4">
-              <label className="block text-xs font-bold text-[#334155] mb-1.5">
+              <label className="block text-xs font-bold text-slate-300 mb-1.5">
                 Custom Prefix / Code (Optional)
               </label>
               <input
@@ -1699,13 +1705,13 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                 value={customCode}
                 onChange={(e) => setCustomCode(e.target.value.toUpperCase())}
                 placeholder="e.g. VIP-PROMO-30D"
-                className="w-full font-mono-code uppercase px-3.5 py-[11px] border border-[#cbd5e1] rounded-xl text-[13px] bg-[#f8fafc] text-[#0f172a] outline-none focus:border-[#7c3aed] focus:bg-white"
+                className="w-full font-mono-code uppercase px-3.5 py-[11px] border border-slate-700 rounded-xl text-[13px] bg-[#0b1120] text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500"
               />
             </div>
             <div className="lg:col-span-2">
               <button
                 type="submit"
-                className="w-full py-[11px] px-4 rounded-xl font-extrabold text-[13px] text-white bg-gradient-to-r from-[#a855f7] via-[#ec4899] to-[#f97316] shadow-[0_6px_16px_rgba(168,85,247,0.25)] hover:opacity-95 cursor-pointer"
+                className="w-full py-[11px] px-4 rounded-xl font-extrabold text-[13px] text-white bg-gradient-to-r from-[#a855f7] via-[#ec4899] to-[#f97316] shadow-[0_6px_16px_rgba(168,85,247,0.3)] hover:opacity-95 cursor-pointer"
               >
                 + Generate
               </button>
@@ -1713,48 +1719,48 @@ export const AdminTab: React.FC<AdminTabProps> = ({
           </div>
         </form>
 
-        <div className="overflow-x-auto border border-[#f1f5f9] rounded-2xl">
+        <div className="overflow-x-auto border border-slate-800 rounded-2xl">
           <table className="w-full border-collapse text-[12.5px]">
             <thead>
               <tr>
-                <th className="text-left px-3.5 py-3 bg-[#f8fafc] text-[#64748b] text-[10.5px] font-extrabold uppercase border-b border-[#e2e8f0]">
+                <th className="text-left px-3.5 py-3 bg-[#0b1120] text-slate-400 text-[10.5px] font-extrabold uppercase border-b border-slate-800">
                   Voucher Code
                 </th>
-                <th className="text-left px-3.5 py-3 bg-[#f8fafc] text-[#64748b] text-[10.5px] font-extrabold uppercase border-b border-[#e2e8f0]">
+                <th className="text-left px-3.5 py-3 bg-[#0b1120] text-slate-400 text-[10.5px] font-extrabold uppercase border-b border-slate-800">
                   Duration
                 </th>
-                <th className="text-left px-3.5 py-3 bg-[#f8fafc] text-[#64748b] text-[10.5px] font-extrabold uppercase border-b border-[#e2e8f0]">
+                <th className="text-left px-3.5 py-3 bg-[#0b1120] text-slate-400 text-[10.5px] font-extrabold uppercase border-b border-slate-800">
                   Status
                 </th>
-                <th className="text-left px-3.5 py-3 bg-[#f8fafc] text-[#64748b] text-[10.5px] font-extrabold uppercase border-b border-[#e2e8f0]">
+                <th className="text-left px-3.5 py-3 bg-[#0b1120] text-slate-400 text-[10.5px] font-extrabold uppercase border-b border-slate-800">
                   Redeemed By
                 </th>
-                <th className="text-right px-3.5 py-3 bg-[#f8fafc] text-[#64748b] text-[10.5px] font-extrabold uppercase border-b border-[#e2e8f0]">
+                <th className="text-right px-3.5 py-3 bg-[#0b1120] text-slate-400 text-[10.5px] font-extrabold uppercase border-b border-slate-800">
                   Actions
                 </th>
               </tr>
             </thead>
             <tbody>
               {codes.map((c) => (
-                <tr key={c.id} className="border-b border-[#f1f5f9] last:border-b-0">
+                <tr key={c.id} className="border-b border-slate-800/80 last:border-b-0 hover:bg-slate-800/30">
                   <td className="px-3.5 py-3 align-middle">
-                    <span className="font-mono-code font-bold text-[#6d28d9] text-xs">{c.code}</span>
+                    <span className="font-mono-code font-bold text-purple-300 text-xs">{c.code}</span>
                   </td>
-                  <td className="px-3.5 py-3 align-middle">
+                  <td className="px-3.5 py-3 align-middle text-slate-200">
                     <strong>{c.days} Days VIP</strong>
                   </td>
                   <td className="px-3.5 py-3 align-middle">
                     {c.isUsed ? (
-                      <span className="bg-[#f1f5f9] text-[#64748b] px-2 py-[3px] rounded-full text-[10px] font-extrabold">
+                      <span className="bg-slate-800 text-slate-400 px-2 py-[3px] rounded-full text-[10px] font-extrabold">
                         USED
                       </span>
                     ) : (
-                      <span className="bg-[#ecfdf5] text-[#047857] border border-[#a7f3d0] px-2 py-[3px] rounded-full text-[10px] font-extrabold">
+                      <span className="bg-emerald-950/60 text-emerald-300 border border-emerald-800/70 px-2 py-[3px] rounded-full text-[10px] font-extrabold">
                         ACTIVE
                       </span>
                     )}
                   </td>
-                  <td className="px-3.5 py-3 align-middle text-[#64748b]">{c.usedBy || '—'}</td>
+                  <td className="px-3.5 py-3 align-middle text-slate-400">{c.usedBy || '—'}</td>
                   <td className="px-3.5 py-3 align-middle text-right whitespace-nowrap">
                     <button
                       type="button"
@@ -1766,7 +1772,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                     <button
                       type="button"
                       onClick={() => void onDeleteCode(c.id)}
-                      className="px-2.5 py-1.5 rounded-lg border border-[#fecaca] bg-[#fef2f2] text-[#dc2626] font-bold text-[11px] cursor-pointer hover:bg-[#fee2e2]"
+                      className="px-2.5 py-1.5 rounded-lg border border-red-800/70 bg-red-950/60 text-red-300 font-bold text-[11px] cursor-pointer hover:bg-red-950"
                     >
                       Delete
                     </button>
@@ -1779,33 +1785,33 @@ export const AdminTab: React.FC<AdminTabProps> = ({
       </div>
 
       {/* ENHANCED USER MANAGEMENT */}
-      <div className="bg-white border border-[#e2e8f0] rounded-[22px] p-[22px] mb-[22px] shadow-[0_4px_16px_rgba(15,23,42,0.03)]">
+      <div className="bg-[#0f172a] border border-slate-800 rounded-[22px] p-[22px] mb-[22px] shadow-[0_12px_28px_rgba(0,0,0,0.35)]">
         <div className="flex flex-wrap items-center justify-between gap-4 mb-5">
           <div>
             <div className="flex items-center gap-2 mb-1">
-              <span className="bg-[#f3e8ff] text-[#7e22ce] text-[10px] font-extrabold px-2.5 py-0.5 rounded-full uppercase tracking-wide">
+              <span className="bg-purple-950/70 text-purple-300 border border-purple-800/70 text-[10px] font-extrabold px-2.5 py-0.5 rounded-full uppercase tracking-wide">
                 Access &amp; VIP Control
               </span>
-              <span className="bg-[#ecfdf5] text-[#047857] text-[10px] font-extrabold px-2.5 py-0.5 rounded-full">
+              <span className="bg-emerald-950/60 text-emerald-300 border border-emerald-800/70 text-[10px] font-extrabold px-2.5 py-0.5 rounded-full">
                 {userCounts.active} Active
               </span>
               {userCounts.banned > 0 && (
-                <span className="bg-[#fef2f2] text-[#dc2626] text-[10px] font-extrabold px-2.5 py-0.5 rounded-full border border-[#fecaca]">
+                <span className="bg-red-950/60 text-red-300 text-[10px] font-extrabold px-2.5 py-0.5 rounded-full border border-red-800/70">
                   {userCounts.banned} Banned
                 </span>
               )}
             </div>
-            <h3 className="text-[18px] font-black text-[#0f172a]">
+            <h3 className="text-[18px] font-black text-slate-50">
               👥 User Management, Ban Control &amp; Hidden Ad Stats
             </h3>
-            <p className="text-xs text-[#64748b] mt-0.5">
+            <p className="text-xs text-slate-400 mt-0.5">
               Ban or unban users with custom reasons, revoke active sessions, extend VIP validity, or
               inspect per-user ad impressions.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex bg-[#f1f5f9] p-1 rounded-xl gap-1">
+            <div className="flex bg-[#0b1120] border border-slate-800 p-1 rounded-xl gap-1">
               {(
                 [
                   { id: 'ALL', label: `All (${userCounts.all})` },
@@ -1820,9 +1826,9 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                   className={`px-3 py-1.5 rounded-lg text-[11px] font-extrabold cursor-pointer transition-all ${
                     userFilter === f.id
                       ? f.id === 'BANNED'
-                        ? 'bg-[#dc2626] text-white shadow-sm'
-                        : 'bg-white text-[#0f172a] shadow-sm'
-                      : 'text-[#64748b] hover:text-[#0f172a]'
+                        ? 'bg-red-600 text-white shadow-sm'
+                        : 'bg-slate-800 text-slate-50 shadow-sm'
+                      : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
                   {f.label}
@@ -1835,34 +1841,34 @@ export const AdminTab: React.FC<AdminTabProps> = ({
               value={userSearch}
               onChange={(e) => setUserSearch(e.target.value)}
               placeholder="Search user email or name..."
-              className="w-[220px] px-3.5 py-2 border border-[#cbd5e1] rounded-xl text-[12.5px] bg-[#f8fafc] text-[#0f172a] outline-none focus:border-[#7c3aed] focus:bg-white"
+              className="w-[220px] px-3.5 py-2 border border-slate-700 rounded-xl text-[12.5px] bg-[#0b1120] text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500"
             />
           </div>
         </div>
 
-        <div className="overflow-x-auto border border-[#e2e8f0] rounded-2xl">
+        <div className="overflow-x-auto border border-slate-800 rounded-2xl">
           <table className="w-full border-collapse text-[12.5px]">
             <thead>
               <tr>
-                <th className="text-left px-4 py-3 bg-[#f8fafc] text-[#64748b] text-[10.5px] font-extrabold uppercase border-b border-[#e2e8f0]">
+                <th className="text-left px-4 py-3 bg-[#0b1120] text-slate-400 text-[10.5px] font-extrabold uppercase border-b border-slate-800">
                   User Profile
                 </th>
-                <th className="text-left px-3.5 py-3 bg-[#f8fafc] text-[#64748b] text-[10.5px] font-extrabold uppercase border-b border-[#e2e8f0]">
+                <th className="text-left px-3.5 py-3 bg-[#0b1120] text-slate-400 text-[10.5px] font-extrabold uppercase border-b border-slate-800">
                   Account Status
                 </th>
-                <th className="text-left px-3.5 py-3 bg-[#f8fafc] text-[#64748b] text-[10.5px] font-extrabold uppercase border-b border-[#e2e8f0]">
+                <th className="text-left px-3.5 py-3 bg-[#0b1120] text-slate-400 text-[10.5px] font-extrabold uppercase border-b border-slate-800">
                   Links / Clicks
                 </th>
-                <th className="text-left px-3.5 py-3 bg-[#f8fafc] text-[#64748b] text-[10.5px] font-extrabold uppercase border-b border-[#e2e8f0]">
+                <th className="text-left px-3.5 py-3 bg-[#0b1120] text-slate-400 text-[10.5px] font-extrabold uppercase border-b border-slate-800">
                   Admin Ad (Today / All)
                 </th>
-                <th className="text-left px-3.5 py-3 bg-[#f8fafc] text-[#64748b] text-[10.5px] font-extrabold uppercase border-b border-[#e2e8f0]">
+                <th className="text-left px-3.5 py-3 bg-[#0b1120] text-slate-400 text-[10.5px] font-extrabold uppercase border-b border-slate-800">
                   VIP Validity
                 </th>
-                <th className="text-left px-3.5 py-3 bg-[#f8fafc] text-[#64748b] text-[10.5px] font-extrabold uppercase border-b border-[#e2e8f0]">
+                <th className="text-left px-3.5 py-3 bg-[#0b1120] text-slate-400 text-[10.5px] font-extrabold uppercase border-b border-slate-800">
                   Session Token
                 </th>
-                <th className="text-right px-4 py-3 bg-[#f8fafc] text-[#64748b] text-[10.5px] font-extrabold uppercase border-b border-[#e2e8f0]">
+                <th className="text-right px-4 py-3 bg-[#0b1120] text-slate-400 text-[10.5px] font-extrabold uppercase border-b border-slate-800">
                   Manage User
                 </th>
               </tr>
@@ -1870,8 +1876,8 @@ export const AdminTab: React.FC<AdminTabProps> = ({
             <tbody>
               {filteredUsers.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="text-center py-10 text-[#94a3b8]">
-                    <div className="font-bold text-sm text-[#475569]">No matching users found</div>
+                  <td colSpan={7} className="text-center py-10 text-slate-400">
+                    <div className="font-bold text-sm text-slate-200">No matching users found</div>
                     <div className="text-[11px] mt-1">
                       Try changing the filter tab or clearing your search query.
                     </div>
@@ -1893,8 +1899,8 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                   return (
                     <tr
                       key={u.id}
-                      className={`border-b border-[#f1f5f9] last:border-b-0 transition-colors ${
-                        u.isBanned ? 'bg-[#fef2f2]/45' : 'hover:bg-[#f8fafc]/70'
+                      className={`border-b border-slate-800/80 last:border-b-0 transition-colors ${
+                        u.isBanned ? 'bg-red-950/25' : 'hover:bg-slate-800/35'
                       }`}
                     >
                       <td className="px-4 py-3.5 align-middle">
@@ -1902,7 +1908,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                           <div
                             className={`w-9 h-9 rounded-xl flex items-center justify-center font-black text-xs text-white shrink-0 shadow-sm ${
                               u.isBanned
-                                ? 'bg-[#dc2626]'
+                                ? 'bg-red-600'
                                 : u.role === 'admin'
                                 ? 'bg-gradient-to-br from-[#581c87] to-[#ec4899]'
                                 : 'bg-gradient-to-br from-[#7c3aed] to-[#f97316]'
@@ -1911,15 +1917,15 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                             {getInitials(u.name, u.email)}
                           </div>
                           <div>
-                            <div className="font-black text-[#0f172a] flex items-center gap-1.5 flex-wrap">
+                            <div className="font-black text-slate-100 flex items-center gap-1.5 flex-wrap">
                               <span>{u.name}</span>
                               {u.role === 'admin' && (
-                                <span className="bg-[#f3e8ff] text-[#7e22ce] text-[9.5px] px-1.5 py-0.5 rounded-md font-extrabold">
+                                <span className="bg-purple-950/70 text-purple-300 border border-purple-800/70 text-[9.5px] px-1.5 py-0.5 rounded-md font-extrabold">
                                   ADMIN
                                 </span>
                               )}
                             </div>
-                            <div className="text-[11px] text-[#64748b] font-mono-code">
+                            <div className="text-[11px] text-slate-400 font-mono-code">
                               {u.email}
                             </div>
                           </div>
@@ -1929,12 +1935,12 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                       <td className="px-3.5 py-3.5 align-middle">
                         {u.isBanned ? (
                           <div>
-                            <span className="inline-flex items-center gap-1 bg-[#fee2e2] text-[#dc2626] border border-[#fecaca] px-2.5 py-0.5 rounded-full text-[10px] font-extrabold">
+                            <span className="inline-flex items-center gap-1 bg-red-950/60 text-red-300 border border-red-800/70 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold">
                               ● BANNED
                             </span>
                             {u.banReason && (
                               <div
-                                className="text-[10.5px] text-[#b91c1c] mt-1 max-w-[190px] truncate"
+                                className="text-[10.5px] text-red-400 mt-1 max-w-[190px] truncate"
                                 title={u.banReason}
                               >
                                 {u.banReason}
@@ -1942,7 +1948,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                             )}
                           </div>
                         ) : (
-                          <span className="inline-flex items-center gap-1 bg-[#ecfdf5] text-[#047857] border border-[#a7f3d0] px-2.5 py-0.5 rounded-full text-[10px] font-extrabold">
+                          <span className="inline-flex items-center gap-1 bg-emerald-950/60 text-emerald-300 border border-emerald-800/70 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold">
                             ● ACTIVE
                           </span>
                         )}
@@ -1950,17 +1956,17 @@ export const AdminTab: React.FC<AdminTabProps> = ({
 
                       <td className="px-3.5 py-3.5 align-middle">
                         <div className="flex items-center gap-2">
-                          <span className="bg-[#f1f5f9] text-[#0f172a] px-2 py-0.5 rounded-md font-extrabold text-xs">
+                          <span className="bg-slate-800 text-slate-200 px-2 py-0.5 rounded-md font-extrabold text-xs">
                             {uLinks.length} links
                           </span>
-                          <span className="bg-[#f5f3ff] text-[#7c3aed] px-2 py-0.5 rounded-md font-extrabold text-xs">
+                          <span className="bg-purple-950/70 text-purple-300 border border-purple-800/70 px-2 py-0.5 rounded-md font-extrabold text-xs">
                             {uClicks} clicks
                           </span>
                         </div>
                       </td>
 
                       <td className="px-3.5 py-3.5 align-middle">
-                        <span className="bg-[#ecfdf5] text-[#047857] border border-[#a7f3d0] px-2.5 py-1 rounded-lg font-extrabold text-[11px] whitespace-nowrap">
+                        <span className="bg-emerald-950/60 text-emerald-300 border border-emerald-800/70 px-2.5 py-1 rounded-lg font-extrabold text-[11px] whitespace-nowrap">
                           Today: {uAdmToday} • All: {uAdmAll}
                         </span>
                       </td>
@@ -1969,24 +1975,24 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                         <span
                           className={`border px-2.5 py-[3px] rounded-full text-[10px] font-extrabold whitespace-nowrap ${
                             dLeft > 0
-                              ? 'bg-[#ecfdf5] text-[#047857] border-[#a7f3d0]'
-                              : 'bg-[#fffbeb] text-[#b45309] border-[#fde68a]'
+                              ? 'bg-emerald-950/60 text-emerald-300 border-emerald-800/70'
+                              : 'bg-amber-950/60 text-amber-300 border-amber-800/70'
                           }`}
                         >
                           {dLeft > 0 ? `VIP (${dLeft}d)` : 'Expired'}
                         </span>
-                        <div className="text-[10px] text-[#94a3b8] mt-0.5">
+                        <div className="text-[10px] text-slate-500 mt-0.5">
                           {fmtDate(u.planExpiresAt)}
                         </div>
                       </td>
 
                       <td className="px-3.5 py-3.5 align-middle">
                         {u.sessionToken ? (
-                          <span className="bg-[#f0f9ff] text-[#0369a1] border border-[#bae6fd] px-2 py-[3px] rounded-md font-mono-code text-[10.5px] font-bold whitespace-nowrap">
+                          <span className="bg-sky-950/60 text-sky-300 border border-sky-800/70 px-2 py-[3px] rounded-md font-mono-code text-[10.5px] font-bold whitespace-nowrap">
                             ● {u.sessionToken.slice(0, 10)}...
                           </span>
                         ) : (
-                          <span className="bg-[#f1f5f9] text-[#64748b] px-2 py-[3px] rounded-md text-[10.5px] font-bold whitespace-nowrap">
+                          <span className="bg-slate-800 text-slate-400 px-2 py-[3px] rounded-md text-[10.5px] font-bold whitespace-nowrap">
                             Revoked / Offline
                           </span>
                         )}
@@ -2004,14 +2010,14 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                           <button
                             type="button"
                             onClick={() => void onAddUserDays(u.id, 7)}
-                            className="px-2 py-1.5 rounded-lg border border-[#a7f3d0] bg-[#ecfdf5] text-[#047857] font-bold text-[11px] cursor-pointer hover:bg-[#d1fae5]"
+                            className="px-2 py-1.5 rounded-lg border border-emerald-800/70 bg-emerald-950/60 text-emerald-300 font-bold text-[11px] cursor-pointer hover:bg-emerald-950"
                           >
                             +7d
                           </button>
                           <button
                             type="button"
                             onClick={() => void onAddUserDays(u.id, 30)}
-                            className="px-2 py-1.5 rounded-lg border border-[#ddd6fe] bg-white text-[#6d28d9] font-bold text-[11px] cursor-pointer hover:bg-[#f5f3ff]"
+                            className="px-2 py-1.5 rounded-lg border border-purple-800/70 bg-purple-950/60 text-purple-300 font-bold text-[11px] cursor-pointer hover:bg-purple-950"
                           >
                             +30d
                           </button>
@@ -2020,7 +2026,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                               <button
                                 type="button"
                                 onClick={() => void onRevokeUserToken(u.id)}
-                                className="px-2.5 py-1.5 rounded-lg border border-[#fde68a] bg-[#fffbeb] text-[#b45309] font-bold text-[11px] cursor-pointer hover:bg-[#fef3c7]"
+                                className="px-2.5 py-1.5 rounded-lg border border-amber-800/70 bg-amber-950/60 text-amber-300 font-bold text-[11px] cursor-pointer hover:bg-amber-950"
                               >
                                 Revoke
                               </button>
@@ -2028,7 +2034,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => void onToggleBanUser(u.id)}
-                                  className="px-3 py-1.5 rounded-lg border border-[#059669] bg-[#059669] text-white font-extrabold text-[11px] cursor-pointer hover:opacity-90"
+                                  className="px-3 py-1.5 rounded-lg border border-emerald-600 bg-emerald-600 text-white font-extrabold text-[11px] cursor-pointer hover:bg-emerald-500"
                                 >
                                   Unban
                                 </button>
@@ -2039,7 +2045,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                                     setBanReason(BAN_PRESETS[0]);
                                     setBanModalUser(u);
                                   }}
-                                  className="px-3 py-1.5 rounded-lg border border-[#fecaca] bg-[#fef2f2] text-[#dc2626] font-extrabold text-[11px] cursor-pointer hover:bg-[#fee2e2]"
+                                  className="px-3 py-1.5 rounded-lg border border-red-800/70 bg-red-950/60 text-red-300 font-extrabold text-[11px] cursor-pointer hover:bg-red-950"
                                 >
                                   Ban
                                 </button>
@@ -2047,7 +2053,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                               <button
                                 type="button"
                                 onClick={() => setConfirmDeleteUser(u)}
-                                className="px-2.5 py-1.5 rounded-lg border border-[#e2e8f0] bg-white text-[#64748b] font-bold text-[11px] cursor-pointer hover:bg-[#fef2f2] hover:text-[#dc2626] hover:border-[#fecaca]"
+                                className="px-2.5 py-1.5 rounded-lg border border-slate-700 bg-slate-800/80 text-slate-300 font-bold text-[11px] cursor-pointer hover:bg-red-950/60 hover:text-red-300 hover:border-red-800/70"
                               >
                                 Del
                               </button>
@@ -2065,52 +2071,55 @@ export const AdminTab: React.FC<AdminTabProps> = ({
       </div>
 
       {/* GLOBAL LIVE TRAFFIC ACTIVITY LOG (ADMIN) */}
-      <div className="bg-white border border-[#e2e8f0] rounded-[22px] p-[22px] mb-[22px] shadow-[0_4px_16px_rgba(15,23,42,0.03)]">
+      <div className="bg-[#0f172a] border border-slate-800 rounded-[22px] p-[22px] mb-[22px] shadow-[0_12px_28px_rgba(0,0,0,0.35)]">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5">
           <div>
-            <h3 className="text-[17px] font-black text-[#0f172a]">
+            <h3 className="text-[17px] font-black text-slate-100">
               ⚡ Global Live Traffic Activity Log (All Users)
             </h3>
-            <p className="text-xs text-[#64748b]">
+            <p className="text-xs text-slate-400">
               Monitor real-time visitor hits across every link including owner, country, device,
               failover switches, and ad triggers.
             </p>
           </div>
-          <span className="bg-[#f3e8ff] text-[#6d28d9] border border-[#ddd6fe] px-2.5 py-1 rounded-full text-[10.5px] font-extrabold">
+          <span className="bg-purple-950/70 text-purple-300 border border-purple-800/70 px-2.5 py-1 rounded-full text-[10.5px] font-extrabold tabular-nums">
             {adminRecentHits.length} Latest Event(s)
           </span>
         </div>
 
         {adminRecentHits.length === 0 ? (
-          <div className="text-xs text-[#94a3b8] bg-[#f8fafc] border border-dashed border-[#cbd5e1] rounded-2xl p-6 text-center">
+          <div className="text-xs text-slate-400 bg-[#0b1120] border border-dashed border-slate-700 rounded-2xl p-6 text-center">
             No live traffic hits recorded yet.
           </div>
         ) : (
-          <div className="overflow-x-auto border border-[#f1f5f9] rounded-2xl">
+          <div className="overflow-x-auto border border-slate-800 rounded-2xl bg-[#0b1120]/40">
             <table className="w-full border-collapse text-[12px]">
               <thead>
                 <tr>
-                  <th className="text-left px-3.5 py-2.5 bg-[#f8fafc] text-[#64748b] text-[10.5px] font-extrabold uppercase border-b border-[#e2e8f0]">
+                  <th className="text-left px-3.5 py-2.5 bg-[#0b1120] text-slate-400 text-[10.5px] font-extrabold uppercase border-b border-slate-800">
                     Time
                   </th>
-                  <th className="text-left px-3.5 py-2.5 bg-[#f8fafc] text-[#64748b] text-[10.5px] font-extrabold uppercase border-b border-[#e2e8f0]">
+                  <th className="text-left px-3.5 py-2.5 bg-[#0b1120] text-slate-400 text-[10.5px] font-extrabold uppercase border-b border-slate-800">
                     Owner &amp; Short Link
                   </th>
-                  <th className="text-left px-3.5 py-2.5 bg-[#f8fafc] text-[#64748b] text-[10.5px] font-extrabold uppercase border-b border-[#e2e8f0]">
+                  <th className="text-left px-3.5 py-2.5 bg-[#0b1120] text-slate-400 text-[10.5px] font-extrabold uppercase border-b border-slate-800">
                     Country &amp; Device
                   </th>
-                  <th className="text-left px-3.5 py-2.5 bg-[#f8fafc] text-[#64748b] text-[10.5px] font-extrabold uppercase border-b border-[#e2e8f0]">
+                  <th className="text-left px-3.5 py-2.5 bg-[#0b1120] text-slate-400 text-[10.5px] font-extrabold uppercase border-b border-slate-800">
                     Destination
                   </th>
-                  <th className="text-right px-3.5 py-2.5 bg-[#f8fafc] text-[#64748b] text-[10.5px] font-extrabold uppercase border-b border-[#e2e8f0]">
+                  <th className="text-right px-3.5 py-2.5 bg-[#0b1120] text-slate-400 text-[10.5px] font-extrabold uppercase border-b border-slate-800">
                     Flags
                   </th>
                 </tr>
               </thead>
               <tbody>
                 {adminRecentHits.map((hit) => (
-                  <tr key={hit.id} className="border-b border-[#f1f5f9] last:border-b-0">
-                    <td className="px-3.5 py-2.5 text-[#64748b] whitespace-nowrap">
+                  <tr
+                    key={hit.id}
+                    className="border-b border-slate-800/80 last:border-b-0 hover:bg-slate-800/35 transition-colors"
+                  >
+                    <td className="px-3.5 py-2.5 text-slate-400 whitespace-nowrap tabular-nums">
                       {new Date(hit.timestamp).toLocaleTimeString([], {
                         hour: '2-digit',
                         minute: '2-digit',
@@ -2118,33 +2127,33 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                       })}
                     </td>
                     <td className="px-3.5 py-2.5 whitespace-nowrap">
-                      <span className="font-mono-code font-bold text-[#6d28d9] mr-1.5">
+                      <span className="font-mono-code font-bold text-purple-300 mr-1.5">
                         /{hit.shortKey}
                       </span>
-                      <span className="text-[11px] text-[#64748b]">({hit.ownerEmail})</span>
+                      <span className="text-[11px] text-slate-400">({hit.ownerEmail})</span>
                     </td>
                     <td className="px-3.5 py-2.5 whitespace-nowrap">
-                      <span className="font-bold text-[#0f172a] mr-1.5">{hit.country}</span>
-                      <span className="bg-[#f1f5f9] text-[#475569] px-1.5 py-0.5 rounded text-[10px] font-extrabold uppercase">
+                      <span className="font-bold text-slate-100 mr-1.5">{hit.country}</span>
+                      <span className="bg-slate-800 text-slate-300 border border-slate-700 px-1.5 py-0.5 rounded text-[10px] font-extrabold uppercase">
                         {hit.device === 'mobile' ? '📱 Mobile' : '🖥 Desktop'}
                       </span>
                     </td>
-                    <td className="px-3.5 py-2.5 font-mono-code text-[11px] text-[#334155] max-w-[260px] truncate">
+                    <td className="px-3.5 py-2.5 font-mono-code text-[11px] text-slate-300 max-w-[260px] truncate">
                       {hit.targetUrl}
                     </td>
                     <td className="px-3.5 py-2.5 text-right whitespace-nowrap space-x-1">
                       {hit.failoverUsed && (
-                        <span className="bg-[#fffbeb] text-[#b45309] border border-[#fde68a] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
+                        <span className="bg-amber-950/60 text-amber-300 border border-amber-800/70 px-2 py-0.5 rounded-full text-[10px] font-extrabold">
                           ⚡ Failover
                         </span>
                       )}
                       {hit.adTriggered && (
-                        <span className="bg-[#f3e8ff] text-[#6d28d9] border border-[#ddd6fe] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
+                        <span className="bg-purple-950/70 text-purple-300 border border-purple-800/70 px-2 py-0.5 rounded-full text-[10px] font-extrabold">
                           ★ Ad Shown
                         </span>
                       )}
                       {!hit.failoverUsed && !hit.adTriggered && (
-                        <span className="bg-[#ecfdf5] text-[#047857] border border-[#a7f3d0] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
+                        <span className="bg-emerald-950/60 text-emerald-300 border border-emerald-800/70 px-2 py-0.5 rounded-full text-[10px] font-extrabold">
                           ● OK
                         </span>
                       )}
@@ -2160,23 +2169,23 @@ export const AdminTab: React.FC<AdminTabProps> = ({
       {/* BAN USER MODAL */}
       {banModalUser && (
         <div
-          className="fixed inset-0 bg-[#0f172a]/60 flex items-center justify-center p-4 z-60"
+          className="fixed inset-0 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4 z-60"
           onClick={(e) => {
             if (e.target === e.currentTarget) setBanModalUser(null);
           }}
         >
           <form
             onSubmit={handleConfirmBan}
-            className="bg-white rounded-[22px] max-w-[460px] w-full p-6 shadow-[0_24px_60px_rgba(0,0,0,0.25)] border border-[#fecaca]"
+            className="bg-[#0f172a] rounded-[22px] max-w-[460px] w-full p-6 shadow-[0_24px_60px_rgba(0,0,0,0.6)] border border-red-800/70"
           >
             <div className="flex justify-between items-center mb-3">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-[#fee2e2] text-[#dc2626] font-black flex items-center justify-center">
+                <div className="w-9 h-9 rounded-xl bg-red-950/70 text-red-400 border border-red-800/60 font-black flex items-center justify-center">
                   !
                 </div>
                 <div>
-                  <h4 className="text-[16px] font-black text-[#0f172a]">Ban User Account</h4>
-                  <div className="text-[11px] text-[#64748b] font-mono-code">
+                  <h4 className="text-[16px] font-black text-slate-100">Ban User Account</h4>
+                  <div className="text-[11px] text-slate-400 font-mono-code">
                     {banModalUser.name} ({banModalUser.email})
                   </div>
                 </div>
@@ -2184,13 +2193,13 @@ export const AdminTab: React.FC<AdminTabProps> = ({
               <button
                 type="button"
                 onClick={() => setBanModalUser(null)}
-                className="px-2.5 py-1 rounded-lg border border-[#cbd5e1] text-xs font-bold cursor-pointer hover:bg-[#f1f5f9]"
+                className="px-2.5 py-1 rounded-lg border border-slate-700 bg-slate-800/80 text-slate-200 text-xs font-bold cursor-pointer hover:bg-slate-800"
               >
                 ✕
               </button>
             </div>
 
-            <p className="text-xs text-[#64748b] mb-3 leading-relaxed">
+            <p className="text-xs text-slate-400 mb-3 leading-relaxed">
               Banning this user immediately revokes their active session token and blocks console
               access until unbanned.
             </p>
@@ -2201,10 +2210,10 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                   key={preset}
                   type="button"
                   onClick={() => setBanReason(preset)}
-                  className={`px-2.5 py-1 rounded-lg text-[10.5px] font-bold border cursor-pointer ${
+                  className={`px-2.5 py-1 rounded-lg text-[10.5px] font-bold border cursor-pointer transition-colors ${
                     banReason === preset
-                      ? 'bg-[#fee2e2] text-[#dc2626] border-[#fca5a5]'
-                      : 'bg-[#f8fafc] text-[#475569] border-[#e2e8f0] hover:bg-[#f1f5f9]'
+                      ? 'bg-red-950/70 text-red-300 border-red-700'
+                      : 'bg-[#0b1120] text-slate-300 border-slate-700 hover:bg-slate-800'
                   }`}
                 >
                   {preset}
@@ -2212,7 +2221,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
               ))}
             </div>
 
-            <label className="block text-xs font-bold text-[#334155] mb-1.5">
+            <label className="block text-xs font-bold text-slate-300 mb-1.5">
               Suspension Reason (Shown to User)
             </label>
             <input
@@ -2220,20 +2229,20 @@ export const AdminTab: React.FC<AdminTabProps> = ({
               value={banReason}
               onChange={(e) => setBanReason(e.target.value)}
               placeholder="Enter ban reason..."
-              className="w-full px-3.5 py-2.5 border border-[#cbd5e1] rounded-xl text-[13px] bg-[#f8fafc] text-[#0f172a] outline-none focus:border-[#dc2626] focus:bg-white mb-4"
+              className="w-full px-3.5 py-2.5 border border-slate-700 rounded-xl text-[13px] bg-[#0b1120] text-slate-100 placeholder:text-slate-500 outline-none focus:border-red-500 mb-4"
             />
 
             <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setBanModalUser(null)}
-                className="px-4 py-2 rounded-xl border border-[#cbd5e1] bg-white text-[#1e293b] font-bold text-xs cursor-pointer hover:bg-[#f1f5f9]"
+                className="px-4 py-2 rounded-xl border border-slate-700 bg-slate-800/80 text-slate-200 font-bold text-xs cursor-pointer hover:bg-slate-800"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="px-5 py-2 rounded-xl bg-[#dc2626] text-white font-extrabold text-xs cursor-pointer hover:opacity-90"
+                className="px-5 py-2 rounded-xl bg-red-600 text-white font-extrabold text-xs cursor-pointer hover:bg-red-500"
               >
                 Confirm Ban User
               </button>
@@ -2245,23 +2254,24 @@ export const AdminTab: React.FC<AdminTabProps> = ({
       {/* DELETE USER CONFIRM MODAL */}
       {confirmDeleteUser && (
         <div
-          className="fixed inset-0 bg-[#0f172a]/60 flex items-center justify-center p-4 z-60"
+          className="fixed inset-0 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4 z-60"
           onClick={(e) => {
             if (e.target === e.currentTarget) setConfirmDeleteUser(null);
           }}
         >
-          <div className="bg-white rounded-[22px] max-w-[420px] w-full p-6 shadow-[0_24px_60px_rgba(0,0,0,0.25)] border border-[#e2e8f0]">
-            <h4 className="text-[16px] font-black text-[#0f172a] mb-1.5">Delete User Account?</h4>
-            <p className="text-xs text-[#64748b] leading-relaxed mb-4">
-              This will permanently remove <strong>{confirmDeleteUser.name}</strong> (
-              <span className="font-mono-code">{confirmDeleteUser.email}</span>) and their generated
-              links from the database.
+          <div className="bg-[#0f172a] rounded-[22px] max-w-[420px] w-full p-6 shadow-[0_24px_60px_rgba(0,0,0,0.6)] border border-slate-800">
+            <h4 className="text-[16px] font-black text-slate-100 mb-1.5">Delete User Account?</h4>
+            <p className="text-xs text-slate-400 leading-relaxed mb-4">
+              This will permanently remove{' '}
+              <strong className="text-slate-200">{confirmDeleteUser.name}</strong> (
+              <span className="font-mono-code text-slate-300">{confirmDeleteUser.email}</span>) and
+              their generated links from the database.
             </p>
             <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setConfirmDeleteUser(null)}
-                className="px-4 py-2 rounded-xl border border-[#cbd5e1] bg-white text-[#1e293b] font-bold text-xs cursor-pointer hover:bg-[#f1f5f9]"
+                className="px-4 py-2 rounded-xl border border-slate-700 bg-slate-800/80 text-slate-200 font-bold text-xs cursor-pointer hover:bg-slate-800"
               >
                 Cancel
               </button>
@@ -2272,7 +2282,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                   setConfirmDeleteUser(null);
                   void onDeleteUser(targetId);
                 }}
-                className="px-5 py-2 rounded-xl bg-[#dc2626] text-white font-extrabold text-xs cursor-pointer hover:opacity-90"
+                className="px-5 py-2 rounded-xl bg-red-600 text-white font-extrabold text-xs cursor-pointer hover:bg-red-500"
               >
                 Delete Permanently
               </button>
@@ -2284,23 +2294,23 @@ export const AdminTab: React.FC<AdminTabProps> = ({
       {/* EDIT USER VIP MODAL */}
       {vipModalUser && (
         <div
-          className="fixed inset-0 bg-[#0f172a]/60 flex items-center justify-center p-4 z-60"
+          className="fixed inset-0 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4 z-60"
           onClick={(e) => {
             if (e.target === e.currentTarget) setVipModalUser(null);
           }}
         >
           <form
             onSubmit={handleSaveVip}
-            className="bg-white rounded-[22px] max-w-[460px] w-full p-6 shadow-[0_24px_60px_rgba(0,0,0,0.25)] border border-[#e9d5ff]"
+            className="bg-[#0f172a] rounded-[22px] max-w-[460px] w-full p-6 shadow-[0_24px_60px_rgba(0,0,0,0.6)] border border-purple-800/60"
           >
             <div className="flex justify-between items-center mb-3.5">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#7c3aed] to-[#f97316] text-white font-black flex items-center justify-center text-sm">
+                <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#7c3aed] to-[#f97316] text-white font-black flex items-center justify-center text-sm shadow-sm">
                   👑
                 </div>
                 <div>
-                  <h4 className="text-[16px] font-black text-[#0f172a]">Edit User VIP Validity</h4>
-                  <div className="text-[11px] text-[#64748b] font-mono-code">
+                  <h4 className="text-[16px] font-black text-slate-100">Edit User VIP Validity</h4>
+                  <div className="text-[11px] text-slate-400 font-mono-code">
                     {vipModalUser.name} ({vipModalUser.email})
                   </div>
                 </div>
@@ -2308,15 +2318,15 @@ export const AdminTab: React.FC<AdminTabProps> = ({
               <button
                 type="button"
                 onClick={() => setVipModalUser(null)}
-                className="px-2.5 py-1 rounded-lg border border-[#cbd5e1] text-xs font-bold cursor-pointer hover:bg-[#f1f5f9]"
+                className="px-2.5 py-1 rounded-lg border border-slate-700 bg-slate-800/80 text-slate-200 text-xs font-bold cursor-pointer hover:bg-slate-800"
               >
                 ✕
               </button>
             </div>
 
-            <div className="bg-[#f8fafc] border border-[#e2e8f0] rounded-xl p-3 mb-4 flex justify-between items-center text-xs">
-              <span className="text-[#64748b] font-semibold">Current Status:</span>
-              <span className="font-extrabold text-[#0f172a]">
+            <div className="bg-[#0b1120] border border-slate-800 rounded-xl p-3 mb-4 flex justify-between items-center text-xs">
+              <span className="text-slate-400 font-semibold">Current Status:</span>
+              <span className="font-extrabold text-slate-100 tabular-nums">
                 {daysLeft(vipModalUser.planExpiresAt) > 0
                   ? `VIP (${daysLeft(vipModalUser.planExpiresAt)} Days Left)`
                   : 'Expired (0 Days)'}
@@ -2324,14 +2334,14 @@ export const AdminTab: React.FC<AdminTabProps> = ({
             </div>
 
             <div className="mb-3.5">
-              <label className="block text-xs font-bold text-[#334155] mb-1.5">
+              <label className="block text-xs font-bold text-slate-300 mb-1.5">
                 VIP Days Remaining (Decrease or Increase)
               </label>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setVipDaysInput((d) => Math.max(0, d - 1))}
-                  className="w-10 h-10 rounded-xl border border-[#fecaca] bg-[#fef2f2] text-[#dc2626] font-black text-base cursor-pointer hover:bg-[#fee2e2]"
+                  className="w-10 h-10 rounded-xl border border-red-800/70 bg-red-950/60 text-red-300 font-black text-base cursor-pointer hover:bg-red-900/60"
                 >
                   −
                 </button>
@@ -2345,12 +2355,12 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                       Math.max(0, Math.min(3650, Number.parseInt(e.target.value, 10) || 0))
                     )
                   }
-                  className="flex-1 px-3.5 py-2 text-center font-black text-base border border-[#cbd5e1] rounded-xl bg-[#f8fafc] text-[#0f172a] outline-none focus:border-[#7c3aed] focus:bg-white"
+                  className="flex-1 px-3.5 py-2 text-center font-black text-base border border-slate-700 rounded-xl bg-[#0b1120] text-slate-100 outline-none focus:border-purple-500 tabular-nums"
                 />
                 <button
                   type="button"
                   onClick={() => setVipDaysInput((d) => Math.min(3650, d + 1))}
-                  className="w-10 h-10 rounded-xl border border-[#a7f3d0] bg-[#ecfdf5] text-[#047857] font-black text-base cursor-pointer hover:bg-[#d1fae5]"
+                  className="w-10 h-10 rounded-xl border border-emerald-800/70 bg-emerald-950/60 text-emerald-300 font-black text-base cursor-pointer hover:bg-emerald-900/60"
                 >
                   +
                 </button>
@@ -2362,7 +2372,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                     key={delta}
                     type="button"
                     onClick={() => setVipDaysInput((d) => Math.max(0, d + delta))}
-                    className="px-2.5 py-1 rounded-lg border border-[#fecaca] bg-[#fef2f2] text-[#dc2626] font-bold text-[11px] cursor-pointer hover:bg-[#fee2e2]"
+                    className="px-2.5 py-1 rounded-lg border border-red-800/70 bg-red-950/60 text-red-300 font-bold text-[11px] cursor-pointer hover:bg-red-900/60 tabular-nums"
                   >
                     {delta}d
                   </button>
@@ -2372,7 +2382,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                     key={delta}
                     type="button"
                     onClick={() => setVipDaysInput((d) => Math.min(3650, d + delta))}
-                    className="px-2.5 py-1 rounded-lg border border-[#a7f3d0] bg-[#ecfdf5] text-[#047857] font-bold text-[11px] cursor-pointer hover:bg-[#d1fae5]"
+                    className="px-2.5 py-1 rounded-lg border border-emerald-800/70 bg-emerald-950/60 text-emerald-300 font-bold text-[11px] cursor-pointer hover:bg-emerald-900/60 tabular-nums"
                   >
                     +{delta}d
                   </button>
@@ -2380,7 +2390,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                 <button
                   type="button"
                   onClick={() => setVipDaysInput(0)}
-                  className="px-2.5 py-1 rounded-lg border border-[#fde68a] bg-[#fffbeb] text-[#b45309] font-bold text-[11px] cursor-pointer hover:bg-[#fef3c7]"
+                  className="px-2.5 py-1 rounded-lg border border-amber-800/70 bg-amber-950/60 text-amber-300 font-bold text-[11px] cursor-pointer hover:bg-amber-900/60"
                 >
                   0d (Expire)
                 </button>
@@ -2388,7 +2398,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
             </div>
 
             <div className="mb-3.5">
-              <label className="block text-xs font-bold text-[#334155] mb-1.5">
+              <label className="block text-xs font-bold text-slate-300 mb-1.5">
                 VIP Plan Label (Optional)
               </label>
               <input
@@ -2396,13 +2406,13 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                 value={vipPlanNameInput}
                 onChange={(e) => setVipPlanNameInput(e.target.value)}
                 placeholder="e.g. 30 Days VIP Pass"
-                className="w-full px-3.5 py-2.5 border border-[#cbd5e1] rounded-xl text-[13px] bg-[#f8fafc] text-[#0f172a] outline-none focus:border-[#7c3aed] focus:bg-white"
+                className="w-full px-3.5 py-2.5 border border-slate-700 rounded-xl text-[13px] bg-[#0b1120] text-slate-100 placeholder:text-slate-500 outline-none focus:border-purple-500"
               />
             </div>
 
-            <div className="bg-[#f5f3ff] border border-[#e9d5ff] rounded-xl px-3.5 py-2.5 text-[11.5px] font-bold text-[#6b21a8] mb-4 flex justify-between items-center">
+            <div className="bg-purple-950/50 border border-purple-800/70 rounded-xl px-3.5 py-2.5 text-[11.5px] font-bold text-purple-200 mb-4 flex justify-between items-center">
               <span>New VIP Expiry:</span>
-              <span>
+              <span className="tabular-nums">
                 {vipDaysInput <= 0
                   ? 'Expired Now (0d)'
                   : `${fmtDate(Date.now() + vipDaysInput * 86400000)} (${vipDaysInput}d)`}
@@ -2413,14 +2423,14 @@ export const AdminTab: React.FC<AdminTabProps> = ({
               <button
                 type="button"
                 onClick={() => setVipModalUser(null)}
-                className="px-4 py-2 rounded-xl border border-[#cbd5e1] bg-white text-[#1e293b] font-bold text-xs cursor-pointer hover:bg-[#f1f5f9]"
+                className="px-4 py-2 rounded-xl border border-slate-700 bg-slate-800/80 text-slate-200 font-bold text-xs cursor-pointer hover:bg-slate-800"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={savingVip}
-                className="px-5 py-2 rounded-xl font-extrabold text-xs text-white bg-gradient-to-r from-[#a855f7] via-[#ec4899] to-[#f97316] shadow-[0_6px_16px_rgba(168,85,247,0.25)] hover:opacity-95 disabled:opacity-60 cursor-pointer"
+                className="px-5 py-2 rounded-xl font-extrabold text-xs text-white bg-gradient-to-r from-[#a855f7] via-[#ec4899] to-[#f97316] shadow-[0_6px_16px_rgba(168,85,247,0.3)] hover:opacity-95 disabled:opacity-60 cursor-pointer"
               >
                 {savingVip ? 'Saving...' : 'Save VIP'}
               </button>

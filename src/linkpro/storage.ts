@@ -8,6 +8,14 @@ function encodeShortKeyPathClient(shortKey: string): string {
     .join('/');
 }
 
+function encodeInnerQuerySeparatorsClient(rawUrl: string): string {
+  const qIdx = rawUrl.indexOf('?');
+  if (qIdx === -1) return rawUrl;
+  const base = rawUrl.slice(0, qIdx + 1);
+  const query = rawUrl.slice(qIdx + 1).replace(/&/g, '%26');
+  return `${base}${query}`;
+}
+
 export function buildFormattedLinkPreview(
   directShortUrl: string,
   shortKey: string,
@@ -21,6 +29,7 @@ export function buildFormattedLinkPreview(
     appendQueryTag && cleanTag
       ? `${directShortUrl}${directShortUrl.includes('?') ? '&' : '?'}${cleanTag}`
       : directShortUrl;
+  const paramSafeTaggedUrl = encodeInnerQuerySeparatorsClient(taggedDirectUrl);
 
   const effectiveFormat: DomainLinkFormat =
     format === 'auto_mix' ? 'google_translate_auto' : format;
@@ -29,29 +38,29 @@ export function buildFormattedLinkPreview(
     return taggedDirectUrl;
   }
   if (effectiveFormat === 'google_translate') {
-    return `https://translate.google.com/translate?u=${taggedDirectUrl}`;
+    return `https://translate.google.com/translate?u=${paramSafeTaggedUrl}`;
   }
   if (effectiveFormat === 'google_translate_auto') {
-    return `https://translate.google.com/translate?sl=auto&tl=en&hl=en&u=${taggedDirectUrl}`;
+    return `https://translate.google.com/translate?sl=auto&tl=en&hl=en&u=${paramSafeTaggedUrl}`;
   }
   if (effectiveFormat === 'google_url') {
-    return `https://www.google.com/url?q=${taggedDirectUrl}`;
+    return `https://www.google.com/url?q=${paramSafeTaggedUrl}`;
   }
   if (effectiveFormat === 'custom' && customPrefix?.trim()) {
     const rawPrefix = customPrefix.trim();
     const prefix = /^https?:\/\//i.test(rawPrefix) ? rawPrefix : `https://${rawPrefix}`;
     if (prefix.includes('{url}') || prefix.includes('{slug}') || prefix.includes('{tag}')) {
       return prefix
-        .replace(/\{url\}/g, taggedDirectUrl)
+        .replace(/\{url\}/g, paramSafeTaggedUrl)
         .replace(/\{slug\}/g, encodeShortKeyPathClient(shortKey))
         .replace(/\{tag\}/g, cleanTag);
     }
     if (prefix.includes('?') && appendQueryTag && cleanTag) {
-      return `${prefix}${directShortUrl}${directShortUrl.includes('?') ? '&' : '?'}${cleanTag}`;
+      return `${prefix}${encodeInnerQuerySeparatorsClient(`${directShortUrl}${directShortUrl.includes('?') ? '&' : '?'}${cleanTag}`)}`;
     }
-    return `${prefix}${taggedDirectUrl}`;
+    return `${prefix}${prefix.includes('?') ? paramSafeTaggedUrl : taggedDirectUrl}`;
   }
-  return `https://search.app/?link=${taggedDirectUrl}`;
+  return `https://search.app/?link=${paramSafeTaggedUrl}`;
 }
 
 export function getDomainFormatBadgeLabel(format?: DomainLinkFormat): string {

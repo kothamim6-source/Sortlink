@@ -309,27 +309,27 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 bg-[#0f172a]/60 flex items-center justify-center p-4 z-60 overflow-y-auto"
+      className="fixed inset-0 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4 z-60 overflow-y-auto"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
       <form
         onSubmit={(e) => void handleSubmit(e)}
-        className="bg-white rounded-[22px] max-w-[760px] w-full p-6 shadow-[0_24px_60px_rgba(0,0,0,0.25)] my-auto max-h-[92vh] overflow-y-auto"
+        className="bg-[#0f172a] border border-slate-800 rounded-[22px] max-w-[760px] w-full p-6 shadow-[0_24px_60px_rgba(0,0,0,0.65)] my-auto max-h-[92vh] overflow-y-auto text-slate-100"
       >
         <div className="flex justify-between items-start gap-3 mb-3.5">
           <div>
-            <h4 className="text-[17px] font-black text-[#0f172a]">
+            <h4 className="text-[17px] font-black text-slate-50">
               Edit Smart Link &amp; Fix Broken / Disabled URLs
             </h4>
             {activeBrokenCount > 0 ? (
-              <div className="text-[11.5px] font-bold text-[#dc2626] mt-0.5">
+              <div className="text-[11.5px] font-bold text-red-400 mt-0.5">
                 ⚠ {activeBrokenCount} broken/disabled URL(s) marked in RED below — Delete or replace
                 with a new URL, then click Save.
               </div>
             ) : (
-              <div className="text-[11.5px] font-semibold text-[#64748b] mt-0.5">
+              <div className="text-[11.5px] font-semibold text-slate-400 mt-0.5">
                 Manage destination URLs, delete bad links, or add new backup links below.
               </div>
             )}
@@ -337,7 +337,7 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="px-2.5 py-1.5 rounded-lg border border-[#cbd5e1] bg-white text-[#1e293b] font-bold text-[11px] hover:bg-[#f1f5f9] cursor-pointer"
+            className="px-2.5 py-1.5 rounded-lg border border-slate-700 bg-slate-800/80 text-slate-200 font-bold text-[11px] hover:bg-slate-800 cursor-pointer"
           >
             ✕
           </button>
@@ -345,28 +345,28 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
 
         <div className="mb-3 grid grid-cols-1 sm:grid-cols-12 gap-2.5">
           <div className="sm:col-span-7">
-            <label className="block text-xs font-bold text-[#334155] mb-1">
+            <label className="block text-xs font-bold text-slate-300 mb-1">
               Generated Smart Link (Fixed slug — never breaks when editing)
             </label>
-            <div className="font-mono-code font-bold text-[#047857] text-xs break-all bg-[#ecfdf5] p-2.5 rounded-[10px] border border-[#a7f3d0] space-y-1">
-              <div className="text-[#4338ca]">✨ Active: {link.shortUrl}</div>
+            <div className="font-mono-code font-bold text-emerald-300 text-xs break-all bg-[#0b1120] p-2.5 rounded-[10px] border border-slate-800 space-y-1">
+              <div className="text-indigo-300">✨ Active: {link.shortUrl}</div>
               {link.translateAutoUrl && link.translateAutoUrl !== link.shortUrl && (
-                <div className="text-[10.5px] text-[#0369a1]">
+                <div className="text-[10.5px] text-sky-300">
                   🌐 Translate (sl=auto): {link.translateAutoUrl}
                 </div>
               )}
               {link.translateUrl && link.translateUrl !== link.shortUrl && (
-                <div className="text-[10.5px] text-[#0369a1]">
+                <div className="text-[10.5px] text-sky-300">
                   🌐 Translate (?u=): {link.translateUrl}
                 </div>
               )}
               {link.searchAppUrl && link.searchAppUrl !== link.shortUrl && (
-                <div className="text-[10.5px] text-[#6d28d9]">
+                <div className="text-[10.5px] text-purple-300">
                   🔍 Search.app: {link.searchAppUrl}
                 </div>
               )}
               {link.googleUrl && link.googleUrl !== link.shortUrl && (
-                <div className="text-[10.5px] text-[#b45309]">
+                <div className="text-[10.5px] text-amber-300">
                   🔗 Google Redirect: {link.googleUrl}
                 </div>
               )}
@@ -374,13 +374,13 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
             </div>
           </div>
           <div className="sm:col-span-5">
-            <label className="block text-xs font-bold text-[#334155] mb-1">
+            <label className="block text-xs font-bold text-slate-300 mb-1">
               Custom Domain (Team Shared)
             </label>
             <select
               value={selectedDomain}
               onChange={(e) => setSelectedDomain(e.target.value)}
-              className="w-full px-3 py-2.5 border border-[#cbd5e1] rounded-[10px] text-xs font-bold bg-[#f8fafc] text-[#0f172a] outline-none focus:border-[#7c3aed] focus:bg-white"
+              className="w-full px-3 py-2.5 border border-slate-700 rounded-[10px] text-xs font-bold bg-[#0b1120] text-slate-100 outline-none focus:border-indigo-500"
             >
               {!disallowHostDomain && <option value="">Default Server Domain</option>}
               {disallowHostDomain && !selectedDomain && (
@@ -409,16 +409,16 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
         <div className="mb-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs font-bold text-[#334155]">
+              <span className="text-xs font-bold text-slate-300">
                 URL Pool ({urlRows.length}):
               </span>
               {activeHealthyCount > 0 && (
-                <span className="bg-[#ecfdf5] text-[#047857] border border-[#a7f3d0] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
+                <span className="bg-emerald-950/60 text-emerald-300 border border-emerald-800/70 px-2 py-0.5 rounded-full text-[10px] font-extrabold">
                   ✓ {activeHealthyCount} Healthy
                 </span>
               )}
               {activeBrokenCount > 0 && (
-                <span className="bg-[#fef2f2] text-[#dc2626] border border-[#fca5a5] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
+                <span className="bg-red-950/60 text-red-300 border border-red-800/70 px-2 py-0.5 rounded-full text-[10px] font-extrabold">
                   ✕ {activeBrokenCount} Broken (Red)
                 </span>
               )}
@@ -429,7 +429,7 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
                 <button
                   type="button"
                   onClick={handleEqualizeWeights}
-                  className="px-2.5 py-1 rounded-lg border border-[#e9d5ff] bg-[#faf5ff] text-[#7e22ce] font-extrabold text-[11px] cursor-pointer hover:bg-[#f3e8ff]"
+                  className="px-2.5 py-1 rounded-lg border border-purple-800/70 bg-purple-950/60 text-purple-300 font-extrabold text-[11px] cursor-pointer hover:bg-purple-950"
                 >
                   ⚖️ Equal Split
                 </button>
@@ -439,7 +439,7 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
                   type="button"
                   disabled={checking}
                   onClick={() => void handleCheckInsideModal()}
-                  className="px-2.5 py-1 rounded-lg border border-[#bae6fd] bg-[#f0f9ff] text-[#0369a1] font-extrabold text-[11px] cursor-pointer hover:bg-[#e0f2fe] disabled:opacity-60"
+                  className="px-2.5 py-1 rounded-lg border border-sky-800/70 bg-sky-950/60 text-sky-300 font-extrabold text-[11px] cursor-pointer hover:bg-sky-950 disabled:opacity-60"
                 >
                   {checking ? 'Checking...' : '🔍 Check Health'}
                 </button>
@@ -448,7 +448,7 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
                 <button
                   type="button"
                   onClick={handleDeleteAllBroken}
-                  className="px-2.5 py-1 rounded-lg border border-[#fca5a5] bg-[#dc2626] text-white font-extrabold text-[11px] cursor-pointer hover:opacity-90"
+                  className="px-2.5 py-1 rounded-lg border border-red-500/70 bg-red-600 text-white font-extrabold text-[11px] cursor-pointer hover:bg-red-500"
                 >
                   🗑 Delete All Broken ({activeBrokenCount})
                 </button>
@@ -456,14 +456,14 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
               <button
                 type="button"
                 onClick={handleAddRow}
-                className="px-2.5 py-1 rounded-lg border border-[#ddd6fe] bg-[#f5f3ff] text-[#6d28d9] font-extrabold text-[11px] cursor-pointer hover:bg-[#ede9fe]"
+                className="px-2.5 py-1 rounded-lg border border-indigo-800/70 bg-indigo-950/60 text-indigo-300 font-extrabold text-[11px] cursor-pointer hover:bg-indigo-950"
               >
                 + Add URL
               </button>
               <button
                 type="button"
                 onClick={() => setShowBulkAdd((v) => !v)}
-                className="px-2.5 py-1 rounded-lg border border-[#cbd5e1] bg-white text-[#334155] font-extrabold text-[11px] cursor-pointer hover:bg-[#f8fafc]"
+                className="px-2.5 py-1 rounded-lg border border-slate-700 bg-slate-800/80 text-slate-200 font-extrabold text-[11px] cursor-pointer hover:bg-slate-800"
               >
                 + Paste Many
               </button>
@@ -471,8 +471,8 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
           </div>
 
           {showBulkAdd && (
-            <div className="mb-2.5 p-3 rounded-xl border border-[#ddd6fe] bg-[#f5f3ff]/60">
-              <label className="block text-[11px] font-bold text-[#5b21b6] mb-1">
+            <div className="mb-2.5 p-3 rounded-xl border border-indigo-800/60 bg-[#0b1120]">
+              <label className="block text-[11px] font-bold text-indigo-300 mb-1">
                 Paste multiple replacement/new URLs (one per line or space/comma separated):
               </label>
               <textarea
@@ -480,20 +480,20 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
                 value={bulkAppendText}
                 onChange={(e) => setBulkAppendText(e.target.value)}
                 placeholder={'https://new-link-1.com\nhttps://new-link-2.com'}
-                className="w-full font-mono-code px-3 py-2 border border-[#cbd5e1] rounded-lg text-xs bg-white text-[#0f172a] outline-none focus:border-[#7c3aed] mb-2"
+                className="w-full font-mono-code px-3 py-2 border border-slate-700 rounded-lg text-xs bg-[#0f172a] text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500 mb-2"
               />
               <div className="flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setShowBulkAdd(false)}
-                  className="px-2.5 py-1 rounded-lg border border-[#cbd5e1] bg-white text-xs font-bold text-[#475569] cursor-pointer"
+                  className="px-2.5 py-1 rounded-lg border border-slate-700 bg-slate-800/80 text-xs font-bold text-slate-300 hover:bg-slate-800 cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="button"
                   onClick={handleAppendBulk}
-                  className="px-3 py-1 rounded-lg bg-[#7c3aed] text-white text-xs font-extrabold cursor-pointer"
+                  className="px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold cursor-pointer"
                 >
                   Add to Pool
                 </button>
@@ -527,47 +527,47 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
                   key={row.key}
                   className={`rounded-xl p-2.5 transition-colors ${
                     isBroken
-                      ? 'bg-[#fef2f2] border-2 border-[#ef4444] shadow-[0_2px_10px_rgba(239,68,68,0.12)]'
+                      ? 'bg-red-950/55 border-2 border-red-500 shadow-[0_2px_12px_rgba(239,68,68,0.2)]'
                       : wasReplacedFromBroken
-                      ? 'bg-[#fffbeb] border-2 border-[#f59e0b]'
+                      ? 'bg-amber-950/50 border-2 border-amber-500'
                       : isHealthy
-                      ? 'bg-[#f0fdf4]/70 border border-[#bbf7d0]'
-                      : 'bg-[#f8fafc] border border-[#e2e8f0]'
+                      ? 'bg-emerald-950/40 border border-emerald-800/70'
+                      : 'bg-[#0b1120] border border-slate-800'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2 mb-1.5 flex-wrap">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <span
                         className={`text-[10.5px] font-extrabold ${
-                          isBroken ? 'text-[#dc2626]' : 'text-[#475569]'
+                          isBroken ? 'text-red-300' : 'text-slate-400'
                         }`}
                       >
                         URL #{row.originalIndex}
                       </span>
                       {rowClicks > 0 && (
-                        <span className="bg-[#eef2ff] text-[#4338ca] border border-[#c7d2fe] px-2 py-0.5 rounded-full text-[9.5px] font-extrabold">
+                        <span className="bg-indigo-950/70 text-indigo-300 border border-indigo-800/70 px-2 py-0.5 rounded-full text-[9.5px] font-extrabold">
                           📊 {rowClicks} click(s) ({rowClickPct}%)
                         </span>
                       )}
                       {isBroken && (
-                        <span className="bg-[#dc2626] text-white px-2 py-0.5 rounded-full text-[9.5px] font-extrabold">
+                        <span className="bg-red-600 text-white px-2 py-0.5 rounded-full text-[9.5px] font-extrabold">
                           ✕ BROKEN / DISABLED: {health?.reason || 'Unreachable'}
                         </span>
                       )}
                       {wasReplacedFromBroken && (
-                        <span className="bg-[#d97706] text-white px-2 py-0.5 rounded-full text-[9.5px] font-extrabold">
+                        <span className="bg-amber-600 text-white px-2 py-0.5 rounded-full text-[9.5px] font-extrabold">
                           REPLACED — Click Save to verify
                         </span>
                       )}
                       {isHealthy && (
-                        <span className="bg-[#059669] text-white px-2 py-0.5 rounded-full text-[9.5px] font-extrabold">
+                        <span className="bg-emerald-600 text-white px-2 py-0.5 rounded-full text-[9.5px] font-extrabold">
                           ✓ OK ({health?.reason || 'Healthy'})
                         </span>
                       )}
                     </div>
                     <div className="flex items-center gap-1.5">
                       {urlRows.length >= 2 && (
-                        <label className="inline-flex items-center gap-1 bg-white border border-[#ddd6fe] rounded-lg px-2 py-0.5 text-[10px] font-extrabold text-[#5b21b6]">
+                        <label className="inline-flex items-center gap-1 bg-[#0f172a] border border-purple-800/70 rounded-lg px-2 py-0.5 text-[10px] font-extrabold text-purple-300">
                           <span>⚖️ Weight:</span>
                           <input
                             type="number"
@@ -577,9 +577,9 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
                             onChange={(e) =>
                               handleRowWeightChange(row.key, Number.parseInt(e.target.value, 10))
                             }
-                            className="w-12 text-center font-black text-[#4c1d95] outline-none bg-transparent"
+                            className="w-12 text-center font-black text-purple-200 outline-none bg-transparent"
                           />
-                          <span className="text-[#7c3aed]">({weightSharePct}%)</span>
+                          <span className="text-purple-400">({weightSharePct}%)</span>
                         </label>
                       )}
                       <button
@@ -587,8 +587,8 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
                         onClick={() => handleRemoveRow(row.key)}
                         className={`px-2 py-0.5 rounded-md text-[10.5px] font-extrabold cursor-pointer ${
                           isBroken
-                            ? 'bg-[#dc2626] text-white hover:opacity-90'
-                            : 'bg-[#fee2e2] text-[#dc2626] hover:bg-[#fecaca]'
+                            ? 'bg-red-600 text-white hover:bg-red-500'
+                            : 'bg-red-950/60 text-red-300 border border-red-800/70 hover:bg-red-950'
                         }`}
                       >
                         {urlRows.length <= 1 ? 'Clear' : 'Delete'}
@@ -605,10 +605,10 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
                         ? 'Replace broken URL with a working link or click Delete'
                         : 'https://your-working-destination.com/offer'
                     }
-                    className={`w-full font-mono-code px-3 py-2 border rounded-lg text-[12.5px] bg-white outline-none ${
+                    className={`w-full font-mono-code px-3 py-2 border rounded-lg text-[12.5px] bg-[#0f172a] outline-none ${
                       isBroken
-                        ? 'border-[#ef4444] text-[#b91c1c] font-bold focus:border-[#dc2626]'
-                        : 'border-[#cbd5e1] text-[#0f172a] focus:border-[#7c3aed]'
+                        ? 'border-red-500 text-red-300 font-bold focus:border-red-400'
+                        : 'border-slate-700 text-slate-100 placeholder:text-slate-500 focus:border-indigo-500'
                     }`}
                   />
                 </div>
@@ -619,22 +619,22 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
           <div>
-            <label className="block text-xs font-bold text-[#334155] mb-1.5">Redirect Mode</label>
+            <label className="block text-xs font-bold text-slate-300 mb-1.5">Redirect Mode</label>
             <select
               value={routeMode}
               onChange={(e) => setRouteMode(e.target.value as RouteMode)}
-              className="w-full px-3.5 py-2.5 border border-[#cbd5e1] rounded-xl text-[13px] bg-[#f8fafc] text-[#0f172a] outline-none focus:border-[#7c3aed] focus:bg-white"
+              className="w-full px-3.5 py-2.5 border border-slate-700 rounded-xl text-[13px] bg-[#0b1120] text-slate-100 outline-none focus:border-indigo-500"
             >
               <option value="live_redirect">Live Redirect Link (No 404)</option>
               <option value="live_redirect_tag">Live Redirect + Click Tag</option>
             </select>
           </div>
           <div>
-            <label className="block text-xs font-bold text-[#334155] mb-1.5">Rotate Status</label>
+            <label className="block text-xs font-bold text-slate-300 mb-1.5">Rotate Status</label>
             <select
               value={rotateStatus}
               onChange={(e) => setRotateStatus(e.target.value as 'ON' | 'OFF')}
-              className="w-full px-3.5 py-2.5 border border-[#cbd5e1] rounded-xl text-[13px] bg-[#f8fafc] text-[#0f172a] outline-none focus:border-[#7c3aed] focus:bg-white"
+              className="w-full px-3.5 py-2.5 border border-slate-700 rounded-xl text-[13px] bg-[#0b1120] text-slate-100 outline-none focus:border-indigo-500"
             >
               <option value="ON">ROTATING ON</option>
               <option value="OFF">ROTATING OFF</option>
@@ -644,21 +644,21 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
           <div>
-            <label className="block text-xs font-bold text-[#334155] mb-1.5">Campaign Tag</label>
+            <label className="block text-xs font-bold text-slate-300 mb-1.5">Campaign Tag</label>
             <input
               type="text"
               value={campaignTag}
               onChange={(e) => setCampaignTag(e.target.value)}
-              className="w-full px-3.5 py-2.5 border border-[#cbd5e1] rounded-xl text-[13px] bg-[#f8fafc] text-[#0f172a] outline-none focus:border-[#7c3aed] focus:bg-white"
+              className="w-full px-3.5 py-2.5 border border-slate-700 rounded-xl text-[13px] bg-[#0b1120] text-slate-100 outline-none focus:border-indigo-500"
             />
           </div>
           <div>
-            <label className="block text-xs font-bold text-[#334155] mb-1.5">Note</label>
+            <label className="block text-xs font-bold text-slate-300 mb-1.5">Note</label>
             <input
               type="text"
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              className="w-full px-3.5 py-2.5 border border-[#cbd5e1] rounded-xl text-[13px] bg-[#f8fafc] text-[#0f172a] outline-none focus:border-[#7c3aed] focus:bg-white"
+              className="w-full px-3.5 py-2.5 border border-slate-700 rounded-xl text-[13px] bg-[#0b1120] text-slate-100 outline-none focus:border-indigo-500"
             />
           </div>
         </div>
@@ -667,7 +667,7 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
           <button
             type="button"
             onClick={() => setShowTargeting((v) => !v)}
-            className="w-full flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-800 font-semibold text-xs cursor-pointer hover:bg-slate-100 transition-colors"
+            className="w-full flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-xl border border-slate-700 bg-[#0b1120] text-slate-200 font-semibold text-xs cursor-pointer hover:bg-slate-800/80 transition-colors"
           >
             <span>
               Geo, Device, Breakout, Auto UTM &amp; Bot Shield
@@ -682,7 +682,7 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
                   blockBots ? ' · Shield ON' : ''
                 })`}
             </span>
-            <span className="text-slate-500">{showTargeting ? 'Hide Rules' : 'Configure Rules'}</span>
+            <span className="text-slate-400">{showTargeting ? 'Hide Rules' : 'Configure Rules'}</span>
           </button>
 
           {showTargeting && (
@@ -720,7 +720,7 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="px-3.5 py-2 rounded-lg border border-[#cbd5e1] bg-white text-[#1e293b] font-bold text-[11px] hover:bg-[#f1f5f9] cursor-pointer"
+            className="px-3.5 py-2 rounded-lg border border-slate-700 bg-slate-800/80 text-slate-200 font-bold text-[11px] hover:bg-slate-800 cursor-pointer"
           >
             Cancel
           </button>
