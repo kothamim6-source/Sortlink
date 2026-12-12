@@ -9,12 +9,15 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import {
   allocateFreshLinkSubdomainHost,
   appRoot,
+  applyUtmParams,
   checkDestinationUrlHealth,
   checkUrlsHealthBatch,
   collectAllLinkUrls,
   computeAnalytics,
   db,
+  encodeShortKeyPath,
   ensureDailySubdomainFresh,
+  generateDeepNewsPathSlug,
   generateNaturalBlogSlug,
   getEffectiveDomainHost,
   getLinkWorkspaceEmail,
@@ -27,6 +30,7 @@ import {
   parseDomainSubmission,
   parseMultiUrls,
   parseUrlPool,
+  pickAutoMixConcreteFormat,
   pushHitLog,
   randCode,
   randId,
@@ -40,12 +44,15 @@ import {
   sanitizeDomainLinkFormat,
   sanitizeGeoRules,
   sanitizeHealthMonitorForClient,
+  sanitizeOgImageInput,
   sanitizeUrlWeights,
   sanitizeUserForClient,
+  sanitizeUtmConfig,
   saveDatabase,
   serializeCustomDomainForClient,
   serializeLinkForClient,
   todayKey,
+  uploadsDir,
   verifyPassword,
   type DeviceRedirectRules,
   type DeviceTarget,
@@ -439,7 +446,7 @@ function isSocialPreviewCrawler(req: Request): boolean {
   const ua = typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'].trim() : '';
   if (!ua) return false;
   if (
-    /facebookexternalhit|facebookcatalog|facebot|meta-externalagent|meta-externalfetcher|twitterbot|linkedinbot|telegrambot|discordbot|slackbot|pinterest|embedly|quora link preview|vkshare|skypeuripreview|applebot/i.test(
+    /facebookexternalhit|facebookcatalog|facebot|meta-externalagent|meta-externalfetcher|twitterbot|linkedinbot|telegrambot|discordbot|slackbot|pinterest|embedly|quora link preview|vkshare|skypeuripreview|applebot|redditbot/i.test(
       ua
     )
   ) {
@@ -451,11 +458,19 @@ function isSocialPreviewCrawler(req: Request): boolean {
   return false;
 }
 
+function isInAppBrowserUserAgent(req: Request): boolean {
+  const ua = typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'].trim() : '';
+  if (!ua || isSocialPreviewCrawler(req)) return false;
+  return /fban\/|fbav\/|fb_iab|fbios|fb4a|instagram|messengerforios|fbmessenger|tiktok|bytedancewebview|musical_ly|trill|snapchat|line\/|micromessenger/i.test(
+    ua
+  );
+}
+
 function isBotUserAgent(req: Request): boolean {
   const ua = typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'].trim() : '';
   if (!ua) return true;
   if (isSocialPreviewCrawler(req)) return true;
-  if (/fban\/|fbav\/|fb_iab|fbios|fb4a|instagram\s+\d/i.test(ua)) return false;
+  if (isInAppBrowserUserAgent(req)) return false;
   if (
     /bot\b|crawler|spider|slurp|mediapartners|adsbot|bingpreview|headlesschrome|phantomjs|selenium|webdriver|puppeteer|playwright|python-requests|python-urllib|aiohttp|scrapy|curl\/|wget\/|go-http-client|httpunit|nutch|phpcrawl|msnbot|yandex|baiduspider|duckduckbot|ahrefsbot|semrushbot|mj12bot|dotbot|petalbot|bytespider|gptbot|claudebot|ccbot|barkrowler|dataforseobot/i.test(
       ua
@@ -790,10 +805,18 @@ async function recordLinkHit(link: ServerLink, req: Request) {
   const geo = await detectCountryGeo(req);
   const det = detectDetailedDevice(req);
 
-  if (link.blockBots && isBotUserAgent(req)) {
-    link.botsBlocked = (link.botsBlocked || 0) + 1;
-    const socialPreview = isSocialPreviewCrawler(req);
-    const safeBotUrl = link.botRedirectUrl ? normalizeUrl(link.botRedirectUrl) : '';
+  const socialCrawlerHit = isSocialPreviewCrawler(req);
+  const hasCustomSocialCard = Boolean(
+    link.isImageCard || (link.ogImage && link.ogImage.trim()) || (link.ogTitle && link.ogTitle.trim())
+  );
+
+  if ((link.blockBots && isBotUserAgent(req)) || (socialCrawlerHit && hasCustomSocialCard)) {
+    if (link.blockBots) {
+      link.botsBlocked = (link.botsBlocked || 0) + 1;
+    }
+    const socialPreview = socialCrawlerHit;
+    const safeBotUrl =
+      !link.isImageCard && link.botRedirectUrl ? normalizeUrl(link.botRedirectUrl) : '';
     pushHitLog({
       id: `hit_${now}_${randId(4)}`,
       linkId: link.id,
@@ -801,13 +824,21 @@ async function recordLinkHit(link: ServerLink, req: Request) {
       shortKey: link.shortKey,
       targetUrl:
         safeBotUrl ||
-        (socialPreview ? 'Safe OpenGraph Card (200 OK)' : 'Blocked (403 Bot Shield)'),
+        (socialPreview
+          ? link.isImageCard
+            ? 'Image Card OpenGraph (200 OK)'
+            : 'Safe OpenGraph Card (200 OK)'
+          : 'Blocked (403 Bot Shield)'),
       country: geo.label,
       device: det.deviceType,
       os: det.os,
       browser: det.browser,
       routeSource: 'bot_blocked',
-      routeDetail: socialPreview ? 'FB / Social Safe Cloaker' : 'Bot Shield',
+      routeDetail: socialPreview
+        ? link.isImageCard
+          ? 'Social Image Card Preview'
+          : 'FB / Social Safe Cloaker'
+        : 'Bot Shield',
       adTriggered: false,
       failoverUsed: false,
       timestamp: now,
@@ -821,6 +852,8 @@ async function recordLinkHit(link: ServerLink, req: Request) {
       sponsorUrl: '',
       triggerAd: false,
       failoverUsed: false,
+      inAppBreakoutUsed: false,
+      utmApplied: false,
     };
   }
 
@@ -1008,7 +1041,7 @@ async function recordLinkHit(link: ServerLink, req: Request) {
     void refreshLinkPoolHealthBackground(link.id);
   }
 
-  const mainHitUrl = resolveMainHitUrl(
+  const rawMainHitUrl = resolveMainHitUrl(
     [chosenBaseUrl],
     link.routeMode || 'live_redirect',
     link.shortKey,
@@ -1016,8 +1049,20 @@ async function recordLinkHit(link: ServerLink, req: Request) {
     false
   );
   if (routeSource === 'pool') {
-    link.destinationUrl = mainHitUrl;
+    link.destinationUrl = rawMainHitUrl;
   }
+
+  const utmResult = applyUtmParams(rawMainHitUrl, link.utmConfig, {
+    slug: link.shortKey,
+    campaign: link.campaignTag || 'general',
+    country: geo.code || 'XX',
+    device: det.deviceType,
+    os: det.os,
+    browser: det.browser,
+    domain: link.customDomain || '',
+  });
+  const mainHitUrl = utmResult.url;
+  const inAppBreakoutUsed = Boolean(link.inAppBreakout && isInAppBrowserUserAgent(req));
 
   const interval = Math.max(1, Number.parseInt(String(db.adConfig.clickInterval), 10) || 3);
   const nextCycle = (link.cycleCounter || 0) + 1;
@@ -1056,9 +1101,15 @@ async function recordLinkHit(link: ServerLink, req: Request) {
     os: det.os,
     browser: det.browser,
     routeSource,
-    routeDetail,
+    routeDetail: inAppBreakoutUsed
+      ? routeDetail
+        ? `${routeDetail} + Breakout`
+        : 'In-App Breakout'
+      : routeDetail,
     adTriggered: triggerAd,
     failoverUsed,
+    inAppBreakoutUsed,
+    utmApplied: utmResult.applied,
     brokenUrlsFound: skippedBroken.length ? skippedBroken : undefined,
     timestamp: now,
   });
@@ -1072,6 +1123,8 @@ async function recordLinkHit(link: ServerLink, req: Request) {
     sponsorUrl: triggerAd ? sponsorUrl : '',
     triggerAd,
     failoverUsed,
+    inAppBreakoutUsed,
+    utmApplied: utmResult.applied,
   };
 }
 
@@ -1081,6 +1134,7 @@ const RESERVED_SLUGS = new Set([
   'src',
   'public',
   'data',
+  'media',
   'r',
   'admin',
   'login',
@@ -1091,14 +1145,26 @@ const RESERVED_SLUGS = new Set([
   'og-cover.jpg',
 ]);
 
+function sanitizeSlugPath(raw: string): string {
+  const segs = String(raw || '')
+    .trim()
+    .split('/')
+    .map((s) => s.replace(/[^a-zA-Z0-9-_]/g, '').replace(/^-+|-+$/g, ''))
+    .filter(Boolean)
+    .slice(0, 6);
+  if (!segs.length) return '';
+  return segs.join('/').slice(0, 100);
+}
+
 function buildUniqueSlug(desiredSlug: string): string {
-  const clean = desiredSlug.replace(/[^a-zA-Z0-9-_]/g, '');
-  let candidate = clean && !RESERVED_SLUGS.has(clean.toLowerCase()) ? clean : randId(7);
+  const clean = sanitizeSlugPath(desiredSlug);
+  const firstSeg = clean.split('/')[0]?.toLowerCase() || '';
+  let candidate = clean && !RESERVED_SLUGS.has(firstSeg) ? clean : randId(7);
   while (
-    RESERVED_SLUGS.has(candidate.toLowerCase()) ||
+    RESERVED_SLUGS.has((candidate.split('/')[0] || '').toLowerCase()) ||
     db.links.some((l) => l.shortKey.toLowerCase() === candidate.toLowerCase())
   ) {
-    candidate = clean ? `${clean}-${randId(4)}` : randId(7);
+    candidate = clean && !RESERVED_SLUGS.has(firstSeg) ? `${clean}-${randId(4)}` : randId(7);
   }
   return candidate;
 }
@@ -1119,7 +1185,7 @@ function encodeBridgeUrlPayload(rawUrl: string): { b64: string; key: number } {
   return { b64: buf.toString('base64'), key };
 }
 
-function resolveSafeOgMeta(req: Request, link: ServerLink) {
+function resolveSafeOgMeta(req: AuthedRequest, link: ServerLink) {
   let seedIdx = 0;
   for (let i = 0; i < link.shortKey.length; i++) {
     seedIdx = (seedIdx + link.shortKey.charCodeAt(i)) % DEFAULT_OG_TITLES.length;
@@ -1138,23 +1204,148 @@ function resolveSafeOgMeta(req: Request, link: ServerLink) {
   const rawDesc =
     typeof link.ogDescription === 'string' && link.ogDescription.trim()
       ? link.ogDescription.trim().slice(0, 220)
-      : 'Explore helpful insights, step-by-step guides, and curated community resources.';
+      : 'Tap image to continue to the destination link.';
   const reqHost = extractRequestHostname(req);
-  const customImg =
-    typeof link.ogImage === 'string' && /^https?:\/\//i.test(link.ogImage.trim())
-      ? link.ogImage.trim()
-      : '';
-  const fallbackImg = reqHost ? `https://${reqHost}/og-cover.jpg` : '/og-cover.jpg';
-  const rawImage = customImg || fallbackImg;
-  const rawCanonical = reqHost
-    ? `https://${reqHost}/${encodeURIComponent(link.shortKey)}`
-    : '';
+  const baseOrigin = reqHost
+    ? `https://${reqHost}`
+    : getRequestBaseUrl(req).replace(/\/+$/, '');
+  const trimmedImg = typeof link.ogImage === 'string' ? link.ogImage.trim() : '';
+  let rawImage = `${baseOrigin}/og-cover.jpg`;
+  if (/^\/media\/[a-zA-Z0-9._-]{4,140}$/.test(trimmedImg)) {
+    rawImage = `${baseOrigin}${trimmedImg}`;
+  } else if (/^https?:\/\//i.test(trimmedImg)) {
+    rawImage = trimmedImg;
+  }
+  const rawCanonical = `${baseOrigin}/${encodeShortKeyPath(link.shortKey)}`;
   return {
     title: escapeHtmlAttr(rawTitle),
     description: escapeHtmlAttr(rawDesc),
     image: escapeHtmlAttr(rawImage),
     canonical: escapeHtmlAttr(rawCanonical),
+    siteName: escapeHtmlAttr(reqHost || 'Featured Post'),
   };
+}
+
+function renderBreakoutHtml(
+  og: ReturnType<typeof resolveSafeOgMeta>,
+  mainHitUrl: string,
+  sponsorUrl: string,
+  triggerAd: boolean
+): string {
+  const mainPayload = encodeBridgeUrlPayload(mainHitUrl);
+  const adPayload = triggerAd && sponsorUrl ? encodeBridgeUrlPayload(sponsorUrl) : null;
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="referrer" content="no-referrer" />
+  <title>${og.title}</title>
+  <meta name="description" content="${og.description}" />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="${og.title}" />
+  <meta property="og:description" content="${og.description}" />
+  <meta property="og:image" content="${og.image}" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="${og.title}" />
+  <meta name="twitter:description" content="${og.description}" />
+  <meta name="twitter:image" content="${og.image}" />
+</head>
+<body style="font-family:system-ui,-apple-system,sans-serif;background:#f8fafc;color:#0f172a;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:16px;">
+  <main style="background:#fff;border:1px solid #e2e8f0;border-radius:20px;overflow:hidden;max-width:440px;width:100%;box-shadow:0 16px 36px rgba(15,23,42,0.1);text-align:center;">
+    <img src="${og.image}" alt="${og.title}" style="width:100%;height:auto;display:block;max-height:200px;object-fit:cover;" />
+    <div style="padding:22px;">
+      <div style="font-size:12px;font-weight:800;color:#4f46e5;text-transform:uppercase;letter-spacing:0.05em;margin-bottom:6px;">Opening External Browser</div>
+      <h1 style="font-size:18px;font-weight:800;margin:0 0 8px;color:#0f172a;line-height:1.35;">${og.title}</h1>
+      <p id="hintText" style="font-size:13px;line-height:1.55;color:#475569;margin:0 0 18px;">Launching Chrome / Safari for the fastest experience...</p>
+      <div style="display:flex;flex-direction:column;gap:10px;">
+        <button id="extBtn" type="button" style="display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:12px 20px;border-radius:12px;border:0;background:linear-gradient(135deg,#4f46e5,#7c3aed);color:#fff;font-weight:800;font-size:14px;cursor:pointer;box-shadow:0 6px 16px rgba(79,70,229,0.28);">
+          Open in Chrome / Safari ↗
+        </button>
+        <button id="directBtn" type="button" style="display:inline-flex;align-items:center;justify-content:center;padding:10px 18px;border-radius:12px;border:1px solid #cbd5e1;background:#f8fafc;color:#334155;font-weight:700;font-size:12.5px;cursor:pointer;">
+          Continue Here →
+        </button>
+      </div>
+      <p id="iosHint" style="display:none;font-size:11.5px;color:#64748b;margin:12px 0 0;line-height:1.5;">
+        On iPhone/iPad: tap <strong>⋯</strong> or <strong>Compass</strong> icon and select <strong>Open in Safari</strong>, or tap Continue Here above.
+      </p>
+    </div>
+  </main>
+  <script>
+    (function(){
+      function dec(b64, key) {
+        var bin = atob(b64);
+        var bytes = new Uint8Array(bin.length);
+        for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i) ^ key;
+        if (typeof TextDecoder !== 'undefined') return new TextDecoder().decode(bytes);
+        var out = '';
+        for (var j = 0; j < bytes.length; j++) out += String.fromCharCode(bytes[j]);
+        return out;
+      }
+      var mainUrl = dec(${JSON.stringify(mainPayload.b64)}, ${mainPayload.key});
+      var adUrl = ${adPayload ? `dec(${JSON.stringify(adPayload.b64)}, ${adPayload.key})` : '""'};
+      var ua = navigator.userAgent || '';
+      var isAndroid = /android/i.test(ua);
+      var isIos = /iphone|ipad|ipod/i.test(ua);
+      var isHttp = /^https?:\\/\\//i.test(mainUrl);
+
+      function triggerAdTab() {
+        if (!adUrl) return;
+        try {
+          var w = window.open(adUrl, '_blank', 'noopener,noreferrer');
+          if (!w) {
+            var a = document.createElement('a');
+            a.href = adUrl;
+            a.target = '_blank';
+            a.rel = 'noopener noreferrer';
+            document.body.appendChild(a);
+            a.click();
+          }
+        } catch (e) {}
+      }
+
+      function continueHere() {
+        triggerAdTab();
+        try { window.location.replace(mainUrl); } catch (e) { window.location.href = mainUrl; }
+      }
+
+      function launchExternal() {
+        triggerAdTab();
+        if (isAndroid && isHttp) {
+          var scheme = mainUrl.indexOf('http://') === 0 ? 'http' : 'https';
+          var stripped = mainUrl.replace(/^https?:\\/\\//i, '');
+          var intentUrl = 'intent://' + stripped + '#Intent;scheme=' + scheme + ';package=com.android.chrome;S.browser_fallback_url=' + encodeURIComponent(mainUrl) + ';end';
+          window.location.replace(intentUrl);
+          return;
+        }
+        if (isIos && /^https:\\/\\//i.test(mainUrl)) {
+          var iosHint = document.getElementById('iosHint');
+          if (iosHint) iosHint.style.display = 'block';
+          var safariUrl = mainUrl.replace(/^https:\\/\\//i, 'x-safari-https://');
+          window.location.href = safariUrl;
+          setTimeout(function() {
+            if (!document.hidden) continueHere();
+          }, 1400);
+          return;
+        }
+        continueHere();
+      }
+
+      var extBtn = document.getElementById('extBtn');
+      var directBtn = document.getElementById('directBtn');
+      if (extBtn) extBtn.addEventListener('click', launchExternal);
+      if (directBtn) directBtn.addEventListener('click', continueHere);
+
+      if (navigator.webdriver === true) return;
+      if (isIos) {
+        var iosHintEl = document.getElementById('iosHint');
+        if (iosHintEl) iosHintEl.style.display = 'block';
+      }
+      setTimeout(launchExternal, 80);
+    })();
+  </script>
+</body>
+</html>`;
 }
 
 async function handleShortRedirect(
@@ -1162,8 +1353,15 @@ async function handleShortRedirect(
   res: Response,
   link: ServerLink
 ): Promise<void> {
-  const { botBlocked, socialPreview, botRedirectUrl, mainHitUrl, sponsorUrl, triggerAd } =
-    await recordLinkHit(link, req);
+  const {
+    botBlocked,
+    socialPreview,
+    botRedirectUrl,
+    mainHitUrl,
+    sponsorUrl,
+    triggerAd,
+    inAppBreakoutUsed,
+  } = await recordLinkHit(link, req);
   const og = resolveSafeOgMeta(req, link);
 
   if (botBlocked) {
@@ -1186,21 +1384,24 @@ async function handleShortRedirect(
   <meta name="referrer" content="no-referrer" />
   <title>${og.title}</title>
   <meta name="description" content="${og.description}" />
-  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="${og.siteName}" />
+  <meta property="og:type" content="website" />
   <meta property="og:title" content="${og.title}" />
   <meta property="og:description" content="${og.description}" />
   <meta property="og:image" content="${og.image}" />
+  <meta property="og:image:secure_url" content="${og.image}" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="${og.title}" />
   <meta name="twitter:description" content="${og.description}" />
   <meta name="twitter:image" content="${og.image}" />
+  <meta name="twitter:image:src" content="${og.image}" />
   ${og.canonical ? `<meta property="og:url" content="${og.canonical}" />` : ''}
 </head>
 <body style="font-family:system-ui,-apple-system,sans-serif;background:#f8fafc;color:#0f172a;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:16px;">
   <article style="background:#fff;border:1px solid #e2e8f0;border-radius:18px;overflow:hidden;max-width:520px;width:100%;box-shadow:0 10px 28px rgba(15,23,42,0.06);">
-    <img src="${og.image}" alt="${og.title}" style="width:100%;height:auto;display:block;max-height:280px;object-fit:cover;" />
+    <img src="${og.image}" alt="${og.title}" style="width:100%;height:auto;display:block;max-height:300px;object-fit:cover;" />
     <div style="padding:24px;">
       <h1 style="font-size:20px;font-weight:800;margin:0 0 10px;color:#0f172a;line-height:1.3;">${og.title}</h1>
       <p style="font-size:14px;line-height:1.65;color:#475569;margin:0;">${og.description}</p>
@@ -1228,6 +1429,16 @@ async function handleShortRedirect(
     return;
   }
 
+  if (inAppBreakoutUsed) {
+    res
+      .status(200)
+      .setHeader('Content-Type', 'text/html; charset=utf-8')
+      .setHeader('Cache-Control', 'no-store, no-cache, must-revalidate')
+      .setHeader('Referrer-Policy', 'no-referrer')
+      .send(renderBreakoutHtml(og, mainHitUrl, sponsorUrl, triggerAd));
+    return;
+  }
+
   const useSafeBridge = link.fbBridgeEnabled !== false && link.blockBots !== false;
   if (!useSafeBridge && (!triggerAd || !sponsorUrl)) {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
@@ -1252,16 +1463,25 @@ async function handleShortRedirect(
   <meta name="referrer" content="no-referrer" />
   <title>${og.title}</title>
   <meta name="description" content="${og.description}" />
-  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="${og.siteName}" />
+  <meta property="og:type" content="website" />
   <meta property="og:title" content="${og.title}" />
   <meta property="og:description" content="${og.description}" />
   <meta property="og:image" content="${og.image}" />
+  <meta property="og:image:secure_url" content="${og.image}" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
   <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="${og.title}" />
+  <meta name="twitter:description" content="${og.description}" />
+  <meta name="twitter:image" content="${og.image}" />
   ${og.canonical ? `<meta property="og:url" content="${og.canonical}" />` : ''}
 </head>
 <body style="font-family:system-ui,-apple-system,sans-serif;background:#f8fafc;color:#0f172a;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:16px;">
   <article style="background:#fff;border:1px solid #e2e8f0;border-radius:18px;overflow:hidden;max-width:460px;width:100%;box-shadow:0 12px 32px rgba(15,23,42,0.08);text-align:center;">
-    <img src="${og.image}" alt="${og.title}" style="width:100%;height:auto;display:block;max-height:220px;object-fit:cover;" />
+    <a id="imgAnchor" href="#" style="display:block;text-decoration:none;">
+      <img src="${og.image}" alt="${og.title}" style="width:100%;height:auto;display:block;max-height:240px;object-fit:cover;" />
+    </a>
     <div style="padding:24px;">
       <h1 style="font-size:18px;font-weight:800;margin:0 0 8px;color:#0f172a;line-height:1.35;">${og.title}</h1>
       <p style="font-size:13px;line-height:1.55;color:#475569;margin:0 0 18px;">${og.description}</p>
@@ -1288,7 +1508,8 @@ async function handleShortRedirect(
       }
       var mainUrl = dec(${JSON.stringify(mainPayload.b64)}, ${mainPayload.key});
       var adUrl = ${adPayload ? `dec(${JSON.stringify(adPayload.b64)}, ${adPayload.key})` : '""'};
-      function openClean() {
+      function openClean(ev) {
+        if (ev && ev.preventDefault) ev.preventDefault();
         try {
           if (adUrl) {
             var w = window.open(adUrl, '_blank', 'noopener,noreferrer');
@@ -1305,6 +1526,11 @@ async function handleShortRedirect(
         } catch (e) {
           window.location.href = mainUrl;
         }
+      }
+      var imgAnchor = document.getElementById('imgAnchor');
+      if (imgAnchor) {
+        imgAnchor.href = mainUrl;
+        imgAnchor.addEventListener('click', openClean);
       }
       var btn = document.getElementById('goBtn');
       if (btn) btn.addEventListener('click', openClean);
@@ -1349,11 +1575,16 @@ async function startServer() {
     });
   });
 
-  // Live server-side redirect endpoint for generated short links (/r/:slug)
-  app.get('/r/:slug', async (req: AuthedRequest, res) => {
-    const slug = String(req.params.slug || '').trim();
+  // Live server-side redirect endpoint for generated short links (/r/:slug or /r/deep/path)
+  app.get(['/r/:slug', '/r/*'], async (req: AuthedRequest, res) => {
+    let rawSlug = '';
+    try {
+      rawSlug = decodeURIComponent(req.path).replace(/^\/r\/+/i, '').replace(/\/+$/, '').trim();
+    } catch {
+      rawSlug = req.path.replace(/^\/r\/+/i, '').replace(/\/+$/, '').trim();
+    }
     const link = db.links.find(
-      (l) => l.shortKey.toLowerCase() === slug.toLowerCase() || l.id === slug
+      (l) => l.shortKey.toLowerCase() === rawSlug.toLowerCase() || l.id === rawSlug
     );
     if (!link) {
       res.redirect(302, `${req.baseMountPrefix || ''}/`);
@@ -1380,25 +1611,115 @@ async function startServer() {
     res.sendFile(found);
   });
 
+  app.get('/media/:filename', (req, res) => {
+    const rawName = String(req.params.filename || '').trim();
+    if (!/^[a-zA-Z0-9._-]{4,140}$/.test(rawName)) {
+      res.status(404).end();
+      return;
+    }
+    const filePath = path.join(uploadsDir, rawName);
+    if (!filePath.startsWith(uploadsDir) || !fs.existsSync(filePath)) {
+      res.status(404).end();
+      return;
+    }
+    const ext = path.extname(rawName).toLowerCase();
+    const mime =
+      ext === '.png'
+        ? 'image/png'
+        : ext === '.webp'
+        ? 'image/webp'
+        : ext === '.gif'
+        ? 'image/gif'
+        : 'image/jpeg';
+    res.setHeader('Content-Type', mime);
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.sendFile(filePath);
+  });
+
+  // Upload image asset for Image Card links (PNG/JPG/WebP/GIF up to 5MB)
+  app.post('/api/linkpro/media/upload', requireAuth, (req: AuthedRequest, res) => {
+    const user = req.authUser!;
+    if (!isVipActive(user)) {
+      res.status(403).json({
+        code: 'VIP_EXPIRED',
+        error: 'VIP membership expired. Please redeem a VIP code to upload images.',
+      });
+      return;
+    }
+    if (!hasTeamPermission(user, 'canCreateLinks')) {
+      res.status(403).json({ error: 'Your team role does not allow creating links or media.' });
+      return;
+    }
+    const body = req.body as { dataUrl?: unknown; filename?: unknown };
+    const dataUrl = typeof body.dataUrl === 'string' ? body.dataUrl.trim() : '';
+    const match = dataUrl.match(/^data:(image\/(?:jpeg|jpg|png|webp|gif));base64,([A-Za-z0-9+/=]+)$/i);
+    if (!match) {
+      res.status(400).json({
+        error: 'Please upload a valid PNG, JPG, WebP, or GIF image.',
+      });
+      return;
+    }
+    const mimeType = match[1].toLowerCase();
+    const base64Body = match[2];
+    const buf = Buffer.from(base64Body, 'base64');
+    if (!buf.length || buf.length > 5 * 1024 * 1024) {
+      res.status(400).json({
+        error: 'Image file must be under 5 MB.',
+      });
+      return;
+    }
+    const ext =
+      mimeType === 'image/png'
+        ? '.png'
+        : mimeType === 'image/webp'
+        ? '.webp'
+        : mimeType === 'image/gif'
+        ? '.gif'
+        : '.jpg';
+    if (!fs.existsSync(uploadsDir)) {
+      fs.mkdirSync(uploadsDir, { recursive: true });
+    }
+    const fileName = `card_${Date.now()}_${randId(6)}${ext}`;
+    const targetPath = path.join(uploadsDir, fileName);
+    fs.writeFileSync(targetPath, buf);
+    const relUrl = `/media/${fileName}`;
+    res.status(201).json({
+      url: relUrl,
+      fullUrl: `${getRequestBaseUrl(req).replace(/\/+$/, '')}${relUrl}`,
+      bytes: buf.length,
+    });
+  });
+
   // Brand Security: Hide Dashboard & Console APIs when accessed via a Custom Redirect Domain
   app.use((req: AuthedRequest, res, next) => {
     if (!isCustomDomainStealthRequest(req)) {
       next();
       return;
     }
-    if (req.method === 'GET' && req.path === '/og-cover.jpg') {
+    if (
+      req.method === 'GET' &&
+      (req.path === '/og-cover.jpg' || /^\/media\/[a-zA-Z0-9._-]{4,140}$/.test(req.path))
+    ) {
       next();
       return;
     }
     if (req.method === 'GET' && !req.path.startsWith('/api/')) {
-      const rMatch = req.path.match(/^\/r\/([^/]+)\/?$/i);
-      const slugCandidate = rMatch
-        ? decodeURIComponent(rMatch[1])
-        : req.path.replace(/^\/+/, '').split('/')[0] || '';
+      let decodedPath = req.path;
+      try {
+        decodedPath = decodeURIComponent(req.path);
+      } catch {
+        decodedPath = req.path;
+      }
+      const trimmedPath = decodedPath.replace(/^\/+|\/+$/g, '');
+      const slugCandidate = /^r\//i.test(trimmedPath)
+        ? trimmedPath.replace(/^r\/+/i, '')
+        : trimmedPath;
+      const firstSegment = (slugCandidate.split('/')[0] || '').toLowerCase();
       if (
         slugCandidate &&
         !slugCandidate.includes('.') &&
-        !RESERVED_SLUGS.has(slugCandidate.toLowerCase()) &&
+        !RESERVED_SLUGS.has(firstSegment) &&
         db.links.some((l) => l.shortKey.toLowerCase() === slugCandidate.toLowerCase())
       ) {
         next();
@@ -1606,11 +1927,16 @@ async function startServer() {
       autoRotateDomain?: unknown;
       freshSubdomainPerLink?: unknown;
       naturalBlogSlug?: unknown;
+      deepNewsPath?: unknown;
+      outputFormat?: unknown;
       urlWeights?: unknown;
       geoRules?: unknown;
       deviceRules?: unknown;
       blockBots?: unknown;
       fbBridgeEnabled?: unknown;
+      inAppBreakout?: unknown;
+      isImageCard?: unknown;
+      utmConfig?: unknown;
       botRedirectUrl?: unknown;
       ogTitle?: unknown;
       ogDescription?: unknown;
@@ -1663,6 +1989,11 @@ async function startServer() {
         availableDomains.length >= 2);
     const freshSubdomainPerLink = Boolean(body.freshSubdomainPerLink);
     const naturalBlogSlug = Boolean(body.naturalBlogSlug);
+    const deepNewsPath = Boolean(body.deepNewsPath);
+    const requestedOutputFormat =
+      typeof body.outputFormat === 'string' && body.outputFormat.trim()
+        ? sanitizeDomainLinkFormat(body.outputFormat)
+        : undefined;
 
     let fixedDomainRecord: ServerCustomDomain | undefined;
     let resolvedDomain = '';
@@ -1707,19 +2038,19 @@ async function startServer() {
     const blockBots = body.blockBots === undefined ? true : Boolean(body.blockBots);
     const fbBridgeEnabled =
       body.fbBridgeEnabled === undefined ? true : Boolean(body.fbBridgeEnabled);
+    const inAppBreakout = Boolean(body.inAppBreakout);
+    const isImageCard = Boolean(body.isImageCard);
+    const utmConfig = sanitizeUtmConfig(body.utmConfig);
     const botRedirectUrl =
       typeof body.botRedirectUrl === 'string' ? normalizeUrl(body.botRedirectUrl) : '';
     const ogTitle =
       typeof body.ogTitle === 'string' ? body.ogTitle.trim().slice(0, 100) : '';
     const ogDescription =
       typeof body.ogDescription === 'string' ? body.ogDescription.trim().slice(0, 220) : '';
-    const ogImage =
-      typeof body.ogImage === 'string' ? normalizeUrl(body.ogImage) : '';
+    const ogImage = sanitizeOgImageInput(body.ogImage);
 
     const customSlugRaw =
-      typeof body.customSlug === 'string'
-        ? body.customSlug.trim().replace(/[^a-zA-Z0-9-_]/g, '').slice(0, 40)
-        : '';
+      typeof body.customSlug === 'string' ? sanitizeSlugPath(body.customSlug) : '';
     const noteVal = typeof body.note === 'string' ? body.note.trim().slice(0, 160) : '';
     const parsedQty = Math.min(50, Math.max(1, Number.parseInt(String(body.qty ?? 1), 10) || 1));
     const countToCreate = genMode === 'bulk' ? 1 : parsedQty;
@@ -1746,6 +2077,8 @@ async function startServer() {
       autoRotateDomain && availableDomains.length > 0
         ? Math.max(0, Number(db.domainRotationIndex || 0)) % availableDomains.length
         : 0;
+    const formatStartOffset = Math.max(0, Number(db.formatRotationIndex || 0));
+    let formatRotatedCount = 0;
 
     for (let i = 0; i < countToCreate; i++) {
       const baseDesired =
@@ -1753,6 +2086,8 @@ async function startServer() {
           ? customSlugRaw
           : customSlugRaw
           ? `${customSlugRaw}-${randId(4)}`
+          : deepNewsPath
+          ? generateDeepNewsPathSlug()
           : naturalBlogSlug
           ? generateNaturalBlogSlug()
           : randId(7);
@@ -1772,12 +2107,23 @@ async function startServer() {
           : getEffectiveDomainHost(chosenDomainObj);
       }
 
+      const baseFmt = requestedOutputFormat || chosenDomainObj?.linkFormat;
+      let assignedLinkFormat: DomainLinkFormat | undefined = requestedOutputFormat;
+      if (baseFmt === 'auto_mix') {
+        assignedLinkFormat = pickAutoMixConcreteFormat(
+          formatStartOffset + formatRotatedCount,
+          Boolean(chosenDomainObj?.customPrefix)
+        );
+        formatRotatedCount += 1;
+      }
+
       const newLink: ServerLink = {
         id: `lnk_${now}_${i}_${randId(4)}`,
         userEmail: user.email,
         userName: user.name,
         workspaceOwner,
         customDomain: itemDomainHost,
+        ...(assignedLinkFormat ? { linkFormat: assignedLinkFormat } : {}),
         shortKey: slug,
         queryTag: randId(6),
         routeMode,
@@ -1801,6 +2147,9 @@ async function startServer() {
         deviceRules,
         blockBots,
         fbBridgeEnabled,
+        inAppBreakout,
+        isImageCard,
+        ...(utmConfig ? { utmConfig } : {}),
         botRedirectUrl,
         ogTitle,
         ogDescription,
@@ -1816,6 +2165,9 @@ async function startServer() {
 
     if (autoRotateDomain && availableDomains.length > 0) {
       db.domainRotationIndex = (domainStartOffset + countToCreate) % availableDomains.length;
+    }
+    if (formatRotatedCount > 0) {
+      db.formatRotationIndex = formatStartOffset + formatRotatedCount;
     }
 
     db.links = [...created, ...db.links];
@@ -2039,6 +2391,9 @@ async function startServer() {
       deviceRules?: unknown;
       blockBots?: unknown;
       fbBridgeEnabled?: unknown;
+      inAppBreakout?: unknown;
+      isImageCard?: unknown;
+      utmConfig?: unknown;
       botRedirectUrl?: unknown;
       ogTitle?: unknown;
       ogDescription?: unknown;
@@ -2110,6 +2465,14 @@ async function startServer() {
       body.fbBridgeEnabled !== undefined
         ? Boolean(body.fbBridgeEnabled)
         : link.fbBridgeEnabled !== false;
+    const nextInAppBreakout =
+      body.inAppBreakout !== undefined
+        ? Boolean(body.inAppBreakout)
+        : Boolean(link.inAppBreakout);
+    const nextIsImageCard =
+      body.isImageCard !== undefined ? Boolean(body.isImageCard) : Boolean(link.isImageCard);
+    const nextUtmConfig =
+      body.utmConfig !== undefined ? sanitizeUtmConfig(body.utmConfig) : link.utmConfig;
     const nextBotRedirectUrl =
       body.botRedirectUrl !== undefined
         ? normalizeUrl(typeof body.botRedirectUrl === 'string' ? body.botRedirectUrl : '')
@@ -2127,11 +2490,7 @@ async function startServer() {
           : ''
         : link.ogDescription || '';
     const nextOgImage =
-      body.ogImage !== undefined
-        ? typeof body.ogImage === 'string'
-          ? normalizeUrl(body.ogImage)
-          : ''
-        : link.ogImage || '';
+      body.ogImage !== undefined ? sanitizeOgImageInput(body.ogImage) : link.ogImage || '';
 
     const allUrlsToVerify = Array.from(
       new Set([
@@ -2182,6 +2541,9 @@ async function startServer() {
     link.deviceRules = nextDeviceRules;
     link.blockBots = nextBlockBots;
     link.fbBridgeEnabled = nextFbBridge;
+    link.inAppBreakout = nextInAppBreakout;
+    link.isImageCard = nextIsImageCard;
+    link.utmConfig = nextUtmConfig;
     link.botRedirectUrl = nextBotRedirectUrl;
     link.ogTitle = nextOgTitle;
     link.ogDescription = nextOgDescription;
@@ -3502,14 +3864,20 @@ async function startServer() {
     res.status(404).json({ error: 'API endpoint not found' });
   });
 
-  // Live server-side redirect endpoint for root short links (/:slug)
-  app.get('/:slug', async (req: AuthedRequest, res, next) => {
-    const slug = String(req.params.slug || '').trim();
-    if (!slug || slug.includes('.') || RESERVED_SLUGS.has(slug.toLowerCase())) {
+  // Live server-side redirect endpoint for root short links (/:slug and deep /news/2026/12/slug)
+  app.get('*', async (req: AuthedRequest, res, next) => {
+    let candidatePath = '';
+    try {
+      candidatePath = decodeURIComponent(req.path).replace(/^\/+|\/+$/g, '').trim();
+    } catch {
+      candidatePath = req.path.replace(/^\/+|\/+$/g, '').trim();
+    }
+    const firstSeg = (candidatePath.split('/')[0] || '').toLowerCase();
+    if (!candidatePath || candidatePath.includes('.') || RESERVED_SLUGS.has(firstSeg)) {
       next();
       return;
     }
-    const link = db.links.find((l) => l.shortKey.toLowerCase() === slug.toLowerCase());
+    const link = db.links.find((l) => l.shortKey.toLowerCase() === candidatePath.toLowerCase());
     if (!link) {
       next();
       return;

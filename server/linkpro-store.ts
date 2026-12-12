@@ -35,7 +35,14 @@ export interface ServerUser {
   teamPermissions?: TeamPermissions;
 }
 
-export type DomainLinkFormat = 'direct' | 'search_app' | 'google_translate' | 'custom';
+export type DomainLinkFormat =
+  | 'direct'
+  | 'search_app'
+  | 'google_translate'
+  | 'google_translate_auto'
+  | 'google_url'
+  | 'auto_mix'
+  | 'custom';
 
 export interface ServerCustomDomain {
   id: string;
@@ -80,6 +87,15 @@ export interface GeoRedirectRule {
 
 export type DeviceRedirectRules = Partial<Record<DeviceTarget, string>>;
 
+export interface UtmConfig {
+  enabled: boolean;
+  utmSource?: string;
+  utmMedium?: string;
+  utmCampaign?: string;
+  utmContent?: string;
+  utmTerm?: string;
+}
+
 export interface ServerHitLog {
   id: string;
   linkId: string;
@@ -94,6 +110,8 @@ export interface ServerHitLog {
   routeDetail?: string;
   adTriggered: boolean;
   failoverUsed: boolean;
+  inAppBreakoutUsed?: boolean;
+  utmApplied?: boolean;
   brokenUrlsFound?: string[];
   timestamp: number;
 }
@@ -104,6 +122,7 @@ export interface ServerLink {
   userName: string;
   workspaceOwner?: string;
   customDomain?: string;
+  linkFormat?: DomainLinkFormat;
   shortKey: string;
   queryTag?: string;
   routeMode: RouteMode;
@@ -131,6 +150,9 @@ export interface ServerLink {
   deviceRules?: DeviceRedirectRules;
   blockBots?: boolean;
   fbBridgeEnabled?: boolean;
+  inAppBreakout?: boolean;
+  isImageCard?: boolean;
+  utmConfig?: UtmConfig;
   botRedirectUrl?: string;
   ogTitle?: string;
   ogDescription?: string;
@@ -216,6 +238,7 @@ export interface LinkProDatabase {
   brandSecurity: ServerBrandSecurityConfig;
   domainAutoConnect: ServerDomainAutoConnectConfig;
   domainRotationIndex?: number;
+  formatRotationIndex?: number;
   recentHits: ServerHitLog[];
 }
 
@@ -277,6 +300,10 @@ function resolveAppRoot(): string {
 }
 
 export const appRoot = resolveAppRoot();
+
+export const uploadsDir = process.env.LINKPRO_UPLOADS_DIR
+  ? path.resolve(process.env.LINKPRO_UPLOADS_DIR)
+  : path.join(appRoot, 'data', 'uploads');
 
 const dbFilePath = process.env.LINKPRO_DB_PATH
   ? path.resolve(process.env.LINKPRO_DB_PATH)
@@ -408,6 +435,90 @@ export function sanitizeUrlWeights(input: unknown, pool: string[]): Record<strin
   return out;
 }
 
+export function sanitizeOgImageInput(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (/^\/media\/[a-zA-Z0-9._-]{4,140}$/.test(trimmed)) {
+    return trimmed;
+  }
+  return normalizeUrl(trimmed);
+}
+
+export function sanitizeUtmConfig(input: unknown): UtmConfig | undefined {
+  if (!input || typeof input !== 'object') return undefined;
+  const obj = input as Record<string, unknown>;
+  const enabled = Boolean(obj.enabled);
+  const cleanField = (val: unknown) =>
+    typeof val === 'string' ? val.trim().slice(0, 80) : '';
+  const utmSource = cleanField(obj.utmSource);
+  const utmMedium = cleanField(obj.utmMedium);
+  const utmCampaign = cleanField(obj.utmCampaign);
+  const utmContent = cleanField(obj.utmContent);
+  const utmTerm = cleanField(obj.utmTerm);
+  if (!enabled && !utmSource && !utmMedium && !utmCampaign && !utmContent && !utmTerm) {
+    return undefined;
+  }
+  return {
+    enabled,
+    utmSource,
+    utmMedium,
+    utmCampaign,
+    utmContent,
+    utmTerm,
+  };
+}
+
+export function applyUtmParams(
+  targetUrl: string,
+  utm: UtmConfig | undefined,
+  ctx: {
+    slug: string;
+    campaign: string;
+    country: string;
+    device: string;
+    os: string;
+    browser: string;
+    domain: string;
+  }
+): { url: string; applied: boolean } {
+  if (!utm?.enabled || !targetUrl) {
+    return { url: targetUrl, applied: false };
+  }
+  const replaceMacros = (val: string) =>
+    val
+      .replace(/\{slug\}/gi, ctx.slug || '')
+      .replace(/\{campaign\}/gi, ctx.campaign || 'general')
+      .replace(/\{country\}/gi, ctx.country || 'XX')
+      .replace(/\{device\}/gi, ctx.device || 'desktop')
+      .replace(/\{os\}/gi, ctx.os || 'desktop')
+      .replace(/\{browser\}/gi, (ctx.browser || 'other').toLowerCase())
+      .replace(/\{domain\}/gi, ctx.domain || '');
+
+  try {
+    const parsed = new URL(targetUrl);
+    let changed = false;
+    const pairs: Array<[string, string | undefined]> = [
+      ['utm_source', utm.utmSource],
+      ['utm_medium', utm.utmMedium],
+      ['utm_campaign', utm.utmCampaign],
+      ['utm_content', utm.utmContent],
+      ['utm_term', utm.utmTerm],
+    ];
+    for (const [paramKey, rawVal] of pairs) {
+      if (!rawVal || !rawVal.trim()) continue;
+      const expanded = replaceMacros(rawVal.trim());
+      if (expanded) {
+        parsed.searchParams.set(paramKey, expanded);
+        changed = true;
+      }
+    }
+    return { url: parsed.toString(), applied: changed };
+  } catch {
+    return { url: targetUrl, applied: false };
+  }
+}
+
 export function normalizeCustomDomain(raw: string | null | undefined): string {
   let val = (raw || '').trim().toLowerCase();
   if (!val) return '';
@@ -437,6 +548,9 @@ export function sanitizeDomainLinkFormat(raw: unknown): DomainLinkFormat {
     raw === 'direct' ||
     raw === 'search_app' ||
     raw === 'google_translate' ||
+    raw === 'google_translate_auto' ||
+    raw === 'google_url' ||
+    raw === 'auto_mix' ||
     raw === 'custom'
   ) {
     return raw;
@@ -457,6 +571,14 @@ export function sanitizeCustomPrefix(raw: unknown): string {
   return trimmed;
 }
 
+export function encodeShortKeyPath(shortKey: string): string {
+  return (shortKey || '')
+    .split('/')
+    .filter(Boolean)
+    .map((seg) => encodeURIComponent(seg))
+    .join('/');
+}
+
 export function deriveDeterministicTag(seed: string): string {
   const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
   const digest = crypto.createHash('sha256').update(seed || 'linkpro').digest();
@@ -465,6 +587,27 @@ export function deriveDeterministicTag(seed: string): string {
     out += chars.charAt(digest[i] % chars.length);
   }
   return out;
+}
+
+export function pickAutoMixConcreteFormat(
+  indexOrSeed: number | string,
+  hasCustomPrefix = false
+): Exclude<DomainLinkFormat, 'auto_mix'> {
+  const pool: Array<Exclude<DomainLinkFormat, 'auto_mix'>> = [
+    'google_translate_auto',
+    'search_app',
+    'google_translate',
+    'google_url',
+    'direct',
+  ];
+  if (hasCustomPrefix) {
+    pool.push('custom');
+  }
+  if (typeof indexOrSeed === 'number' && Number.isFinite(indexOrSeed)) {
+    return pool[Math.abs(Math.trunc(indexOrSeed)) % pool.length];
+  }
+  const digest = crypto.createHash('sha256').update(String(indexOrSeed || 'mix')).digest();
+  return pool[digest[0] % pool.length];
 }
 
 export function parseDomainSubmission(
@@ -481,7 +624,10 @@ export function parseDomainSubmission(
   const raw = (rawInput || '').trim();
   const baseFormat = fallbackFormat || 'search_app';
   const basePrefix = sanitizeCustomPrefix(fallbackCustomPrefix);
-  const baseTag = fallbackAppendQueryTag === undefined ? baseFormat !== 'direct' : Boolean(fallbackAppendQueryTag);
+  const baseTag =
+    fallbackAppendQueryTag === undefined
+      ? baseFormat !== 'direct'
+      : Boolean(fallbackAppendQueryTag);
 
   if (!raw) {
     return { domain: '', linkFormat: baseFormat, customPrefix: basePrefix, appendQueryTag: baseTag };
@@ -493,19 +639,28 @@ export function parseDomainSubmission(
   let targetForHost = raw;
 
   const translateMatch = raw.match(
+    /^https?:\/\/translate\.google\.com\/translate\?([^#\s]*)/i
+  );
+  const translateUrlParamMatch = raw.match(
     /^https?:\/\/translate\.google\.com\/translate\?(?:[^#]*?&)?u=([^#\s]+)/i
   );
   const searchAppMatch = raw.match(
     /^https?:\/\/search\.app\/\?(?:[^#]*?&)?link=([^#\s]+)/i
   );
+  const googleUrlMatch = raw.match(
+    /^https?:\/\/(?:www\.)?google\.com\/url\?(?:[^#]*?&)?(?:q|url)=([^#\s&]+)/i
+  );
 
-  if (translateMatch?.[1]) {
-    detectedFormat = 'google_translate';
+  if (translateUrlParamMatch?.[1]) {
+    const queryPart = translateMatch?.[1] || '';
+    detectedFormat = /(?:^|&)sl=auto(?:&|$)/i.test(queryPart)
+      ? 'google_translate_auto'
+      : 'google_translate';
     detectedPrefix = '';
     try {
-      targetForHost = decodeURIComponent(translateMatch[1]);
+      targetForHost = decodeURIComponent(translateUrlParamMatch[1]);
     } catch {
-      targetForHost = translateMatch[1];
+      targetForHost = translateUrlParamMatch[1];
     }
     if (/[?&][A-Za-z0-9]{4,10}(?:&|$)/.test(targetForHost)) {
       detectedTag = true;
@@ -517,6 +672,17 @@ export function parseDomainSubmission(
       targetForHost = decodeURIComponent(searchAppMatch[1]);
     } catch {
       targetForHost = searchAppMatch[1];
+    }
+    if (/[?&][A-Za-z0-9]{4,10}(?:&|$)/.test(targetForHost)) {
+      detectedTag = true;
+    }
+  } else if (googleUrlMatch?.[1]) {
+    detectedFormat = 'google_url';
+    detectedPrefix = '';
+    try {
+      targetForHost = decodeURIComponent(googleUrlMatch[1]);
+    } catch {
+      targetForHost = googleUrlMatch[1];
     }
     if (/[?&][A-Za-z0-9]{4,10}(?:&|$)/.test(targetForHost)) {
       detectedTag = true;
@@ -546,18 +712,29 @@ export function buildFormattedShortUrl(
       ? `${directShortUrl}${directShortUrl.includes('?') ? '&' : '?'}${cleanTag}`
       : directShortUrl;
 
-  if (format === 'direct') {
+  const resolvedFormat =
+    format === 'auto_mix'
+      ? pickAutoMixConcreteFormat(shortKey || taggedDirectUrl, Boolean(customPrefix))
+      : format;
+
+  if (resolvedFormat === 'direct') {
     return taggedDirectUrl;
   }
-  if (format === 'google_translate') {
+  if (resolvedFormat === 'google_translate') {
     return `https://translate.google.com/translate?u=${taggedDirectUrl}`;
   }
-  if (format === 'custom' && customPrefix) {
+  if (resolvedFormat === 'google_translate_auto') {
+    return `https://translate.google.com/translate?sl=auto&tl=en&hl=en&u=${taggedDirectUrl}`;
+  }
+  if (resolvedFormat === 'google_url') {
+    return `https://www.google.com/url?q=${taggedDirectUrl}`;
+  }
+  if (resolvedFormat === 'custom' && customPrefix) {
     const prefix = sanitizeCustomPrefix(customPrefix);
     if (prefix.includes('{url}') || prefix.includes('{slug}') || prefix.includes('{tag}')) {
       return prefix
         .replace(/\{url\}/g, taggedDirectUrl)
-        .replace(/\{slug\}/g, encodeURIComponent(shortKey))
+        .replace(/\{slug\}/g, encodeShortKeyPath(shortKey))
         .replace(/\{tag\}/g, cleanTag);
     }
     if (prefix.includes('?') && appendQueryTag && cleanTag) {
@@ -650,6 +827,15 @@ export function generateNaturalBlogSlug(): string {
   const t = topics[crypto.randomInt(0, topics.length)];
   const suffix = randId(4).toLowerCase();
   return `${p}-${t}-${suffix}`;
+}
+
+export function generateDeepNewsPathSlug(): string {
+  const sections = ['news', 'article', 'blog', 'post', 'stories', 'digest'];
+  const sec = sections[crypto.randomInt(0, sections.length)];
+  const now = new Date();
+  const yr = String(now.getUTCFullYear());
+  const mo = String(now.getUTCMonth() + 1).padStart(2, '0');
+  return `${sec}/${yr}/${mo}/${generateNaturalBlogSlug()}`;
 }
 
 export function allocateFreshLinkSubdomainHost(d: ServerCustomDomain): string {
@@ -1397,19 +1583,25 @@ export function serializeLinkForClient(l: ServerLink, baseUrl: string) {
     : globalDefault;
 
   const cleanBase = cleanDomain ? `https://${cleanDomain}` : baseUrl.replace(/\/+$/, '');
-  const directShortUrl = `${cleanBase}/${encodeURIComponent(l.shortKey)}`;
+  const directShortUrl = `${cleanBase}/${encodeShortKeyPath(l.shortKey)}`;
 
   const queryTag =
     (typeof l.queryTag === 'string' && l.queryTag.trim()) ||
     deriveDeterministicTag(`${l.id || ''}:${l.shortKey}`);
-  const domainFormat: DomainLinkFormat = matchedDomainRecord?.linkFormat
+  const configuredFormat: DomainLinkFormat = l.linkFormat
+    ? sanitizeDomainLinkFormat(l.linkFormat)
+    : matchedDomainRecord?.linkFormat
     ? sanitizeDomainLinkFormat(matchedDomainRecord.linkFormat)
     : 'search_app';
+  const customPrefix = matchedDomainRecord?.customPrefix || '';
+  const domainFormat: DomainLinkFormat =
+    configuredFormat === 'auto_mix'
+      ? pickAutoMixConcreteFormat(`${l.id || ''}:${l.shortKey}`, Boolean(customPrefix))
+      : configuredFormat;
   const appendQueryTag =
     matchedDomainRecord?.appendQueryTag !== undefined
       ? Boolean(matchedDomainRecord.appendQueryTag)
       : domainFormat !== 'direct';
-  const customPrefix = matchedDomainRecord?.customPrefix || '';
 
   const taggedForWrapper = appendQueryTag
     ? `${directShortUrl}?${queryTag}`
@@ -1432,6 +1624,8 @@ export function serializeLinkForClient(l: ServerLink, baseUrl: string) {
     directUrl: directShortUrl,
     searchAppUrl: `https://search.app/?link=${taggedForWrapper}`,
     translateUrl: `https://translate.google.com/translate?u=${taggedForWrapper}`,
+    translateAutoUrl: `https://translate.google.com/translate?sl=auto&tl=en&hl=en&u=${taggedForWrapper}`,
+    googleUrl: `https://www.google.com/url?q=${taggedForWrapper}`,
     shortUrl: formattedShortUrl,
   };
 }

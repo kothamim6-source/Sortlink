@@ -1,6 +1,6 @@
 export type AuthMode = 'login' | 'register';
 export type GeneratorMode = 'single' | 'bulk';
-export type LinkProTab = 'generator' | 'team' | 'plans' | 'admin';
+export type LinkProTab = 'generator' | 'image_card' | 'team' | 'plans' | 'admin';
 export type RouteMode = 'live_redirect' | 'live_redirect_tag';
 export type LinkFilter = 'ALL' | 'ROTATING' | 'HIGH' | 'BROKEN';
 
@@ -13,7 +13,14 @@ export interface TeamPermissions {
   canManageDomains: boolean;
 }
 
-export type DomainLinkFormat = 'direct' | 'search_app' | 'google_translate' | 'custom';
+export type DomainLinkFormat =
+  | 'direct'
+  | 'search_app'
+  | 'google_translate'
+  | 'google_translate_auto'
+  | 'google_url'
+  | 'auto_mix'
+  | 'custom';
 
 export interface LinkProCustomDomain {
   id: string;
@@ -78,6 +85,15 @@ export interface GeoRedirectRule {
 
 export type DeviceRedirectRules = Partial<Record<DeviceTarget, string>>;
 
+export interface UtmConfig {
+  enabled: boolean;
+  utmSource: string;
+  utmMedium: string;
+  utmCampaign: string;
+  utmContent: string;
+  utmTerm: string;
+}
+
 export interface LinkProHitLog {
   id: string;
   linkId: string;
@@ -92,6 +108,8 @@ export interface LinkProHitLog {
   routeDetail?: string;
   adTriggered: boolean;
   failoverUsed: boolean;
+  inAppBreakoutUsed?: boolean;
+  utmApplied?: boolean;
   brokenUrlsFound?: string[];
   timestamp: number;
 }
@@ -102,10 +120,13 @@ export interface LinkProLink {
   userName: string;
   workspaceOwner?: string;
   customDomain?: string;
+  linkFormat?: DomainLinkFormat;
   domainFormat?: DomainLinkFormat;
   directUrl?: string;
   searchAppUrl?: string;
   translateUrl?: string;
+  translateAutoUrl?: string;
+  googleUrl?: string;
   shortKey: string;
   queryTag?: string;
   routeMode: RouteMode;
@@ -130,6 +151,9 @@ export interface LinkProLink {
   deviceRules?: DeviceRedirectRules;
   blockBots?: boolean;
   fbBridgeEnabled?: boolean;
+  inAppBreakout?: boolean;
+  isImageCard?: boolean;
+  utmConfig?: UtmConfig;
   botRedirectUrl?: string;
   ogTitle?: string;
   ogDescription?: string;

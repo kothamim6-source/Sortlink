@@ -1,48 +1,119 @@
-import React, { useState } from 'react';
+import {
+  AlertTriangle,
+  Globe,
+  Image as ImageIcon,
+  Monitor,
+  Plus,
+  Shield,
+  Smartphone,
+  Tag,
+  Trash2,
+  UploadCloud,
+} from 'lucide-react';
+import React, { useRef, useState } from 'react';
 import type {
   DeviceRedirectRules,
   GeoRedirectRule,
   UrlHealthStatus,
+  UtmConfig,
 } from '../../linkpro/types';
 
+export const DEFAULT_UTM_CONFIG: UtmConfig = {
+  enabled: false,
+  utmSource: 'facebook',
+  utmMedium: 'social',
+  utmCampaign: '{campaign}',
+  utmContent: '{slug}_{os}',
+  utmTerm: '',
+};
+
+const UTM_PRESETS: Array<{
+  label: string;
+  source: string;
+  medium: string;
+  campaign: string;
+  content: string;
+}> = [
+  {
+    label: 'Facebook Ads',
+    source: 'facebook',
+    medium: 'cpc',
+    campaign: '{campaign}',
+    content: '{slug}_{os}',
+  },
+  {
+    label: 'TikTok',
+    source: 'tiktok',
+    medium: 'social',
+    campaign: '{campaign}',
+    content: '{country}_{device}',
+  },
+  {
+    label: 'Instagram',
+    source: 'instagram',
+    medium: 'story',
+    campaign: '{campaign}',
+    content: '{slug}_{os}',
+  },
+  {
+    label: 'WhatsApp / TG',
+    source: 'whatsapp',
+    medium: 'share',
+    campaign: '{campaign}',
+    content: '{country}',
+  },
+  {
+    label: 'Google',
+    source: 'google',
+    medium: 'cpc',
+    campaign: '{campaign}',
+    content: '{slug}_{country}',
+  },
+];
+
+const UTM_MACROS = [
+  '{slug}',
+  '{campaign}',
+  '{country}',
+  '{device}',
+  '{os}',
+  '{browser}',
+  '{domain}',
+] as const;
+
 export const POPULAR_COUNTRIES: { code: string; label: string }[] = [
-  { code: 'BD', label: '🇧🇩 Bangladesh (BD)' },
-  { code: 'US', label: '🇺🇸 United States (US)' },
-  { code: 'GB', label: '🇬🇧 United Kingdom (GB)' },
-  { code: 'IN', label: '🇮🇳 India (IN)' },
-  { code: 'PK', label: '🇵🇰 Pakistan (PK)' },
-  { code: 'CA', label: '🇨🇦 Canada (CA)' },
-  { code: 'AU', label: '🇦🇺 Australia (AU)' },
-  { code: 'DE', label: '🇩🇪 Germany (DE)' },
-  { code: 'AE', label: '🇦🇪 UAE (AE)' },
-  { code: 'SA', label: '🇸🇦 Saudi Arabia (SA)' },
-  { code: 'MY', label: '🇲🇾 Malaysia (MY)' },
-  { code: 'SG', label: '🇸🇬 Singapore (SG)' },
-  { code: 'FR', label: '🇫🇷 France (FR)' },
-  { code: 'IT', label: '🇮🇹 Italy (IT)' },
-  { code: 'ES', label: '🇪🇸 Spain (ES)' },
-  { code: 'NL', label: '🇳🇱 Netherlands (NL)' },
-  { code: 'ID', label: '🇮🇩 Indonesia (ID)' },
-  { code: 'PH', label: '🇵🇭 Philippines (PH)' },
-  { code: 'VN', label: '🇻🇳 Vietnam (VN)' },
-  { code: 'TH', label: '🇹🇭 Thailand (TH)' },
-  { code: 'JP', label: '🇯🇵 Japan (JP)' },
-  { code: 'KR', label: '🇰🇷 South Korea (KR)' },
-  { code: 'BR', label: '🇧🇷 Brazil (BR)' },
-  { code: 'TR', label: '🇹🇷 Turkey (TR)' },
-  { code: 'NG', label: '🇳🇬 Nigeria (NG)' },
-  { code: 'ZA', label: '🇿🇦 South Africa (ZA)' },
+  { code: 'BD', label: 'Bangladesh (BD)' },
+  { code: 'US', label: 'United States (US)' },
+  { code: 'GB', label: 'United Kingdom (GB)' },
+  { code: 'IN', label: 'India (IN)' },
+  { code: 'PK', label: 'Pakistan (PK)' },
+  { code: 'CA', label: 'Canada (CA)' },
+  { code: 'AU', label: 'Australia (AU)' },
+  { code: 'DE', label: 'Germany (DE)' },
+  { code: 'AE', label: 'UAE (AE)' },
+  { code: 'SA', label: 'Saudi Arabia (SA)' },
+  { code: 'MY', label: 'Malaysia (MY)' },
+  { code: 'SG', label: 'Singapore (SG)' },
+  { code: 'FR', label: 'France (FR)' },
+  { code: 'IT', label: 'Italy (IT)' },
+  { code: 'ES', label: 'Spain (ES)' },
+  { code: 'NL', label: 'Netherlands (NL)' },
+  { code: 'ID', label: 'Indonesia (ID)' },
+  { code: 'PH', label: 'Philippines (PH)' },
+  { code: 'VN', label: 'Vietnam (VN)' },
+  { code: 'TH', label: 'Thailand (TH)' },
+  { code: 'JP', label: 'Japan (JP)' },
+  { code: 'KR', label: 'South Korea (KR)' },
+  { code: 'BR', label: 'Brazil (BR)' },
+  { code: 'TR', label: 'Turkey (TR)' },
+  { code: 'NG', label: 'Nigeria (NG)' },
+  { code: 'ZA', label: 'South Africa (ZA)' },
 ];
 
 export function formatCountryBadge(code: string): string {
   const found = POPULAR_COUNTRIES.find((c) => c.code === code.toUpperCase());
   if (found) return found.label;
-  const upper = code.trim().toUpperCase();
-  if (/^[A-Z]{2}$/.test(upper)) {
-    const flag = String.fromCodePoint(127397 + upper.charCodeAt(0), 127397 + upper.charCodeAt(1));
-    return `${flag} ${upper}`;
-  }
-  return upper;
+  return code.trim().toUpperCase();
 }
 
 interface TargetingRulesPanelProps {
@@ -54,6 +125,10 @@ interface TargetingRulesPanelProps {
   onChangeBlockBots: (next: boolean) => void;
   fbBridgeEnabled?: boolean;
   onChangeFbBridgeEnabled?: (next: boolean) => void;
+  inAppBreakout?: boolean;
+  onChangeInAppBreakout?: (next: boolean) => void;
+  utmConfig?: UtmConfig;
+  onChangeUtmConfig?: (next: UtmConfig) => void;
   botRedirectUrl: string;
   onChangeBotRedirectUrl: (next: string) => void;
   ogTitle?: string;
@@ -62,6 +137,7 @@ interface TargetingRulesPanelProps {
   onChangeOgDescription?: (next: string) => void;
   ogImage?: string;
   onChangeOgImage?: (next: string) => void;
+  onUploadOgImage?: (file: File) => Promise<string | null>;
   brokenUrls?: string[];
   urlHealth?: Record<string, UrlHealthStatus>;
 }
@@ -75,6 +151,10 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
   onChangeBlockBots,
   fbBridgeEnabled = true,
   onChangeFbBridgeEnabled,
+  inAppBreakout = false,
+  onChangeInAppBreakout,
+  utmConfig,
+  onChangeUtmConfig,
   botRedirectUrl,
   onChangeBotRedirectUrl,
   ogTitle = '',
@@ -83,13 +163,20 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
   onChangeOgDescription,
   ogImage = '',
   onChangeOgImage,
+  onUploadOgImage,
   brokenUrls = [],
   urlHealth = {},
 }) => {
   const [selectedCountry, setSelectedCountry] = useState('BD');
   const [customCountry, setCustomCountry] = useState('');
   const [draftGeoUrl, setDraftGeoUrl] = useState('');
+  const [uploadingOg, setUploadingOg] = useState(false);
+  const [focusedUtmField, setFocusedUtmField] = useState<
+    'utmSource' | 'utmMedium' | 'utmCampaign' | 'utmContent' | 'utmTerm'
+  >('utmContent');
+  const ogFileInputRef = useRef<HTMLInputElement | null>(null);
 
+  const activeUtm: UtmConfig = utmConfig || DEFAULT_UTM_CONFIG;
   const brokenSet = new Set(brokenUrls);
 
   const handleAddGeoRule = () => {
@@ -122,107 +209,172 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
     onChangeDeviceRules(next);
   };
 
+  const handleOgFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !onUploadOgImage || !onChangeOgImage) return;
+    setUploadingOg(true);
+    try {
+      const uploadedUrl = await onUploadOgImage(file);
+      if (uploadedUrl) {
+        onChangeOgImage(uploadedUrl);
+      }
+    } finally {
+      setUploadingOg(false);
+    }
+  };
+
+  const updateUtm = (patch: Partial<UtmConfig>) => {
+    if (!onChangeUtmConfig) return;
+    onChangeUtmConfig({ ...activeUtm, ...patch });
+  };
+
+  const insertMacroIntoUtm = (macro: string) => {
+    if (!onChangeUtmConfig) return;
+    const curVal = activeUtm[focusedUtmField] || '';
+    const sep = curVal && !curVal.endsWith('_') && !curVal.endsWith('-') ? '_' : '';
+    updateUtm({ [focusedUtmField]: `${curVal}${sep}${macro}` });
+  };
+
+  const buildUtmPreviewQuery = () => {
+    const sample: Record<string, string> = {
+      '{slug}': 'news-a8k2',
+      '{campaign}': 'summer',
+      '{country}': 'BD',
+      '{device}': 'mobile',
+      '{os}': 'android',
+      '{browser}': 'chrome',
+      '{domain}': 'go.example.com',
+    };
+    const sub = (val: string) => {
+      let out = (val || '').trim();
+      for (const [k, v] of Object.entries(sample)) {
+        out = out.split(k).join(v);
+      }
+      return out;
+    };
+    const p = new URLSearchParams();
+    if (activeUtm.utmSource.trim()) p.set('utm_source', sub(activeUtm.utmSource));
+    if (activeUtm.utmMedium.trim()) p.set('utm_medium', sub(activeUtm.utmMedium));
+    if (activeUtm.utmCampaign.trim()) p.set('utm_campaign', sub(activeUtm.utmCampaign));
+    if (activeUtm.utmContent.trim()) p.set('utm_content', sub(activeUtm.utmContent));
+    if (activeUtm.utmTerm.trim()) p.set('utm_term', sub(activeUtm.utmTerm));
+    const qs = p.toString();
+    return qs ? `https://your-offer.com/?${qs}` : 'https://your-offer.com/';
+  };
+
   const isUrlBroken = (val?: string) => Boolean(val && brokenSet.has(val.trim()));
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3.5">
       {/* 1. GEO-TARGETING RULES */}
-      <div className="rounded-2xl border border-[#c7d2fe] bg-gradient-to-br from-[#eef2ff]/70 via-white to-[#f5f3ff]/70 p-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-          <div>
-            <div className="text-xs font-black text-[#3730a3]">
-              🌍 Country Geo-Targeting Rules (Priority 1)
+      <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <div className="w-7 h-7 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-700 shrink-0 mt-0.5">
+              <Globe className="w-4 h-4" />
             </div>
-            <div className="text-[11px] text-[#475569]">
-              Send visitors from a specific country to a dedicated URL (falls back to pool if broken).
+            <div>
+              <div className="text-xs font-semibold text-slate-900">
+                Country Geo-Targeting (Priority 1)
+              </div>
+              <div className="text-[11.5px] text-slate-500 mt-0.5">
+                Route visitors from specific countries to dedicated URLs (falls back to main pool if unreachable).
+              </div>
             </div>
           </div>
-          <span className="px-2 py-0.5 rounded-md bg-[#e0e7ff] text-[#3730a3] text-[10px] font-extrabold">
-            {geoRules.length} Country Rule(s)
+          <span className="text-[11px] font-semibold text-slate-600 tabular-nums shrink-0">
+            {geoRules.length} rule{geoRules.length === 1 ? '' : 's'}
           </span>
         </div>
 
-        <div className="flex flex-wrap gap-2 items-center mb-2.5">
-          <select
-            value={selectedCountry}
-            onChange={(e) => setSelectedCountry(e.target.value)}
-            className="px-3 py-2 border border-[#c7d2fe] rounded-xl text-xs font-bold bg-white text-[#0f172a] outline-none focus:border-[#4f46e5]"
-          >
-            {POPULAR_COUNTRIES.map((c) => (
-              <option key={c.code} value={c.code}>
-                {c.label}
-              </option>
-            ))}
-            <option value="CUSTOM">🌐 Custom 2-Letter Code...</option>
-          </select>
+        <div className="flex flex-col sm:flex-row gap-2">
+          <div className="flex gap-2">
+            <select
+              value={selectedCountry}
+              onChange={(e) => setSelectedCountry(e.target.value)}
+              className="flex-1 sm:flex-none px-3 py-2 border border-slate-200 rounded-xl text-xs font-medium bg-white text-slate-900 outline-none focus:border-indigo-500"
+            >
+              {POPULAR_COUNTRIES.map((c) => (
+                <option key={c.code} value={c.code}>
+                  {c.label}
+                </option>
+              ))}
+              <option value="CUSTOM">Custom 2-Letter Code...</option>
+            </select>
 
-          {selectedCountry === 'CUSTOM' && (
+            {selectedCountry === 'CUSTOM' && (
+              <input
+                type="text"
+                maxLength={2}
+                value={customCountry}
+                onChange={(e) => setCustomCountry(e.target.value.toUpperCase())}
+                placeholder="MX"
+                className="w-20 px-2.5 py-2 border border-slate-200 rounded-xl text-xs font-mono-code font-semibold uppercase bg-white text-slate-900 outline-none focus:border-indigo-500"
+              />
+            )}
+          </div>
+
+          <div className="flex flex-1 gap-2 min-w-0">
             <input
               type="text"
-              maxLength={2}
-              value={customCountry}
-              onChange={(e) => setCustomCountry(e.target.value.toUpperCase())}
-              placeholder="e.g. MX"
-              className="w-[82px] px-2.5 py-2 border border-[#c7d2fe] rounded-xl text-xs font-mono-code font-bold uppercase bg-white text-[#0f172a] outline-none focus:border-[#4f46e5]"
+              value={draftGeoUrl}
+              onChange={(e) => setDraftGeoUrl(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleAddGeoRule();
+                }
+              }}
+              placeholder="https://country-specific-offer.com"
+              className="flex-1 min-w-0 font-mono-code px-3 py-2 border border-slate-200 rounded-xl text-xs bg-white text-slate-900 placeholder:text-slate-400 outline-none focus:border-indigo-500"
             />
-          )}
 
-          <input
-            type="text"
-            value={draftGeoUrl}
-            onChange={(e) => setDraftGeoUrl(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                handleAddGeoRule();
-              }
-            }}
-            placeholder="https://country-specific-offer.com"
-            className="flex-1 min-w-[200px] font-mono-code px-3 py-2 border border-[#c7d2fe] rounded-xl text-xs bg-white text-[#0f172a] outline-none focus:border-[#4f46e5]"
-          />
-
-          <button
-            type="button"
-            onClick={handleAddGeoRule}
-            className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#4f46e5] to-[#7c3aed] text-white font-extrabold text-xs cursor-pointer hover:brightness-105 whitespace-nowrap"
-          >
-            + Add Geo Rule
-          </button>
+            <button
+              type="button"
+              onClick={handleAddGeoRule}
+              className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-slate-900 text-white font-semibold text-xs cursor-pointer hover:bg-slate-800 whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add</span>
+            </button>
+          </div>
         </div>
 
         {geoRules.length > 0 && (
-          <div className="space-y-1.5">
+          <div className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white overflow-hidden">
             {geoRules.map((rule) => {
               const bad = isUrlBroken(rule.url);
               const reason = urlHealth[rule.url.trim()]?.reason;
               return (
                 <div
                   key={rule.countryCode}
-                  className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs ${
-                    bad
-                      ? 'bg-[#fef2f2] border-[#ef4444] text-[#b91c1c]'
-                      : 'bg-white border-[#ddd6fe] text-[#0f172a]'
+                  className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-xs ${
+                    bad ? 'bg-red-50/70 text-red-900' : 'text-slate-900'
                   }`}
                 >
                   <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
-                    <span className="px-2 py-0.5 rounded-md bg-[#eef2ff] text-[#4338ca] font-extrabold text-[11px] whitespace-nowrap">
+                    <span className="font-semibold text-[11.5px] text-slate-800 whitespace-nowrap">
                       {formatCountryBadge(rule.countryCode)}
                     </span>
-                    <span className="font-mono-code text-[11.5px] break-all font-semibold">
-                      → {rule.url}
+                    <span className="text-slate-300">·</span>
+                    <span className="font-mono-code text-[11.5px] break-all text-slate-700">
+                      {rule.url}
                     </span>
                     {bad && (
-                      <span className="px-2 py-0.5 rounded-md bg-[#dc2626] text-white text-[10px] font-extrabold">
-                        ✕ BROKEN{reason ? `: ${reason}` : ''}
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-red-600 text-white text-[10px] font-semibold">
+                        <AlertTriangle className="w-3 h-3" />
+                        <span>Broken{reason ? `: ${reason}` : ''}</span>
                       </span>
                     )}
                   </div>
                   <button
                     type="button"
                     onClick={() => handleRemoveGeoRule(rule.countryCode)}
-                    className="px-2.5 py-1 rounded-lg bg-[#fee2e2] text-[#dc2626] font-extrabold text-[10.5px] hover:bg-[#fecaca] cursor-pointer"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-red-600 hover:bg-red-50 font-medium text-[11px] cursor-pointer"
                   >
-                    Remove
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Remove</span>
                   </button>
                 </div>
               );
@@ -232,40 +384,48 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
       </div>
 
       {/* 2. DEVICE TARGETING RULES */}
-      <div className="rounded-2xl border border-[#bae6fd] bg-gradient-to-br from-[#f0f9ff]/80 via-white to-[#ecfdf5]/60 p-3.5">
-        <div className="mb-2">
-          <div className="text-xs font-black text-[#0369a1]">
-            📱 Device / OS Targeting (Priority 2)
+      <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+        <div className="flex items-start gap-2.5">
+          <div className="w-7 h-7 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-700 shrink-0 mt-0.5">
+            <Monitor className="w-4 h-4" />
           </div>
-          <div className="text-[11px] text-[#475569]">
-            Route Android, iPhone/iPad (iOS), and Desktop visitors to separate offers (optional).
+          <div>
+            <div className="text-xs font-semibold text-slate-900">
+              Device &amp; OS Targeting (Priority 2)
+            </div>
+            <div className="text-[11.5px] text-slate-500 mt-0.5">
+              Optional URLs per operating system before falling back to the main pool.
+            </div>
           </div>
         </div>
+
         <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
-          {([
-            {
-              key: 'android',
-              label: '🤖 Android URL',
-              placeholder: 'https://play-or-android-offer.com',
-            },
-            {
-              key: 'ios',
-              label: '🍎 iOS (iPhone/iPad) URL',
-              placeholder: 'https://ios-offer.com',
-            },
-            {
-              key: 'desktop',
-              label: '🖥 Desktop / PC URL',
-              placeholder: 'https://desktop-landing.com',
-            },
-          ] as const).map((dev) => {
+          {(
+            [
+              {
+                key: 'android',
+                label: 'Android URL',
+                placeholder: 'https://android-offer.com',
+              },
+              {
+                key: 'ios',
+                label: 'iOS (iPhone/iPad) URL',
+                placeholder: 'https://ios-offer.com',
+              },
+              {
+                key: 'desktop',
+                label: 'Desktop / PC URL',
+                placeholder: 'https://desktop-offer.com',
+              },
+            ] as const
+          ).map((dev) => {
             const val = deviceRules[dev.key] || '';
             const bad = isUrlBroken(val);
             return (
               <div key={dev.key}>
-                <label className="block text-[11px] font-extrabold text-[#0f172a] mb-1">
-                  {dev.label}{' '}
-                  {bad && <span className="text-[#dc2626]">(Broken!)</span>}
+                <label className="flex items-center justify-between text-[11px] font-medium text-slate-700 mb-1">
+                  <span>{dev.label}</span>
+                  {bad && <span className="text-red-600 font-semibold">Broken</span>}
                 </label>
                 <input
                   type="text"
@@ -274,8 +434,8 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
                   placeholder={dev.placeholder}
                   className={`w-full font-mono-code px-3 py-2 border rounded-xl text-[11.5px] bg-white outline-none ${
                     bad
-                      ? 'border-[#ef4444] text-[#b91c1c] font-bold'
-                      : 'border-[#bae6fd] text-[#0f172a] focus:border-[#0284c7]'
+                      ? 'border-red-400 text-red-800 font-medium'
+                      : 'border-slate-200 text-slate-900 placeholder:text-slate-400 focus:border-indigo-500'
                   }`}
                 />
               </div>
@@ -284,115 +444,309 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
         </div>
       </div>
 
-      {/* 3. BOT & FACEBOOK CRAWLER SAFE SHIELD */}
-      <div className="rounded-2xl border border-[#fde68a] bg-gradient-to-br from-[#fffbeb]/80 via-white to-[#fff7ed]/80 p-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="text-xs font-black text-[#92400e]">
-              🛡️ Facebook &amp; Bot Safe Shield (Auto-Cloaking)
+      {/* 3. IN-APP BROWSER BREAKOUT */}
+      {onChangeInAppBreakout && (
+        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5 min-w-0 flex-1">
+              <div className="w-7 h-7 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-700 shrink-0 mt-0.5">
+                <Smartphone className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-slate-900">
+                  In-App Browser Breakout (FB / IG / TikTok → Chrome / Safari)
+                </div>
+                <div className="text-[11.5px] text-slate-500 mt-0.5 leading-relaxed">
+                  Escapes in-app WebViews and opens the link in Chrome (Android) or Safari (iOS)
+                  for cleaner logins and conversions.
+                </div>
+              </div>
             </div>
-            <div className="text-[11px] text-[#78350f]">
-              Serves a clean <strong>200 OK OpenGraph Safe Card</strong> (or your Safe URL) to
-              Facebook/Meta/WhatsApp preview crawlers, while real human clicks from Facebook go
-              straight to your target link.
+            <button
+              type="button"
+              onClick={() => onChangeInAppBreakout(!inAppBreakout)}
+              className={`px-3.5 py-2 rounded-xl font-semibold text-xs border cursor-pointer transition-colors whitespace-nowrap ${
+                inAppBreakout
+                  ? 'bg-emerald-700 text-white border-emerald-700 hover:bg-emerald-800'
+                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              {inAppBreakout ? 'Breakout: ON' : 'Breakout: OFF'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 4. AUTO UTM BUILDER WITH MACROS */}
+      {onChangeUtmConfig && (
+        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5 min-w-0 flex-1">
+              <div className="w-7 h-7 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-700 shrink-0 mt-0.5">
+                <Tag className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-slate-900">
+                  Auto UTM Builder &amp; Dynamic Macros
+                </div>
+                <div className="text-[11.5px] text-slate-500 mt-0.5">
+                  Automatically appends <code className="font-mono-code">utm_source</code>,{' '}
+                  <code className="font-mono-code">utm_medium</code>, and live visitor tokens on
+                  every redirect.
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => updateUtm({ enabled: !activeUtm.enabled })}
+              className={`px-3.5 py-2 rounded-xl font-semibold text-xs border cursor-pointer transition-colors whitespace-nowrap ${
+                activeUtm.enabled
+                  ? 'bg-slate-900 text-white border-slate-900 hover:bg-slate-800'
+                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              {activeUtm.enabled ? 'Auto UTM: ON' : 'Auto UTM: OFF'}
+            </button>
+          </div>
+
+          {activeUtm.enabled && (
+            <div className="mt-3.5 pt-3.5 border-t border-slate-200 space-y-3">
+              {/* Presets */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-medium text-slate-500 mr-1">Presets:</span>
+                {UTM_PRESETS.map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() =>
+                      updateUtm({
+                        enabled: true,
+                        utmSource: preset.source,
+                        utmMedium: preset.medium,
+                        utmCampaign: preset.campaign,
+                        utmContent: preset.content,
+                      })
+                    }
+                    className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-slate-700 font-medium text-[11px] hover:bg-slate-100 cursor-pointer"
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Fields */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+                {(
+                  [
+                    {
+                      key: 'utmSource',
+                      label: 'utm_source',
+                      placeholder: 'facebook',
+                    },
+                    {
+                      key: 'utmMedium',
+                      label: 'utm_medium',
+                      placeholder: 'cpc',
+                    },
+                    {
+                      key: 'utmCampaign',
+                      label: 'utm_campaign',
+                      placeholder: '{campaign}',
+                    },
+                    {
+                      key: 'utmContent',
+                      label: 'utm_content',
+                      placeholder: '{slug}_{os}',
+                    },
+                    {
+                      key: 'utmTerm',
+                      label: 'utm_term (opt)',
+                      placeholder: '{country}',
+                    },
+                  ] as const
+                ).map((field) => (
+                  <div key={field.key}>
+                    <label className="block text-[11px] font-medium text-slate-700 mb-1 font-mono-code">
+                      {field.label}
+                    </label>
+                    <input
+                      type="text"
+                      value={activeUtm[field.key]}
+                      onFocus={() => setFocusedUtmField(field.key)}
+                      onChange={(e) => updateUtm({ [field.key]: e.target.value })}
+                      placeholder={field.placeholder}
+                      className={`w-full font-mono-code px-2.5 py-2 border rounded-xl text-[11.5px] bg-white text-slate-900 outline-none ${
+                        focusedUtmField === field.key
+                          ? 'border-indigo-500 ring-2 ring-indigo-500/15'
+                          : 'border-slate-200'
+                      }`}
+                    />
+                  </div>
+                ))}
+              </div>
+
+              {/* Dynamic Macro Buttons */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] text-slate-500 mr-1">
+                  Insert into <span className="font-mono-code font-medium text-slate-800">{focusedUtmField}</span>:
+                </span>
+                {UTM_MACROS.map((macro) => (
+                  <button
+                    key={macro}
+                    type="button"
+                    onClick={() => insertMacroIntoUtm(macro)}
+                    className="px-2 py-0.5 rounded-md border border-slate-200 bg-white text-slate-700 font-mono-code font-medium text-[11px] hover:bg-slate-100 cursor-pointer"
+                  >
+                    + {macro}
+                  </button>
+                ))}
+              </div>
+
+              {/* Live Query Preview */}
+              <div className="bg-white border border-slate-200 rounded-xl px-3 py-2 text-[11px] font-mono-code text-slate-700 break-all">
+                <span className="font-sans font-semibold text-slate-500 mr-1.5">Sample:</span>
+                {buildUtmPreviewQuery()}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 5. BOT & FACEBOOK CRAWLER SAFE SHIELD */}
+      <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 min-w-0 flex-1">
+            <div className="w-7 h-7 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-700 shrink-0 mt-0.5">
+              <Shield className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-slate-900">
+                Facebook &amp; Bot Safe Shield (Auto-Cloaking)
+              </div>
+              <div className="text-[11.5px] text-slate-500 mt-0.5 leading-relaxed">
+                Serves a 200 OK OpenGraph safe page or custom safe URL to preview crawlers while
+                human clicks route straight to your destination.
+              </div>
             </div>
           </div>
           <button
             type="button"
             onClick={() => onChangeBlockBots(!blockBots)}
-            className={`px-3.5 py-2 rounded-xl font-extrabold text-xs border cursor-pointer transition-all whitespace-nowrap ${
+            className={`px-3.5 py-2 rounded-xl font-semibold text-xs border cursor-pointer transition-colors whitespace-nowrap ${
               blockBots
-                ? 'bg-gradient-to-r from-[#059669] to-[#10b981] text-white border-[#059669] shadow-sm'
-                : 'bg-white text-[#475569] border-[#cbd5e1] hover:bg-[#f8fafc]'
+                ? 'bg-emerald-700 text-white border-emerald-700 hover:bg-emerald-800'
+                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
             }`}
           >
-            {blockBots ? '🛡️ FB & Bot Shield: ON' : 'Shield: OFF'}
+            {blockBots ? 'Shield: ON' : 'Shield: OFF'}
           </button>
         </div>
 
         {blockBots && (
-          <div className="mt-2.5 pt-2.5 border-t border-[#fde68a] space-y-3">
+          <div className="mt-3.5 pt-3.5 border-t border-slate-200 space-y-3">
             {onChangeFbBridgeEnabled && (
-              <div className="flex flex-wrap items-center justify-between gap-2.5 bg-white/80 border border-[#fcd34d] rounded-xl px-3 py-2.5">
-                <div>
-                  <div className="text-[11.5px] font-black text-[#92400e]">
-                    🧬 Redirect-Chain Cloaking (JS Safe Bridge + No-Referrer)
+              <div className="flex flex-wrap items-center justify-between gap-2.5 bg-white border border-slate-200 rounded-xl px-3.5 py-2.5">
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-semibold text-slate-900">
+                    Redirect-Chain Cloaking (JS Safe Bridge + No-Referrer)
                   </div>
-                  <div className="text-[10.5px] text-[#78350f]">
-                    Hides final Adsterra/WhatsApp URL from Facebook&apos;s inline scanner using
-                    obfuscated JS bridge &amp; strips Referer. Turn OFF only if you prefer raw 302.
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    Hides final destination URL from inline scanners and strips the HTTP Referer.
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => onChangeFbBridgeEnabled(!fbBridgeEnabled)}
-                  className={`px-3 py-1.5 rounded-lg font-extrabold text-[11px] border cursor-pointer whitespace-nowrap ${
+                  className={`px-3 py-1.5 rounded-lg font-semibold text-[11px] border cursor-pointer whitespace-nowrap ${
                     fbBridgeEnabled
-                      ? 'bg-[#059669] text-white border-[#059669]'
-                      : 'bg-[#f8fafc] text-[#475569] border-[#cbd5e1]'
+                      ? 'bg-slate-900 text-white border-slate-900'
+                      : 'bg-slate-50 text-slate-700 border-slate-200'
                   }`}
                 >
-                  {fbBridgeEnabled ? '🧬 Safe Bridge: ON' : 'Raw 302 Redirect'}
+                  {fbBridgeEnabled ? 'Safe Bridge: ON' : 'Raw 302'}
                 </button>
               </div>
             )}
 
             {onChangeOgTitle && onChangeOgDescription && onChangeOgImage && (
-              <div className="bg-white/85 border border-[#e2e8f0] rounded-xl p-3 space-y-2">
-                <div className="text-[11.5px] font-black text-[#0f172a]">
-                  🖼️ Facebook OpenGraph Preview Card (Auto-served to FB/Meta Crawlers)
+              <div className="bg-white border border-slate-200 rounded-xl p-3.5 space-y-2.5">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
+                  <ImageIcon className="w-3.5 h-3.5 text-slate-500" />
+                  <span>OpenGraph Safe Card Override (Optional)</span>
                 </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                   <div>
-                    <label className="block text-[10.5px] font-extrabold text-[#334155] mb-1">
-                      Preview Title (og:title — optional)
+                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                      Preview Title (og:title)
                     </label>
                     <input
                       type="text"
                       value={ogTitle}
                       onChange={(e) => onChangeOgTitle(e.target.value)}
                       placeholder="e.g. 2026 Lifestyle & Daily Tech Tips"
-                      className="w-full px-3 py-2 border border-[#cbd5e1] rounded-lg text-xs bg-white text-[#0f172a] outline-none focus:border-[#059669]"
+                      className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs bg-white text-slate-900 outline-none focus:border-indigo-500"
                     />
                   </div>
                   <div>
-                    <label className="block text-[10.5px] font-extrabold text-[#334155] mb-1">
-                      Cover Image URL (og:image — leave blank for built-in cover)
+                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                      Cover Image URL or Upload (og:image)
                     </label>
-                    <input
-                      type="text"
-                      value={ogImage}
-                      onChange={(e) => onChangeOgImage(e.target.value)}
-                      placeholder="Auto: https://<your-domain>/og-cover.jpg"
-                      className="w-full font-mono-code px-3 py-2 border border-[#cbd5e1] rounded-lg text-xs bg-white text-[#0f172a] outline-none focus:border-[#059669]"
-                    />
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={ogImage}
+                        onChange={(e) => onChangeOgImage(e.target.value)}
+                        placeholder="Auto or /media/... or https://..."
+                        className="flex-1 min-w-0 font-mono-code px-3 py-2 border border-slate-200 rounded-xl text-xs bg-white text-slate-900 outline-none focus:border-indigo-500"
+                      />
+                      {onUploadOgImage && (
+                        <>
+                          <input
+                            ref={ogFileInputRef}
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp,image/gif"
+                            onChange={(e) => void handleOgFileChange(e)}
+                            className="hidden"
+                          />
+                          <button
+                            type="button"
+                            disabled={uploadingOg}
+                            onClick={() => ogFileInputRef.current?.click()}
+                            className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-700 font-semibold text-[11px] hover:bg-slate-100 cursor-pointer whitespace-nowrap disabled:opacity-60"
+                          >
+                            <UploadCloud className="w-3.5 h-3.5" />
+                            <span>{uploadingOg ? 'Uploading...' : 'Upload'}</span>
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </div>
                 </div>
                 <div>
-                  <label className="block text-[10.5px] font-extrabold text-[#334155] mb-1">
-                    Preview Description (og:description — optional)
+                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                    Preview Description (og:description)
                   </label>
                   <input
                     type="text"
                     value={ogDescription}
                     onChange={(e) => onChangeOgDescription(e.target.value)}
-                    placeholder="e.g. Explore helpful insights, step-by-step guides, and curated community resources."
-                    className="w-full px-3 py-2 border border-[#cbd5e1] rounded-lg text-xs bg-white text-[#0f172a] outline-none focus:border-[#059669]"
+                    placeholder="e.g. Explore helpful insights, guides, and curated resources."
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs bg-white text-slate-900 outline-none focus:border-indigo-500"
                   />
                 </div>
               </div>
             )}
 
             <div>
-              <label className="block text-[11px] font-extrabold text-[#92400e] mb-1">
-                Custom Safe URL for Facebook / Bots (Optional — leave empty to auto-serve the OpenGraph Safe Card above)
+              <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                Custom Safe URL for Bots (Optional — leave empty to auto-serve OpenGraph card)
               </label>
               <input
                 type="text"
                 value={botRedirectUrl}
                 onChange={(e) => onChangeBotRedirectUrl(e.target.value)}
-                placeholder="e.g. https://en.wikipedia.org/wiki/Technology (optional)"
-                className="w-full font-mono-code px-3 py-2 border border-[#fcd34d] rounded-xl text-xs bg-white text-[#0f172a] outline-none focus:border-[#d97706]"
+                placeholder="https://en.wikipedia.org/wiki/Technology (optional)"
+                className="w-full font-mono-code px-3 py-2 border border-slate-200 rounded-xl text-xs bg-white text-slate-900 outline-none focus:border-indigo-500"
               />
             </div>
           </div>
@@ -401,3 +755,4 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
     </div>
   );
 };
+

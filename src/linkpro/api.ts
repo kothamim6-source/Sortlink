@@ -17,6 +17,7 @@ import type {
   NoticeTone,
   RouteMode,
   TeamPermissions,
+  UtmConfig,
 } from './types';
 
 const SESSION_KEY = 'linkpro_node_session_v1';
@@ -141,11 +142,16 @@ export async function createLinksApi(payload: {
   autoRotateDomain?: boolean;
   freshSubdomainPerLink?: boolean;
   naturalBlogSlug?: boolean;
+  deepNewsPath?: boolean;
+  outputFormat?: import('./types').DomainLinkFormat;
   urlWeights?: Record<string, number>;
   geoRules?: GeoRedirectRule[];
   deviceRules?: DeviceRedirectRules;
   blockBots?: boolean;
   fbBridgeEnabled?: boolean;
+  inAppBreakout?: boolean;
+  isImageCard?: boolean;
+  utmConfig?: UtmConfig;
   botRedirectUrl?: string;
   ogTitle?: string;
   ogDescription?: string;
@@ -154,6 +160,16 @@ export async function createLinksApi(payload: {
   return request('/api/linkpro/links', {
     method: 'POST',
     body: JSON.stringify(payload),
+  });
+}
+
+export async function uploadImageAssetApi(
+  dataUrl: string,
+  filename?: string
+): Promise<{ url: string; fullUrl: string; bytes: number }> {
+  return request('/api/linkpro/media/upload', {
+    method: 'POST',
+    body: JSON.stringify({ dataUrl, filename }),
   });
 }
 
@@ -188,6 +204,9 @@ export async function editLinkApi(
     deviceRules?: DeviceRedirectRules;
     blockBots?: boolean;
     fbBridgeEnabled?: boolean;
+    inAppBreakout?: boolean;
+    isImageCard?: boolean;
+    utmConfig?: UtmConfig;
     botRedirectUrl?: string;
     ogTitle?: string;
     ogDescription?: string;

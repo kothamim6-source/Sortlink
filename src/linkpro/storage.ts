@@ -1,5 +1,13 @@
 import type { DomainLinkFormat, LinkProAdConfig, LinkProState, RouteMode } from './types';
 
+function encodeShortKeyPathClient(shortKey: string): string {
+  return (shortKey || '')
+    .split('/')
+    .filter(Boolean)
+    .map((seg) => encodeURIComponent(seg))
+    .join('/');
+}
+
 export function buildFormattedLinkPreview(
   directShortUrl: string,
   shortKey: string,
@@ -14,19 +22,28 @@ export function buildFormattedLinkPreview(
       ? `${directShortUrl}${directShortUrl.includes('?') ? '&' : '?'}${cleanTag}`
       : directShortUrl;
 
-  if (format === 'direct') {
+  const effectiveFormat: DomainLinkFormat =
+    format === 'auto_mix' ? 'google_translate_auto' : format;
+
+  if (effectiveFormat === 'direct') {
     return taggedDirectUrl;
   }
-  if (format === 'google_translate') {
+  if (effectiveFormat === 'google_translate') {
     return `https://translate.google.com/translate?u=${taggedDirectUrl}`;
   }
-  if (format === 'custom' && customPrefix?.trim()) {
+  if (effectiveFormat === 'google_translate_auto') {
+    return `https://translate.google.com/translate?sl=auto&tl=en&hl=en&u=${taggedDirectUrl}`;
+  }
+  if (effectiveFormat === 'google_url') {
+    return `https://www.google.com/url?q=${taggedDirectUrl}`;
+  }
+  if (effectiveFormat === 'custom' && customPrefix?.trim()) {
     const rawPrefix = customPrefix.trim();
     const prefix = /^https?:\/\//i.test(rawPrefix) ? rawPrefix : `https://${rawPrefix}`;
     if (prefix.includes('{url}') || prefix.includes('{slug}') || prefix.includes('{tag}')) {
       return prefix
         .replace(/\{url\}/g, taggedDirectUrl)
-        .replace(/\{slug\}/g, encodeURIComponent(shortKey))
+        .replace(/\{slug\}/g, encodeShortKeyPathClient(shortKey))
         .replace(/\{tag\}/g, cleanTag);
     }
     if (prefix.includes('?') && appendQueryTag && cleanTag) {
@@ -38,7 +55,10 @@ export function buildFormattedLinkPreview(
 }
 
 export function getDomainFormatBadgeLabel(format?: DomainLinkFormat): string {
-  if (format === 'google_translate') return '🌐 Google Translate';
+  if (format === 'google_translate_auto') return '🌐 Translate (sl=auto)';
+  if (format === 'google_translate') return '🌐 Translate (?u=)';
+  if (format === 'google_url') return '🔗 Google Redirect';
+  if (format === 'auto_mix') return '🎲 Auto-Mix Rotate';
   if (format === 'direct') return '⚡ Direct (FB Fast)';
   if (format === 'custom') return '🧩 Custom Prefix';
   return '🔍 Search.app';

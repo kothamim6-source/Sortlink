@@ -1,7 +1,20 @@
+import {
+  Bell,
+  Crown,
+  Image as ImageIcon,
+  Link2,
+  LogOut,
+  Menu,
+  RotateCw,
+  ShieldCheck,
+  Users,
+  X,
+} from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AdminTab } from './components/linkpro/AdminTab';
 import { AuthScreen, SuspendedScreen } from './components/linkpro/AuthAndSuspended';
 import { EditLinkModal } from './components/linkpro/EditLinkModal';
+import { ImageCardTab } from './components/linkpro/ImageCardTab';
 import { LinkStudioTab } from './components/linkpro/LinkStudioTab';
 import { PlansTab } from './components/linkpro/PlansTab';
 import { TeamAndDomainsTab } from './components/linkpro/TeamAndDomainsTab';
@@ -55,6 +68,7 @@ import {
   updateBrandSecurityApi,
   updateCustomDomainFormatApi,
   updateTeamMemberApi,
+  uploadImageAssetApi,
   verifyCustomDomainApi,
 } from './linkpro/api';
 import { daysLeft } from './linkpro/storage';
@@ -78,6 +92,7 @@ import type {
   NoticeTone,
   RouteMode,
   TeamPermissions,
+  UtmConfig,
 } from './linkpro/types';
 
 function openExternalSafely(url: string, fallbackSameTab = false): void {
@@ -352,7 +367,36 @@ export default function App() {
     }
   };
 
-  const handleCreateLinks = async (payload: {
+  const handleUploadImage = async (file: File): Promise<string | null> => {
+    try {
+      const allowed = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/gif'];
+      if (!allowed.includes(file.type.toLowerCase())) {
+        showToast('Please select a PNG, JPG, WebP, or GIF image.', true);
+        return null;
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        showToast('Image file size must be 5 MB or less.', true);
+        return null;
+      }
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (typeof reader.result === 'string') resolve(reader.result);
+          else reject(new Error('Could not read file.'));
+        };
+        reader.onerror = () => reject(new Error('Could not read file.'));
+        reader.readAsDataURL(file);
+      });
+      const res = await uploadImageAssetApi(dataUrl, file.name);
+      showToast('Picture uploaded successfully!');
+      return res.url;
+    } catch (err) {
+      handleApiError(err);
+      return null;
+    }
+  };
+
+  const handleCreateLinksWithResult = async (payload: {
     genMode: GeneratorMode;
     rawDest: string;
     bulkUrls: string;
@@ -366,16 +410,21 @@ export default function App() {
     autoRotateDomain?: boolean;
     freshSubdomainPerLink?: boolean;
     naturalBlogSlug?: boolean;
+    deepNewsPath?: boolean;
+    outputFormat?: DomainLinkFormat;
     urlWeights?: Record<string, number>;
     geoRules?: GeoRedirectRule[];
     deviceRules?: DeviceRedirectRules;
     blockBots?: boolean;
     fbBridgeEnabled?: boolean;
+    inAppBreakout?: boolean;
+    isImageCard?: boolean;
+    utmConfig?: UtmConfig;
     botRedirectUrl?: string;
     ogTitle?: string;
     ogDescription?: string;
     ogImage?: string;
-  }): Promise<boolean> => {
+  }): Promise<LinkProLink[] | null> => {
     try {
       const res = await createLinksApi(payload);
       setLinks((prev) => [...res.created, ...prev]);
@@ -387,11 +436,18 @@ export default function App() {
       } else {
         showToast(`Created ${res.created.length} healthy smart redirect link(s)!`);
       }
-      return true;
+      return res.created;
     } catch (err) {
       handleApiError(err);
-      return false;
+      return null;
     }
+  };
+
+  const handleCreateLinks = async (
+    payload: Parameters<typeof handleCreateLinksWithResult>[0]
+  ): Promise<boolean> => {
+    const res = await handleCreateLinksWithResult(payload);
+    return Boolean(res && res.length > 0);
   };
 
   const handleHitMain = async (linkId: string) => {
@@ -468,6 +524,8 @@ export default function App() {
       deviceRules?: DeviceRedirectRules;
       blockBots?: boolean;
       fbBridgeEnabled?: boolean;
+      inAppBreakout?: boolean;
+      utmConfig?: UtmConfig;
       botRedirectUrl?: string;
       ogTitle?: string;
       ogDescription?: string;
@@ -1151,194 +1209,278 @@ export default function App() {
   const pageTitle =
     effectiveTab === 'admin'
       ? 'Admin Command Center'
+      : effectiveTab === 'image_card'
+      ? 'Image Card Studio'
       : effectiveTab === 'team'
-      ? 'Team Members & Custom Domains'
+      ? 'Team & Custom Domains'
       : effectiveTab === 'plans'
-      ? 'VIP Plans & Redeem Code'
-      : '19-20 LinkPro Console';
+      ? 'VIP Plans & Redeem'
+      : 'Link Studio';
 
   return (
-    <div className="min-h-screen bg-[#f6f8fc] text-[#1e293b]">
+    <div className="min-h-screen bg-[#f6f8fc] text-slate-800">
       {/* Mobile Header */}
-      <div className="md:hidden bg-white border-b border-[#e2e8f0] px-4 py-3 flex items-center justify-between sticky top-0 z-35">
-        <div className="flex items-center gap-3">
-          <div className="w-[34px] h-[34px] rounded-[12px] bg-gradient-to-br from-[#7c3aed] via-[#db2777] to-[#f97316] text-white flex items-center justify-center font-black text-[11px] shadow-[0_8px_18px_rgba(124,58,237,0.22)]">
+      <header className="md:hidden bg-white/95 backdrop-blur-sm border-b border-slate-200 px-4 h-14 flex items-center justify-between sticky top-0 z-35">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-[#4f46e5] to-[#7c3aed] text-white flex items-center justify-center font-extrabold text-[10px] tracking-tight shrink-0">
             19-20
           </div>
-          <span className="text-base font-black text-[#0f172a]">
-            19-20 <span className="text-[#7c3aed]">LinkPro</span>
-          </span>
+          <div className="min-w-0">
+            <div className="text-sm font-bold text-slate-900 truncate leading-tight">
+              {pageTitle}
+            </div>
+          </div>
         </div>
-        <button
-          type="button"
-          onClick={() => setMobileNavOpen((v) => !v)}
-          className="px-3 py-1.5 rounded-lg border border-[#cbd5e1] bg-white text-[#1e293b] font-bold text-[11px] hover:bg-[#f1f5f9] cursor-pointer"
-        >
-          Menu
-        </button>
-      </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => openTab('plans')}
+            className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 font-semibold text-xs tabular-nums cursor-pointer whitespace-nowrap"
+          >
+            VIP {dLeft}d
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileNavOpen((v) => !v)}
+            aria-label="Open menu"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-800 font-semibold text-xs hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+          >
+            <Menu className="w-4 h-4" />
+            <span>Menu</span>
+          </button>
+        </div>
+      </header>
 
       {/* Mobile Sidebar Backdrop */}
       {mobileNavOpen && (
         <div
           onClick={() => setMobileNavOpen(false)}
-          className="fixed inset-0 bg-[#0f172a]/40 z-35 md:hidden"
+          className="fixed inset-0 bg-slate-900/40 z-35 md:hidden"
         />
       )}
 
       <div className="flex min-h-screen">
         {/* Sidebar */}
         <aside
-          className={`w-[260px] bg-white border-r border-[#e2e8f0] p-5 flex flex-col justify-between fixed top-0 bottom-0 left-0 z-40 transition-transform duration-200 ${
+          className={`w-[260px] bg-white border-r border-slate-200 p-5 flex flex-col justify-between fixed top-0 bottom-0 left-0 z-40 transition-transform duration-200 ${
             mobileNavOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
           }`}
         >
           <div>
-            <div className="flex items-center gap-3 mb-[26px]">
-              <div className="w-[42px] h-[42px] rounded-[14px] bg-gradient-to-br from-[#7c3aed] via-[#db2777] to-[#f97316] text-white flex items-center justify-center font-black text-[13px] shadow-[0_8px_18px_rgba(124,58,237,0.22)]">
-                19-20
-              </div>
-              <div>
-                <div className="text-[18px] font-black text-[#0f172a]">
-                  19-20 <span className="text-[#7c3aed]">LinkPro</span>
+            <div className="flex items-center justify-between mb-6">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#4f46e5] to-[#7c3aed] text-white flex items-center justify-center font-extrabold text-xs tracking-tight">
+                  19-20
                 </div>
-                <div className="text-[10px] font-extrabold tracking-[0.08em] uppercase text-[#94a3b8]">
-                  VIP CONSOLE
+                <div>
+                  <div className="text-[16px] font-bold text-slate-900 tracking-tight leading-tight">
+                    19-20 LinkPro
+                  </div>
+                  <div className="text-[11px] font-medium text-slate-500">
+                    Smart Link Console
+                  </div>
                 </div>
               </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => openTab('generator')}
-              className={`w-full flex items-center gap-2.5 px-3.5 py-3 rounded-[14px] font-bold text-[13px] text-left cursor-pointer mb-2 transition-all ${
-                effectiveTab === 'generator'
-                  ? 'bg-gradient-to-r from-[#a855f7] via-[#ec4899] to-[#f97316] text-white shadow-[0_8px_20px_rgba(168,85,247,0.25)]'
-                  : 'bg-transparent text-[#475569] hover:bg-[#f8fafc] hover:text-[#0f172a]'
-              }`}
-            >
-              <div>
-                <div>Link Studio</div>
-                <span className="block text-[10px] opacity-80 font-semibold">
-                  Rotate Status • A/B Split
-                </span>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => openTab('team')}
-              className={`w-full flex items-center gap-2.5 px-3.5 py-3 rounded-[14px] font-bold text-[13px] text-left cursor-pointer mb-2 transition-all ${
-                effectiveTab === 'team'
-                  ? 'bg-gradient-to-r from-[#4f46e5] via-[#7c3aed] to-[#0284c7] text-white shadow-[0_8px_20px_rgba(79,70,229,0.25)]'
-                  : 'bg-transparent text-[#475569] hover:bg-[#f8fafc] hover:text-[#0f172a]'
-              }`}
-            >
-              <div>
-                <div>Team &amp; Custom Domains</div>
-                <span className="block text-[10px] opacity-80 font-semibold">
-                  {customDomains.length} Domain(s) • {teamMembers.length} Member(s)
-                </span>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => openTab('plans')}
-              className={`w-full flex items-center gap-2.5 px-3.5 py-3 rounded-[14px] font-bold text-[13px] text-left cursor-pointer mb-2 transition-all ${
-                effectiveTab === 'plans'
-                  ? 'bg-gradient-to-r from-[#a855f7] via-[#ec4899] to-[#f97316] text-white shadow-[0_8px_20px_rgba(168,85,247,0.25)]'
-                  : 'bg-transparent text-[#475569] hover:bg-[#f8fafc] hover:text-[#0f172a]'
-              }`}
-            >
-              <div>
-                <div>VIP Plans &amp; Redeem Code</div>
-                <span className="block text-[10px] opacity-80 font-semibold">
-                  VIP ({dLeft}d Left)
-                </span>
-              </div>
-            </button>
-
-            {activeUser.role === 'admin' && (
               <button
                 type="button"
-                onClick={() => openTab('admin')}
-                className={`w-full flex items-center gap-2.5 px-3.5 py-3 rounded-[14px] font-bold text-[13px] text-left cursor-pointer mb-2 transition-all ${
-                  effectiveTab === 'admin'
-                    ? 'bg-gradient-to-r from-[#0f172a] to-[#581c87] text-white'
-                    : 'bg-transparent text-[#475569] hover:bg-[#f8fafc] hover:text-[#0f172a]'
+                onClick={() => setMobileNavOpen(false)}
+                aria-label="Close menu"
+                className="md:hidden p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <nav className="space-y-1">
+              <button
+                type="button"
+                onClick={() => openTab('generator')}
+                className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-left cursor-pointer transition-colors ${
+                  effectiveTab === 'generator'
+                    ? 'bg-slate-900 text-white'
+                    : 'bg-transparent text-slate-600 hover:bg-slate-50 hover:text-slate-900'
                 }`}
               >
-                <div>
-                  <div>Admin Panel</div>
-                  <span className="block text-[10px] opacity-80 font-semibold">
-                    Users, Tokens &amp; Ad Stats
-                  </span>
+                <Link2 className="w-[18px] h-[18px] shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-[13px] font-semibold leading-snug">Link Studio</div>
+                  <div
+                    className={`text-[11px] truncate ${
+                      effectiveTab === 'generator' ? 'text-slate-300' : 'text-slate-400'
+                    }`}
+                  >
+                    Smart rotate &amp; A/B split
+                  </div>
                 </div>
               </button>
-            )}
 
-            <div className="mt-5 p-3.5 rounded-2xl bg-gradient-to-br from-[#f5f3ff] to-[#fff7ed] border border-[#e9d5ff]">
-              <div className="text-[10.5px] font-extrabold text-[#6b21a8] uppercase mb-1">
-                Link Rotate Status
-              </div>
-              <div className="text-[12.5px] font-extrabold text-[#0f172a]">
-                {rotateEnabled ? 'ROTATING ON' : 'ROTATING OFF'}
+              <button
+                type="button"
+                onClick={() => openTab('image_card')}
+                className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-left cursor-pointer transition-colors ${
+                  effectiveTab === 'image_card'
+                    ? 'bg-slate-900 text-white'
+                    : 'bg-transparent text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                }`}
+              >
+                <ImageIcon className="w-[18px] h-[18px] shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-[13px] font-semibold leading-snug">Image Card Link</div>
+                  <div
+                    className={`text-[11px] truncate ${
+                      effectiveTab === 'image_card' ? 'text-slate-300' : 'text-slate-400'
+                    }`}
+                  >
+                    Social photo preview cards
+                  </div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => openTab('team')}
+                className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-left cursor-pointer transition-colors ${
+                  effectiveTab === 'team'
+                    ? 'bg-slate-900 text-white'
+                    : 'bg-transparent text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                }`}
+              >
+                <Users className="w-[18px] h-[18px] shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-[13px] font-semibold leading-snug">
+                    Team &amp; Custom Domains
+                  </div>
+                  <div
+                    className={`text-[11px] truncate tabular-nums ${
+                      effectiveTab === 'team' ? 'text-slate-300' : 'text-slate-400'
+                    }`}
+                  >
+                    {customDomains.length} domain(s) · {teamMembers.length} member(s)
+                  </div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => openTab('plans')}
+                className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-left cursor-pointer transition-colors ${
+                  effectiveTab === 'plans'
+                    ? 'bg-slate-900 text-white'
+                    : 'bg-transparent text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                }`}
+              >
+                <Crown className="w-[18px] h-[18px] shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-[13px] font-semibold leading-snug">
+                    VIP Plans &amp; Redeem
+                  </div>
+                  <div
+                    className={`text-[11px] truncate tabular-nums ${
+                      effectiveTab === 'plans' ? 'text-slate-300' : 'text-slate-400'
+                    }`}
+                  >
+                    {dLeft} days remaining
+                  </div>
+                </div>
+              </button>
+
+              {activeUser.role === 'admin' && (
+                <button
+                  type="button"
+                  onClick={() => openTab('admin')}
+                  className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-left cursor-pointer transition-colors ${
+                    effectiveTab === 'admin'
+                      ? 'bg-slate-900 text-white'
+                      : 'bg-transparent text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                  }`}
+                >
+                  <ShieldCheck className="w-[18px] h-[18px] shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-[13px] font-semibold leading-snug">Admin Panel</div>
+                    <div
+                      className={`text-[11px] truncate ${
+                        effectiveTab === 'admin' ? 'text-slate-300' : 'text-slate-400'
+                      }`}
+                    >
+                      Users, domains &amp; analytics
+                    </div>
+                  </div>
+                </button>
+              )}
+            </nav>
+
+            <div className="mt-6 pt-5 border-t border-slate-100">
+              <div className="flex items-center justify-between text-xs mb-2">
+                <span className="font-medium text-slate-500">Global Rotation</span>
+                <span
+                  className={`font-semibold ${
+                    rotateEnabled ? 'text-emerald-700' : 'text-amber-700'
+                  }`}
+                >
+                  {rotateEnabled ? 'Active' : 'Paused'}
+                </span>
               </div>
               <button
                 type="button"
                 onClick={() => void handleToggleGlobalRotate()}
-                className="w-full text-center mt-2 px-2.5 py-1.5 rounded-lg border border-[#7c3aed] bg-[#7c3aed] text-white font-bold text-[11px] cursor-pointer hover:opacity-90"
+                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-800 font-semibold text-xs cursor-pointer hover:bg-slate-100 transition-colors"
               >
-                Toggle Link Rotate
+                <RotateCw className="w-3.5 h-3.5" />
+                <span>{rotateEnabled ? 'Pause Rotation' : 'Enable Rotation'}</span>
               </button>
             </div>
           </div>
 
-          <div className="border-t border-[#f1f5f9] pt-3.5">
-            <div className="text-[12.5px] font-extrabold text-[#0f172a]">{activeUser.name}</div>
-            <div className="text-[11px] text-[#64748b] mb-2.5 break-all">{activeUser.email}</div>
+          <div className="border-t border-slate-100 pt-4">
+            <div className="text-[13px] font-semibold text-slate-900 truncate">
+              {activeUser.name}
+            </div>
+            <div className="text-[11px] text-slate-500 mb-3 truncate">{activeUser.email}</div>
             <button
               type="button"
               onClick={handleSignOut}
-              className="w-full py-2 px-2.5 rounded-lg border border-[#fecaca] bg-[#fef2f2] text-[#dc2626] font-bold text-[11px] cursor-pointer hover:bg-[#fee2e2]"
+              className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl border border-red-200 bg-red-50/70 text-red-700 font-semibold text-xs cursor-pointer hover:bg-red-100/80 transition-colors"
             >
-              Sign Out
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Sign Out</span>
             </button>
           </div>
         </aside>
 
         {/* Main Content */}
-        <main className="flex-1 md:ml-[260px] p-4 md:py-6 md:px-7 max-w-[1440px] w-full">
-          <div className="flex flex-wrap items-center justify-between gap-3 mb-[22px]">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h2 className="text-2xl font-black text-[#0f172a]">{pageTitle}</h2>
-              <span className="bg-[#f3e8ff] text-[#7e22ce] text-[11.5px] font-extrabold px-2.5 py-1 rounded-full">
-                19-20 LinkPro
-              </span>
+        <main className="flex-1 md:ml-[260px] px-4 py-4 md:py-6 md:px-8 max-w-[1440px] w-full min-w-0">
+          <div className="hidden md:flex items-center justify-between gap-4 pb-5 mb-6 border-b border-slate-200/80">
+            <div className="min-w-0">
+              <h1 className="text-xl font-bold tracking-tight text-slate-900">{pageTitle}</h1>
+              <div className="text-xs text-slate-500 mt-0.5 flex items-center gap-2 tabular-nums">
+                <span>19-20 LinkPro</span>
+                <span aria-hidden="true">·</span>
+                <span>{customDomains.length} custom domain(s)</span>
+                <span aria-hidden="true">·</span>
+                <span>{links.length} total link(s)</span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2.5 shrink-0">
               <button
                 type="button"
                 onClick={() => void handleToggleGlobalRotate()}
-                className={`px-3 py-[5px] rounded-full border font-bold text-[11px] cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
                   rotateEnabled
-                    ? 'bg-[#ecfdf5] text-[#047857] border-[#a7f3d0]'
-                    : 'bg-[#fffbeb] text-[#b45309] border-[#fde68a]'
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100/70'
+                    : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100/70'
                 }`}
               >
-                {rotateEnabled ? '● ROTATE: ON' : '● ROTATE: OFF'}
+                <RotateCw className="w-3.5 h-3.5" />
+                <span>{rotateEnabled ? 'Rotate: ON' : 'Rotate: OFF'}</span>
               </button>
-            </div>
-
-            <div className="flex gap-2 flex-wrap">
-              <span className="bg-white border border-[#e2e8f0] px-3.5 py-[7px] rounded-full text-[11.5px] font-bold text-[#475569]">
-                ● Node.js Direct Redirect
-              </span>
               <button
                 type="button"
                 onClick={() => openTab('plans')}
-                className="px-3.5 py-[7px] rounded-full border border-[#cbd5e1] bg-white text-[#6d28d9] font-bold text-[11px] hover:bg-[#f1f5f9] cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-slate-800 font-semibold text-xs hover:bg-slate-50 cursor-pointer tabular-nums whitespace-nowrap shrink-0"
               >
-                VIP ({dLeft}d Left)
+                <Crown className="w-3.5 h-3.5 text-indigo-600" />
+                <span>VIP · {dLeft}d left</span>
               </button>
             </div>
           </div>
@@ -1347,21 +1489,21 @@ export default function App() {
             noticeBanner.message.trim() &&
             dismissedNoticeAt !== noticeBanner.updatedAt && (
               <div
-                className={`mb-5 rounded-[18px] border px-4 py-3.5 flex items-start justify-between gap-3 shadow-sm ${
+                className={`mb-5 rounded-2xl border px-4 py-3 flex items-start justify-between gap-3 ${
                   noticeBanner.tone === 'amber'
-                    ? 'bg-[#fffbeb] border-[#fde68a] text-[#92400e]'
+                    ? 'bg-amber-50 border-amber-200 text-amber-900'
                     : noticeBanner.tone === 'green'
-                    ? 'bg-[#ecfdf5] border-[#a7f3d0] text-[#065f46]'
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
                     : noticeBanner.tone === 'red'
-                    ? 'bg-[#fef2f2] border-[#fecaca] text-[#991b1b]'
-                    : 'bg-[#f5f3ff] border-[#ddd6fe] text-[#5b21b6]'
+                    ? 'bg-red-50 border-red-200 text-red-900'
+                    : 'bg-indigo-50 border-indigo-200 text-indigo-950'
                 }`}
               >
                 <div className="flex items-start gap-2.5">
-                  <span className="text-base leading-none mt-0.5">📢</span>
+                  <Bell className="w-4 h-4 mt-0.5 shrink-0" />
                   <div>
-                    <div className="text-[13px] font-black">{noticeBanner.title || 'Admin Notice'}</div>
-                    <div className="text-xs font-medium mt-0.5 leading-relaxed opacity-95">
+                    <div className="text-xs font-semibold">{noticeBanner.title || 'Admin Notice'}</div>
+                    <div className="text-xs mt-0.5 leading-relaxed opacity-90">
                       {noticeBanner.message}
                     </div>
                   </div>
@@ -1390,11 +1532,42 @@ export default function App() {
               onGoToPlans={() => openTab('plans')}
               onGoToTeamDomains={() => openTab('team')}
               onCreateLinks={handleCreateLinks}
+              onUploadImage={handleUploadImage}
               onCopy={handleCopy}
               onHitMain={handleHitMain}
               onCheckHealth={handleCheckLinkHealth}
               onCheckAllHealth={handleCheckAllLinksHealth}
               onToggleItemRotate={handleToggleItemRotate}
+              onEditItem={(item) => {
+                if (activeUser.role !== 'admin' && dLeft <= 0) {
+                  showToast('VIP expired! Redeem a VIP code to edit links.', true);
+                  openTab('plans');
+                  return;
+                }
+                if (activeUser.teamPermissions?.canEditLinks === false) {
+                  showToast('You do not have permission to edit team links.', true);
+                  return;
+                }
+                setEditingLink(item);
+              }}
+              onDeleteItem={handleDeleteLink}
+              onShowToast={showToast}
+            />
+          )}
+
+          {effectiveTab === 'image_card' && (
+            <ImageCardTab
+              user={activeUser}
+              links={links}
+              customDomains={customDomains}
+              brandSecurity={brandSecurity}
+              onGoToPlans={() => openTab('plans')}
+              onGoToTeamDomains={() => openTab('team')}
+              onUploadImage={handleUploadImage}
+              onCreateLinks={handleCreateLinksWithResult}
+              onCopy={handleCopy}
+              onHitMain={handleHitMain}
+              onCheckHealth={handleCheckLinkHealth}
               onEditItem={(item) => {
                 if (activeUser.role !== 'admin' && dLeft <= 0) {
                   showToast('VIP expired! Redeem a VIP code to edit links.', true);
@@ -1486,6 +1659,7 @@ export default function App() {
         disallowHostDomain={brandSecurity.disallowHostDomainForLinks !== false}
         onClose={() => setEditingLink(null)}
         onCheckHealth={handleCheckLinkHealth}
+        onUploadImage={handleUploadImage}
         onSave={(linkId, updates) => {
           void handleSaveLinkEdit(linkId, updates);
         }}

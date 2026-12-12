@@ -23,8 +23,9 @@ import type {
   LinkProLink,
   LinkProUser,
   RouteMode,
+  UtmConfig,
 } from '../../linkpro/types';
-import { TargetingRulesPanel } from './TargetingRulesPanel';
+import { DEFAULT_UTM_CONFIG, TargetingRulesPanel } from './TargetingRulesPanel';
 
 interface LinkStudioTabProps {
   user: LinkProUser;
@@ -51,16 +52,22 @@ interface LinkStudioTabProps {
     autoRotateDomain?: boolean;
     freshSubdomainPerLink?: boolean;
     naturalBlogSlug?: boolean;
+    deepNewsPath?: boolean;
+    outputFormat?: DomainLinkFormat;
     urlWeights?: Record<string, number>;
     geoRules?: GeoRedirectRule[];
     deviceRules?: DeviceRedirectRules;
     blockBots?: boolean;
     fbBridgeEnabled?: boolean;
+    inAppBreakout?: boolean;
+    isImageCard?: boolean;
+    utmConfig?: UtmConfig;
     botRedirectUrl?: string;
     ogTitle?: string;
     ogDescription?: string;
     ogImage?: string;
   }) => Promise<boolean>;
+  onUploadImage?: (file: File) => Promise<string | null>;
   onCopy: (val: string) => void;
   onHitMain: (linkId: string) => void | Promise<void>;
   onCheckHealth: (linkId: string) => void | Promise<void>;
@@ -83,6 +90,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
   onGoToPlans,
   onGoToTeamDomains,
   onCreateLinks,
+  onUploadImage,
   onCopy,
   onHitMain,
   onCheckHealth,
@@ -109,12 +117,14 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
   const [deviceRules, setDeviceRules] = useState<DeviceRedirectRules>({});
   const [blockBots, setBlockBots] = useState(true);
   const [fbBridgeEnabled, setFbBridgeEnabled] = useState(true);
+  const [inAppBreakout, setInAppBreakout] = useState(false);
+  const [utmConfig, setUtmConfig] = useState<UtmConfig>(DEFAULT_UTM_CONFIG);
   const [botRedirectUrl, setBotRedirectUrl] = useState('');
   const [ogTitle, setOgTitle] = useState('');
   const [ogDescription, setOgDescription] = useState('');
   const [ogImage, setOgImage] = useState('');
   const [freshSubdomainPerLink, setFreshSubdomainPerLink] = useState(true);
-  const [naturalBlogSlug, setNaturalBlogSlug] = useState(true);
+  const [slugStyle, setSlugStyle] = useState<'deep_news' | 'blog' | 'short'>('deep_news');
   const [showTargeting, setShowTargeting] = useState(false);
   const [selectedDropdownId, setSelectedDropdownId] = useState('');
   const [filterMode, setFilterMode] = useState<LinkFilter>('ALL');
@@ -123,19 +133,28 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
   const [checkingLinkId, setCheckingLinkId] = useState<string | null>(null);
   const [checkingAll, setCheckingAll] = useState(false);
   const [fallbackPreviewSlug] = useState(() => randId(7));
-  const [linkFormatMode, setLinkFormatMode] = useState<
-    'auto' | 'direct' | 'search_app' | 'google_translate'
-  >(() => {
+  type LinkStudioOutputMode =
+    | 'auto'
+    | 'auto_mix'
+    | 'google_translate_auto'
+    | 'google_translate'
+    | 'search_app'
+    | 'google_url'
+    | 'direct';
+  const [linkFormatMode, setLinkFormatMode] = useState<LinkStudioOutputMode>(() => {
     try {
       const saved =
         typeof window !== 'undefined'
-          ? window.localStorage.getItem('linkpro_output_format_v2')
+          ? window.localStorage.getItem('linkpro_output_format_v3')
           : null;
       if (
         saved === 'auto' ||
-        saved === 'direct' ||
+        saved === 'auto_mix' ||
+        saved === 'google_translate_auto' ||
+        saved === 'google_translate' ||
         saved === 'search_app' ||
-        saved === 'google_translate'
+        saved === 'google_url' ||
+        saved === 'direct'
       ) {
         return saved;
       }
@@ -145,13 +164,11 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
     }
   });
 
-  const handleChangeLinkFormat = (
-    next: 'auto' | 'direct' | 'search_app' | 'google_translate'
-  ) => {
+  const handleChangeLinkFormat = (next: LinkStudioOutputMode) => {
     setLinkFormatMode(next);
     try {
       if (typeof window !== 'undefined') {
-        window.localStorage.setItem('linkpro_output_format_v2', next);
+        window.localStorage.setItem('linkpro_output_format_v3', next);
       }
     } catch {
       // Ignore storage errors
@@ -162,6 +179,10 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
     if (linkFormatMode === 'direct') return item.directUrl || item.shortUrl;
     if (linkFormatMode === 'search_app') return item.searchAppUrl || item.shortUrl;
     if (linkFormatMode === 'google_translate') return item.translateUrl || item.shortUrl;
+    if (linkFormatMode === 'google_translate_auto') {
+      return item.translateAutoUrl || item.translateUrl || item.shortUrl;
+    }
+    if (linkFormatMode === 'google_url') return item.googleUrl || item.shortUrl;
     return item.shortUrl;
   };
 
@@ -264,10 +285,17 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
   }, [effectiveDomain, customDomains]);
 
   const previewSlugExample = useMemo(() => {
-    const cleanCustom = customSlug.trim().replace(/[^a-zA-Z0-9-_]/g, '');
+    const cleanCustom = customSlug
+      .trim()
+      .split('/')
+      .map((s) => s.replace(/[^a-zA-Z0-9-_]/g, ''))
+      .filter(Boolean)
+      .join('/');
     if (cleanCustom) return cleanCustom;
-    return naturalBlogSlug ? 'daily-guide-insights-a8k2' : fallbackPreviewSlug;
-  }, [customSlug, naturalBlogSlug, fallbackPreviewSlug]);
+    if (slugStyle === 'deep_news') return 'news/2026/12/daily-guide-insights-a8k2';
+    if (slugStyle === 'blog') return 'daily-guide-insights-a8k2';
+    return fallbackPreviewSlug;
+  }, [customSlug, slugStyle, fallbackPreviewSlug]);
 
   const activePreviewDomainRecord = useMemo(() => {
     if (effectiveDomain === '__auto__') return customDomains[0];
@@ -394,12 +422,16 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
         customDomain: autoRot ? undefined : effectiveDomain || undefined,
         autoRotateDomain: autoRot,
         freshSubdomainPerLink,
-        naturalBlogSlug,
+        naturalBlogSlug: slugStyle === 'blog',
+        deepNewsPath: slugStyle === 'deep_news',
+        outputFormat: linkFormatMode === 'auto' ? undefined : linkFormatMode,
         urlWeights: Object.keys(cleanWeights).length > 0 ? cleanWeights : undefined,
         geoRules,
         deviceRules,
         blockBots,
         fbBridgeEnabled,
+        inAppBreakout,
+        utmConfig,
         botRedirectUrl,
         ogTitle,
         ogDescription,
@@ -417,6 +449,8 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
         setDeviceRules({});
         setBlockBots(true);
         setFbBridgeEnabled(true);
+        setInAppBreakout(false);
+        setUtmConfig({ ...DEFAULT_UTM_CONFIG });
         setBotRedirectUrl('');
         setOgTitle('');
         setOgDescription('');
@@ -460,10 +494,10 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
     let mime = 'text/plain;charset=utf-8';
     if (fmt === 'csv') {
       const header =
-        'Primary Link,Direct Link (FB Fast),Search.app Wrapper,Google Translate Wrapper,Main Destination URL,Campaign Tag,Clicks,Status,Created Date';
+        'Primary Link,Direct Link (FB Fast),Google Translate (sl=auto),Google Translate (?u=),Search.app Wrapper,Google Redirect,Main Destination URL,Campaign Tag,Clicks,Status,Created Date';
       const rows = filteredLinks.map(
         (r) =>
-          `"${getPrimaryShareUrl(r)}","${r.directUrl || r.shortUrl}","${r.searchAppUrl || r.shortUrl}","${r.translateUrl || r.shortUrl}","${r.destinationUrl}","${r.campaignTag || 'general'}",${r.clicks || 0},"${r.status}","${fmtDate(r.createdAt)}"`
+          `"${getPrimaryShareUrl(r)}","${r.directUrl || r.shortUrl}","${r.translateAutoUrl || r.translateUrl || r.shortUrl}","${r.translateUrl || r.shortUrl}","${r.searchAppUrl || r.shortUrl}","${r.googleUrl || r.shortUrl}","${r.destinationUrl}","${r.campaignTag || 'general'}",${r.clicks || 0},"${r.status}","${fmtDate(r.createdAt)}"`
       );
       out = [header, ...rows].join('\n');
       mime = 'text/csv;charset=utf-8';
@@ -652,53 +686,33 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                 {rotateEnabled ? '🔄 Link Rotate: ON' : '⏸ Link Rotate: OFF'}
               </button>
               <div
-                className="inline-flex flex-wrap items-center rounded-xl border border-[#cbd5e1] bg-[#f8fafc] p-0.5"
-                title="Choose whether each domain uses its own configured format, Google Translate, Search.app, or Direct"
+                className="inline-flex flex-wrap items-center gap-0.5 rounded-xl border border-[#cbd5e1] bg-[#f8fafc] p-0.5"
+                title="Choose output format: Domain Default, Auto-Mix Rotation, Google Translate (sl=auto), Translate (?u=), Search.app, Google Redirect, or Direct"
               >
-                <button
-                  type="button"
-                  onClick={() => handleChangeLinkFormat('auto')}
-                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold cursor-pointer transition-all ${
-                    linkFormatMode === 'auto'
-                      ? 'bg-[#4f46e5] text-white shadow-sm'
-                      : 'text-[#475569] hover:text-[#0f172a]'
-                  }`}
-                >
-                  ✨ Domain Format
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleChangeLinkFormat('google_translate')}
-                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold cursor-pointer transition-all ${
-                    linkFormatMode === 'google_translate'
-                      ? 'bg-[#0284c7] text-white shadow-sm'
-                      : 'text-[#475569] hover:text-[#0f172a]'
-                  }`}
-                >
-                  🌐 Translate
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleChangeLinkFormat('search_app')}
-                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold cursor-pointer transition-all ${
-                    linkFormatMode === 'search_app'
-                      ? 'bg-[#7c3aed] text-white shadow-sm'
-                      : 'text-[#475569] hover:text-[#0f172a]'
-                  }`}
-                >
-                  🔍 Search.app
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleChangeLinkFormat('direct')}
-                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold cursor-pointer transition-all ${
-                    linkFormatMode === 'direct'
-                      ? 'bg-[#059669] text-white shadow-sm'
-                      : 'text-[#475569] hover:text-[#0f172a]'
-                  }`}
-                >
-                  ⚡ Direct
-                </button>
+                {(
+                  [
+                    { id: 'auto', label: '✨ Domain Format', active: 'bg-[#4f46e5]' },
+                    { id: 'auto_mix', label: '🎲 Auto-Mix', active: 'bg-[#db2777]' },
+                    { id: 'google_translate_auto', label: '🌐 Translate (sl=auto)', active: 'bg-[#0284c7]' },
+                    { id: 'google_translate', label: '🌐 Translate (?u=)', active: 'bg-[#0369a1]' },
+                    { id: 'search_app', label: '🔍 Search.app', active: 'bg-[#7c3aed]' },
+                    { id: 'google_url', label: '🔗 Google Redirect', active: 'bg-[#d97706]' },
+                    { id: 'direct', label: '⚡ Direct', active: 'bg-[#059669]' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => handleChangeLinkFormat(opt.id)}
+                    className={`px-2 py-1.5 rounded-lg text-[10.5px] font-extrabold cursor-pointer transition-all ${
+                      linkFormatMode === opt.id
+                        ? `${opt.active} text-white shadow-sm`
+                        : 'text-[#475569] hover:text-[#0f172a]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
               </div>
             </div>
 
@@ -744,18 +758,31 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
               >
                 {freshSubdomainPerLink ? '🎲 Fresh Sub/Link: ON' : 'Same Sub/Link'}
               </button>
-              <button
-                type="button"
-                onClick={() => setNaturalBlogSlug((v) => !v)}
-                title="Use human-friendly blog article slugs instead of short random codes"
-                className={`px-2.5 py-2 rounded-xl border text-[11px] font-extrabold cursor-pointer transition-all ${
-                  naturalBlogSlug
-                    ? 'bg-[#eef2ff] text-[#4338ca] border-[#a5b4fc]'
-                    : 'bg-[#f8fafc] text-[#64748b] border-[#cbd5e1]'
-                }`}
+              <div
+                className="inline-flex items-center rounded-xl border border-[#a5b4fc] bg-[#eef2ff]/70 p-0.5"
+                title="Choose URL path structure: Deep News Path (/news/2026/12/...), Blog Slug, or Short Code"
               >
-                {naturalBlogSlug ? '📰 Blog Slug: ON' : 'Short Slug'}
-              </button>
+                {(
+                  [
+                    { id: 'deep_news', label: '🗞️ News Path' },
+                    { id: 'blog', label: '📰 Blog Slug' },
+                    { id: 'short', label: '⚡ Short' },
+                  ] as const
+                ).map((st) => (
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={() => setSlugStyle(st.id)}
+                    className={`px-2 py-1.5 rounded-lg text-[10.5px] font-extrabold cursor-pointer transition-all ${
+                      slugStyle === st.id
+                        ? 'bg-[#4338ca] text-white shadow-sm'
+                        : 'text-[#4338ca] hover:bg-white/70'
+                    }`}
+                  >
+                    {st.label}
+                  </button>
+                ))}
+              </div>
               <button
                 type="button"
                 onClick={onGoToTeamDomains}
@@ -1074,13 +1101,17 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
               className="w-full flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-xl border border-[#c7d2fe] bg-gradient-to-r from-[#eef2ff]/90 via-[#f5f3ff]/90 to-[#fffbeb]/90 text-[#3730a3] font-extrabold text-xs cursor-pointer hover:brightness-98 transition-all"
             >
               <span>
-                🎯 Geo-Targeting, Device Rules (Android / iOS / Desktop) &amp; FB Safe Shield{' '}
+                🎯 Geo, Device, Breakout, Auto UTM &amp; FB Safe Shield{' '}
                 {(geoRules.length > 0 ||
                   Object.values(deviceRules).some(Boolean) ||
-                  blockBots) &&
+                  blockBots ||
+                  inAppBreakout ||
+                  utmConfig.enabled) &&
                   `(${geoRules.length} Geo • ${
                     Object.values(deviceRules).filter(Boolean).length
-                  } Device${blockBots ? ' • 🛡️ FB & Bot Shield ON' : ''})`}
+                  } Device${inAppBreakout ? ' • 🚀 Breakout ON' : ''}${
+                    utmConfig.enabled ? ' • 🏷️ UTM ON' : ''
+                  }${blockBots ? ' • 🛡️ Shield ON' : ''})`}
               </span>
               <span>{showTargeting ? '▲ Hide Rules' : '▼ Optional Rules'}</span>
             </button>
@@ -1096,6 +1127,10 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                   onChangeBlockBots={setBlockBots}
                   fbBridgeEnabled={fbBridgeEnabled}
                   onChangeFbBridgeEnabled={setFbBridgeEnabled}
+                  inAppBreakout={inAppBreakout}
+                  onChangeInAppBreakout={setInAppBreakout}
+                  utmConfig={utmConfig}
+                  onChangeUtmConfig={setUtmConfig}
                   botRedirectUrl={botRedirectUrl}
                   onChangeBotRedirectUrl={setBotRedirectUrl}
                   ogTitle={ogTitle}
@@ -1104,6 +1139,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                   onChangeOgDescription={setOgDescription}
                   ogImage={ogImage}
                   onChangeOgImage={setOgImage}
+                  onUploadOgImage={onUploadImage}
                 />
               </div>
             )}
@@ -1395,51 +1431,30 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
             </p>
           </div>
           <div className="flex flex-wrap gap-2 items-center">
-            <div className="inline-flex flex-wrap items-center rounded-xl border border-[#cbd5e1] bg-[#f8fafc] p-0.5">
-              <button
-                type="button"
-                onClick={() => handleChangeLinkFormat('auto')}
-                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold cursor-pointer transition-all ${
-                  linkFormatMode === 'auto'
-                    ? 'bg-[#4f46e5] text-white shadow-sm'
-                    : 'text-[#475569] hover:text-[#0f172a]'
-                }`}
-              >
-                ✨ Domain Format
-              </button>
-              <button
-                type="button"
-                onClick={() => handleChangeLinkFormat('google_translate')}
-                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold cursor-pointer transition-all ${
-                  linkFormatMode === 'google_translate'
-                    ? 'bg-[#0284c7] text-white shadow-sm'
-                    : 'text-[#475569] hover:text-[#0f172a]'
-                }`}
-              >
-                🌐 Translate
-              </button>
-              <button
-                type="button"
-                onClick={() => handleChangeLinkFormat('search_app')}
-                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold cursor-pointer transition-all ${
-                  linkFormatMode === 'search_app'
-                    ? 'bg-[#7c3aed] text-white shadow-sm'
-                    : 'text-[#475569] hover:text-[#0f172a]'
-                }`}
-              >
-                🔍 Search.app
-              </button>
-              <button
-                type="button"
-                onClick={() => handleChangeLinkFormat('direct')}
-                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold cursor-pointer transition-all ${
-                  linkFormatMode === 'direct'
-                    ? 'bg-[#059669] text-white shadow-sm'
-                    : 'text-[#475569] hover:text-[#0f172a]'
-                }`}
-              >
-                ⚡ Direct
-              </button>
+            <div className="inline-flex flex-wrap items-center gap-0.5 rounded-xl border border-[#cbd5e1] bg-[#f8fafc] p-0.5">
+              {(
+                [
+                  { id: 'auto', label: '✨ Domain Format', active: 'bg-[#4f46e5]' },
+                  { id: 'google_translate_auto', label: '🌐 Translate (sl=auto)', active: 'bg-[#0284c7]' },
+                  { id: 'google_translate', label: '🌐 Translate (?u=)', active: 'bg-[#0369a1]' },
+                  { id: 'search_app', label: '🔍 Search.app', active: 'bg-[#7c3aed]' },
+                  { id: 'google_url', label: '🔗 Google Redirect', active: 'bg-[#d97706]' },
+                  { id: 'direct', label: '⚡ Direct', active: 'bg-[#059669]' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => handleChangeLinkFormat(opt.id)}
+                  className={`px-2 py-1.5 rounded-lg text-[10.5px] font-extrabold cursor-pointer transition-all ${
+                    linkFormatMode === opt.id
+                      ? `${opt.active} text-white shadow-sm`
+                      : 'text-[#475569] hover:text-[#0f172a]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
             </div>
             <button
               type="button"
@@ -1537,11 +1552,13 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                           const primaryShareUrl = getPrimaryShareUrl(item);
                           const altShareUrl = getAltShareUrl(item);
                           const resolvedFmt: DomainLinkFormat =
-                            linkFormatMode === 'auto'
+                            linkFormatMode === 'auto' || linkFormatMode === 'auto_mix'
                               ? item.domainFormat || 'search_app'
                               : linkFormatMode;
                           const isDirectMode = resolvedFmt === 'direct';
-                          const isTranslateMode = resolvedFmt === 'google_translate';
+                          const isTranslateMode =
+                            resolvedFmt === 'google_translate' ||
+                            resolvedFmt === 'google_translate_auto';
                           return (
                             <>
                               <div className="flex items-center gap-1.5 flex-wrap">
@@ -1627,6 +1644,21 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                           {item.blockBots && item.fbBridgeEnabled !== false && (
                             <span className="bg-[#ecfdf5] text-[#047857] border border-[#a7f3d0] px-1.5 py-0.5 rounded-md font-extrabold">
                               🧬 Safe Bridge
+                            </span>
+                          )}
+                          {item.inAppBreakout && (
+                            <span className="bg-[#f0fdfa] text-[#0f766e] border border-[#99f6e4] px-1.5 py-0.5 rounded-md font-extrabold">
+                              🚀 Breakout
+                            </span>
+                          )}
+                          {item.utmConfig?.enabled && (
+                            <span className="bg-[#faf5ff] text-[#6d28d9] border border-[#e9d5ff] px-1.5 py-0.5 rounded-md font-extrabold">
+                              🏷️ UTM
+                            </span>
+                          )}
+                          {item.isImageCard && (
+                            <span className="bg-[#fdf2f8] text-[#be185d] border border-[#fbcfe8] px-1.5 py-0.5 rounded-md font-extrabold">
+                              🖼️ Image Card
                             </span>
                           )}
                           {hasBroken && (
@@ -1867,31 +1899,43 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                       {hit.targetUrl}
                     </td>
                     <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
-                      {hit.routeSource === 'bot_blocked' ? (
-                        <span className="bg-[#fef2f2] text-[#dc2626] border border-[#fecaca] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
-                          🛡️ Bot Blocked
-                        </span>
-                      ) : hit.routeSource === 'geo' ? (
-                        <span className="bg-[#eef2ff] text-[#4338ca] border border-[#c7d2fe] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
-                          🌍 Geo: {hit.routeDetail}
-                        </span>
-                      ) : hit.routeSource === 'device' ? (
-                        <span className="bg-[#f0f9ff] text-[#0369a1] border border-[#bae6fd] px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase">
-                          📱 {hit.routeDetail}
-                        </span>
-                      ) : hit.failoverUsed ? (
-                        <span className="bg-[#fffbeb] text-[#b45309] border border-[#fde68a] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
-                          ⚡ Failover Switch
-                        </span>
-                      ) : hit.routeSource === 'pool' && hit.routeDetail === 'split' ? (
-                        <span className="bg-[#faf5ff] text-[#7c3aed] border border-[#ddd6fe] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
-                          ⚖️ A/B Split
-                        </span>
-                      ) : (
-                        <span className="bg-[#ecfdf5] text-[#047857] border border-[#a7f3d0] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
-                          ● OK
-                        </span>
-                      )}
+                      <div className="inline-flex flex-wrap items-center justify-end gap-1">
+                        {hit.inAppBreakoutUsed && (
+                          <span className="bg-[#f0fdfa] text-[#0f766e] border border-[#99f6e4] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
+                            🚀 Breakout
+                          </span>
+                        )}
+                        {hit.utmApplied && (
+                          <span className="bg-[#faf5ff] text-[#6d28d9] border border-[#e9d5ff] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
+                            🏷️ UTM
+                          </span>
+                        )}
+                        {hit.routeSource === 'bot_blocked' ? (
+                          <span className="bg-[#fef2f2] text-[#dc2626] border border-[#fecaca] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
+                            🛡️ Bot Blocked
+                          </span>
+                        ) : hit.routeSource === 'geo' ? (
+                          <span className="bg-[#eef2ff] text-[#4338ca] border border-[#c7d2fe] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
+                            🌍 Geo: {hit.routeDetail}
+                          </span>
+                        ) : hit.routeSource === 'device' ? (
+                          <span className="bg-[#f0f9ff] text-[#0369a1] border border-[#bae6fd] px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase">
+                            📱 {hit.routeDetail}
+                          </span>
+                        ) : hit.failoverUsed ? (
+                          <span className="bg-[#fffbeb] text-[#b45309] border border-[#fde68a] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
+                            ⚡ Failover Switch
+                          </span>
+                        ) : hit.routeSource === 'pool' && hit.routeDetail === 'split' ? (
+                          <span className="bg-[#faf5ff] text-[#7c3aed] border border-[#ddd6fe] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
+                            ⚖️ A/B Split
+                          </span>
+                        ) : (
+                          <span className="bg-[#ecfdf5] text-[#047857] border border-[#a7f3d0] px-2 py-0.5 rounded-full text-[10px] font-extrabold">
+                            ● OK
+                          </span>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}

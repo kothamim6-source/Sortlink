@@ -287,8 +287,11 @@ export const TeamAndDomainsTab: React.FC<TeamAndDomainsTabProps> = ({
                 <span className="text-[11px] font-extrabold text-[#334155]">Link Format:</span>
                 {(
                   [
-                    { id: 'google_translate', label: '🌐 Google Translate' },
+                    { id: 'google_translate_auto', label: '🌐 Translate (sl=auto)' },
+                    { id: 'google_translate', label: '🌐 Translate (?u=)' },
                     { id: 'search_app', label: '🔍 Search.app' },
+                    { id: 'google_url', label: '🔗 Google Redirect' },
+                    { id: 'auto_mix', label: '🎲 Auto-Mix Rotate' },
                     { id: 'direct', label: '⚡ Direct' },
                     { id: 'custom', label: '🧩 Custom Prefix' },
                   ] as const
@@ -337,9 +340,9 @@ export const TeamAndDomainsTab: React.FC<TeamAndDomainsTabProps> = ({
                     `https://${
                       domainInput
                         .trim()
-                        .replace(/^https?:\/\/(?:translate\.google\.com\/translate\?u=|search\.app\/\?link=)/i, '')
+                        .replace(/^https?:\/\/(?:translate\.google\.com\/translate\?(?:[^#]*?&)?u=|search\.app\/\?(?:[^#]*?&)?link=|(?:www\.)?google\.com\/url\?(?:[^#]*?&)?(?:q|url)=)/i, '')
                         .replace(/^https?:\/\//i, '')
-                        .split(/[/?#]/)[0] || 'urlshorty.app'
+                        .split(/[/?#&]/)[0] || 'urlshorty.app'
                     }/xdsah1`,
                     'xdsah1',
                     domainFormat,
@@ -439,8 +442,11 @@ export const TeamAndDomainsTab: React.FC<TeamAndDomainsTabProps> = ({
                               }
                               className="px-2.5 py-1.5 rounded-lg border border-[#c7d2fe] bg-white text-[#3730a3] font-bold text-[11px] outline-none cursor-pointer"
                             >
-                              <option value="google_translate">🌐 Google Translate</option>
+                              <option value="google_translate_auto">🌐 Translate (sl=auto)</option>
+                              <option value="google_translate">🌐 Translate (?u=)</option>
                               <option value="search_app">🔍 Search.app</option>
+                              <option value="google_url">🔗 Google Redirect</option>
+                              <option value="auto_mix">🎲 Auto-Mix Rotate</option>
                               <option value="direct">⚡ Direct</option>
                               <option value="custom">🧩 Custom Prefix</option>
                             </select>

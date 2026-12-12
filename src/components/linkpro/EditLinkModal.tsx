@@ -6,8 +6,9 @@ import type {
   LinkProCustomDomain,
   LinkProLink,
   RouteMode,
+  UtmConfig,
 } from '../../linkpro/types';
-import { TargetingRulesPanel } from './TargetingRulesPanel';
+import { DEFAULT_UTM_CONFIG, TargetingRulesPanel } from './TargetingRulesPanel';
 
 interface UrlRowItem {
   key: string;
@@ -37,12 +38,15 @@ interface EditLinkModalProps {
       deviceRules: DeviceRedirectRules;
       blockBots: boolean;
       fbBridgeEnabled: boolean;
+      inAppBreakout: boolean;
+      utmConfig: UtmConfig;
       botRedirectUrl: string;
       ogTitle: string;
       ogDescription: string;
       ogImage: string;
     }
   ) => void | Promise<void>;
+  onUploadImage?: (file: File) => Promise<string | null>;
 }
 
 export const EditLinkModal: React.FC<EditLinkModalProps> = ({
@@ -52,6 +56,7 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
   onClose,
   onCheckHealth,
   onSave,
+  onUploadImage,
 }) => {
   const [routeMode, setRouteMode] = useState<RouteMode>('live_redirect');
   const [urlRows, setUrlRows] = useState<UrlRowItem[]>([]);
@@ -63,6 +68,8 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
   const [deviceRules, setDeviceRules] = useState<DeviceRedirectRules>({});
   const [blockBots, setBlockBots] = useState(false);
   const [fbBridgeEnabled, setFbBridgeEnabled] = useState(true);
+  const [inAppBreakout, setInAppBreakout] = useState(false);
+  const [utmConfig, setUtmConfig] = useState<UtmConfig>(DEFAULT_UTM_CONFIG);
   const [botRedirectUrl, setBotRedirectUrl] = useState('');
   const [ogTitle, setOgTitle] = useState('');
   const [ogDescription, setOgDescription] = useState('');
@@ -107,15 +114,34 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
     const initGeo = Array.isArray(link.geoRules) ? link.geoRules : [];
     const initDev = link.deviceRules && typeof link.deviceRules === 'object' ? link.deviceRules : {};
     const initBots = Boolean(link.blockBots);
+    const initBreakout = Boolean(link.inAppBreakout);
+    const initUtm: UtmConfig = link.utmConfig
+      ? {
+          enabled: Boolean(link.utmConfig.enabled),
+          utmSource: link.utmConfig.utmSource || '',
+          utmMedium: link.utmConfig.utmMedium || '',
+          utmCampaign: link.utmConfig.utmCampaign || '',
+          utmContent: link.utmConfig.utmContent || '',
+          utmTerm: link.utmConfig.utmTerm || '',
+        }
+      : { ...DEFAULT_UTM_CONFIG };
     setGeoRules(initGeo);
     setDeviceRules(initDev);
     setBlockBots(initBots);
     setFbBridgeEnabled(link.fbBridgeEnabled !== false);
+    setInAppBreakout(initBreakout);
+    setUtmConfig(initUtm);
     setBotRedirectUrl(link.botRedirectUrl || '');
     setOgTitle(link.ogTitle || '');
     setOgDescription(link.ogDescription || '');
     setOgImage(link.ogImage || '');
-    setShowTargeting(initGeo.length > 0 || Object.keys(initDev).length > 0 || initBots);
+    setShowTargeting(
+      initGeo.length > 0 ||
+        Object.keys(initDev).length > 0 ||
+        initBots ||
+        initBreakout ||
+        initUtm.enabled
+    );
     setShowBulkAdd(false);
     setBulkAppendText('');
   }, [link]);
@@ -267,6 +293,8 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
         deviceRules,
         blockBots,
         fbBridgeEnabled,
+        inAppBreakout,
+        utmConfig,
         botRedirectUrl,
         ogTitle,
         ogDescription,
@@ -322,14 +350,24 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
             </label>
             <div className="font-mono-code font-bold text-[#047857] text-xs break-all bg-[#ecfdf5] p-2.5 rounded-[10px] border border-[#a7f3d0] space-y-1">
               <div className="text-[#4338ca]">✨ Active: {link.shortUrl}</div>
+              {link.translateAutoUrl && link.translateAutoUrl !== link.shortUrl && (
+                <div className="text-[10.5px] text-[#0369a1]">
+                  🌐 Translate (sl=auto): {link.translateAutoUrl}
+                </div>
+              )}
               {link.translateUrl && link.translateUrl !== link.shortUrl && (
                 <div className="text-[10.5px] text-[#0369a1]">
-                  🌐 Translate: {link.translateUrl}
+                  🌐 Translate (?u=): {link.translateUrl}
                 </div>
               )}
               {link.searchAppUrl && link.searchAppUrl !== link.shortUrl && (
                 <div className="text-[10.5px] text-[#6d28d9]">
                   🔍 Search.app: {link.searchAppUrl}
+                </div>
+              )}
+              {link.googleUrl && link.googleUrl !== link.shortUrl && (
+                <div className="text-[10.5px] text-[#b45309]">
+                  🔗 Google Redirect: {link.googleUrl}
                 </div>
               )}
               <div>⚡ Direct (FB Fast): {link.directUrl || link.shortUrl}</div>
@@ -629,14 +667,22 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
           <button
             type="button"
             onClick={() => setShowTargeting((v) => !v)}
-            className="w-full flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-xl border border-[#c7d2fe] bg-gradient-to-r from-[#eef2ff] via-[#f5f3ff] to-[#fffbeb] text-[#3730a3] font-extrabold text-xs cursor-pointer hover:brightness-98"
+            className="w-full flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-800 font-semibold text-xs cursor-pointer hover:bg-slate-100 transition-colors"
           >
             <span>
-              🎯 Geo-Targeting, Device Rules &amp; Bot Shield{' '}
-              {(geoRules.length > 0 || deviceRuleCount > 0 || blockBots) &&
-                `(${geoRules.length} Geo • ${deviceRuleCount} Device${blockBots ? ' • 🛡️ Bot Shield ON' : ''})`}
+              Geo, Device, Breakout, Auto UTM &amp; Bot Shield
+              {(geoRules.length > 0 ||
+                deviceRuleCount > 0 ||
+                blockBots ||
+                inAppBreakout ||
+                utmConfig.enabled) &&
+                ` (${geoRules.length} Geo · ${deviceRuleCount} Device${
+                  inAppBreakout ? ' · Breakout ON' : ''
+                }${utmConfig.enabled ? ' · UTM ON' : ''}${
+                  blockBots ? ' · Shield ON' : ''
+                })`}
             </span>
-            <span>{showTargeting ? '▲ Hide Rules' : '▼ Configure Rules'}</span>
+            <span className="text-slate-500">{showTargeting ? 'Hide Rules' : 'Configure Rules'}</span>
           </button>
 
           {showTargeting && (
@@ -650,6 +696,10 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
                 onChangeBlockBots={setBlockBots}
                 fbBridgeEnabled={fbBridgeEnabled}
                 onChangeFbBridgeEnabled={setFbBridgeEnabled}
+                inAppBreakout={inAppBreakout}
+                onChangeInAppBreakout={setInAppBreakout}
+                utmConfig={utmConfig}
+                onChangeUtmConfig={setUtmConfig}
                 botRedirectUrl={botRedirectUrl}
                 onChangeBotRedirectUrl={setBotRedirectUrl}
                 ogTitle={ogTitle}
@@ -658,6 +708,7 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
                 onChangeOgDescription={setOgDescription}
                 ogImage={ogImage}
                 onChangeOgImage={setOgImage}
+                onUploadOgImage={onUploadImage}
                 brokenUrls={link.brokenUrls}
                 urlHealth={link.urlHealth}
               />
