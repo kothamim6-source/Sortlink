@@ -16,9 +16,11 @@ if (!fs.existsSync(path.join(distDir, 'index.html'))) {
   throw new Error('Frontend build (dist/index.html) not found. Run `npm run build` first.');
 }
 
-// 1. Copy dist/ -> cpanel_dist/ (for local testing/compatibility)
+// 1. Copy dist/ -> cpanel_dist/ (for local testing/compatibility) & strip unused chat screenshots
 fs.rmSync(cpanelDistDir, { recursive: true, force: true });
 fs.cpSync(distDir, cpanelDistDir, { recursive: true });
+fs.rmSync(path.join(cpanelDistDir, 'assets', 'aistudio'), { recursive: true, force: true });
+fs.rmSync(path.join(cpanelDistDir, 'src'), { recursive: true, force: true });
 
 // 2. Bundle server.ts -> server.mjs (Node ESM with only runtime externals express/dotenv)
 await esbuild({
