@@ -22,18 +22,21 @@ fs.cpSync(distDir, cpanelDistDir, { recursive: true });
 fs.rmSync(path.join(cpanelDistDir, 'assets', 'aistudio'), { recursive: true, force: true });
 fs.rmSync(path.join(cpanelDistDir, 'src'), { recursive: true, force: true });
 
-// 2. Bundle server.ts -> server.mjs (Node ESM with only runtime externals express/dotenv)
+// 2. Bundle server.ts + express + dotenv -> standalone server.mjs (zero node_modules needed on cPanel!)
 await esbuild({
   entryPoints: [path.join(rootDir, 'server.ts')],
   bundle: true,
   platform: 'node',
   format: 'esm',
-  packages: 'external',
+  external: ['vite'],
+  banner: {
+    js: "import { createRequire as __linkproCreateRequire } from 'node:module'; const require = __linkproCreateRequire(import.meta.url);",
+  },
   outfile: serverOutFile,
   logLevel: 'info',
 });
 
-// 3. Stage crash-free cPanel release directory (no Vite/React/TypeScript/GenAI deps)
+// 3. Stage crash-free cPanel release directory (standalone server.mjs requires 0 external npm installs)
 fs.rmSync(releaseDir, { recursive: true, force: true });
 fs.mkdirSync(releaseDir, { recursive: true });
 
@@ -49,10 +52,7 @@ const cpanelPackageJson = {
   scripts: {
     start: 'node server.mjs',
   },
-  dependencies: {
-    dotenv: rootPkg.dependencies?.dotenv || '^17.2.3',
-    express: rootPkg.dependencies?.express || '^4.21.2',
-  },
+  dependencies: {},
   engines: {
     node: '>=18.0.0',
   },
@@ -73,7 +73,7 @@ const htaccessExample = `# Reference ONLY if your cPanel Node.js Selector doesn'
 # 1) Application startup file = server.mjs
 # 2) Application root = folder containing server.mjs, package.json, cpanel_dist/
 # 3) Application mode = Production
-# 4) Run NPM Install (only installs express + dotenv cleanly, zero Vite crash)
+# 4) No "Run NPM Install" needed — server.mjs is standalone (zero external packages required!)
 # 5) Point custom domains + Wildcard *.yourdomain.com as Addon/Alias Domain to this same app root (or proxy via Cloudflare).
 `;
 fs.writeFileSync(path.join(releaseDir, 'README-CPANEL.txt'), htaccessExample, 'utf-8');
