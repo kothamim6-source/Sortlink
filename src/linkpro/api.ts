@@ -26,13 +26,21 @@ export class LinkProApiError extends Error {
   status: number;
   code?: string;
   email?: string;
+  data?: Record<string, unknown>;
 
-  constructor(message: string, status: number, code?: string, email?: string) {
+  constructor(
+    message: string,
+    status: number,
+    code?: string,
+    email?: string,
+    data?: Record<string, unknown>
+  ) {
     super(message);
     this.name = 'LinkProApiError';
     this.status = status;
     this.code = code;
     this.email = email;
+    this.data = data;
   }
 }
 
@@ -93,7 +101,7 @@ async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
         : `Request failed (${res.status})`;
     const code = typeof data.code === 'string' ? data.code : undefined;
     const email = typeof data.email === 'string' ? data.email : undefined;
-    throw new LinkProApiError(msg, res.status, code, email);
+    throw new LinkProApiError(msg, res.status, code, email, data);
   }
 
   return data as T;

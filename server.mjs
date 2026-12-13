@@ -25371,6 +25371,11 @@ function applyUtmParams(targetUrl, utm, ctx) {
     return { url: targetUrl, applied: false };
   }
 }
+function isPlatformSubdomainHost(raw) {
+  const host = (raw || "").trim().toLowerCase();
+  if (!host) return false;
+  return host.endsWith(".workers.dev") || host.endsWith(".pages.dev") || host.endsWith(".vercel.app") || host.endsWith(".netlify.app") || host.endsWith(".onrender.com") || host.endsWith(".herokuapp.com") || host.endsWith(".trycloudflare.com");
+}
 function normalizeCustomDomain(raw) {
   let val = (raw || "").trim().toLowerCase();
   if (!val) return "";
@@ -25534,7 +25539,13 @@ function buildFormattedShortUrl(directShortUrl, shortKey, format, appendQueryTag
     if (prefix.includes("?") && appendQueryTag && cleanTag) {
       return `${prefix}${encodeInnerQuerySeparators(`${directShortUrl}${directShortUrl.includes("?") ? "&" : "?"}${cleanTag}`)}`;
     }
-    return `${prefix}${prefix.includes("?") ? paramSafeTaggedUrl : taggedDirectUrl}`;
+    if (prefix.includes("?") || prefix.endsWith("=")) {
+      return `${prefix}${paramSafeTaggedUrl}`;
+    }
+    const cleanOrigin = prefix.replace(/\/+$/, "");
+    const slugPath = encodeShortKeyPath(shortKey);
+    const suffixTag = appendQueryTag && cleanTag ? `?${cleanTag}` : "";
+    return `${cleanOrigin}/${slugPath}${suffixTag}`;
   }
   return `https://search.app/?link=${paramSafeTaggedUrl}`;
 }
@@ -25549,6 +25560,11 @@ function generateSubdomainLabel() {
 }
 function ensureDailySubdomainFresh(d, forceRotate = false) {
   if (!d.dailySubdomainEnabled) return false;
+  if (isPlatformSubdomainHost(d.domain)) {
+    d.dailySubdomainEnabled = false;
+    d.activeSubdomain = "";
+    return false;
+  }
   const today = isoDateKey();
   if (!forceRotate && d.activeSubdomain && d.activeSubdomainDate === today) {
     return false;
@@ -25627,7 +25643,7 @@ function generateDeepNewsPathSlug() {
 }
 function allocateFreshLinkSubdomainHost(d) {
   const base = normalizeCustomDomain(d.domain) || d.domain.toLowerCase();
-  if (!d.dailySubdomainEnabled) {
+  if (!d.dailySubdomainEnabled || isPlatformSubdomainHost(base)) {
     return getEffectiveDomainHost(d);
   }
   const prefixes = ["blog", "news", "post", "tips", "read", "info", "hub", "feed", "note"];
@@ -25973,6 +25989,10 @@ function normalizeDatabaseObject(parsed, fallback) {
     domainRotationIndex: Math.max(
       0,
       Number.parseInt(String(parsed.domainRotationIndex ?? 0), 10) || 0
+    ),
+    formatRotationIndex: Math.max(
+      0,
+      Number.parseInt(String(parsed.formatRotationIndex ?? 0), 10) || 0
     ),
     recentHits: Array.isArray(parsed.recentHits) ? parsed.recentHits.filter((h) => h && typeof h.shortKey === "string" && typeof h.timestamp === "number").slice(0, 150) : []
   };
@@ -26513,16 +26533,29 @@ async function ensureCloudflareWorker(cfg, originUrl) {
   let accountId = cfg.cloudflareAccountId.trim();
   if (!accountId) {
     const accRes = await cfFetch(token, "/accounts?per_page=5", { method: "GET" });
-    if (!accRes.ok || !Array.isArray(accRes.result) || accRes.result.length === 0) {
+    if (accRes.ok && Array.isArray(accRes.result) && accRes.result.length > 0) {
+      const firstAcc = accRes.result[0];
+      if (firstAcc?.id) {
+        accountId = firstAcc.id;
+      }
+    }
+    if (!accountId) {
+      const zoneRes = await cfFetch(token, "/zones?per_page=5", { method: "GET" });
+      if (zoneRes.ok && Array.isArray(zoneRes.result) && zoneRes.result.length > 0) {
+        const firstZone = zoneRes.result[0];
+        if (firstZone?.account?.id) {
+          accountId = firstZone.account.id;
+        }
+      }
+    }
+    if (!accountId) {
       throw new Error(
-        extractCfError(accRes, "Could not fetch Cloudflare Account ID. Check token permissions or enter Account ID manually.")
+        extractCfError(
+          accRes,
+          "Could not fetch Cloudflare Account ID. Check token permissions or enter Account ID manually."
+        )
       );
     }
-    const firstAcc = accRes.result[0];
-    if (!firstAcc?.id) {
-      throw new Error("No Cloudflare account found for this API token.");
-    }
-    accountId = firstAcc.id;
     cfg.cloudflareAccountId = accountId;
   }
   const workerName = "linkpro-domain-proxy";
@@ -26718,10 +26751,10 @@ async function provisionDomainOnProvider(domainRecord, cfg, fallbackOrigin) {
       const existingRecords = Array.isArray(dnsList.result) ? dnsList.result : [];
       const neededHosts = [baseDomain, `*.${baseDomain}`];
       for (const hostName of neededHosts) {
-        const hasRec = existingRecords.some(
+        const matchingRecs = existingRecords.filter(
           (r) => String(r.name || "").toLowerCase() === hostName.toLowerCase() && (r.type === "A" || r.type === "AAAA" || r.type === "CNAME")
         );
-        if (!hasRec) {
+        if (matchingRecs.length === 0) {
           await cfFetch(token, `/zones/${encodeURIComponent(zoneId)}/dns_records`, {
             method: "POST",
             body: JSON.stringify({
@@ -26732,33 +26765,61 @@ async function provisionDomainOnProvider(domainRecord, cfg, fallbackOrigin) {
               ttl: 1
             })
           });
+        } else {
+          for (const rec of matchingRecs) {
+            if (rec.id && !rec.proxied && rec.proxiable !== false) {
+              await cfFetch(
+                token,
+                `/zones/${encodeURIComponent(zoneId)}/dns_records/${encodeURIComponent(rec.id)}`,
+                {
+                  method: "PATCH",
+                  body: JSON.stringify({ proxied: true })
+                }
+              );
+            }
+          }
         }
       }
-      const routePattern = `*${baseDomain}/*`;
+      const requiredRoutes = [`${baseDomain}/*`, `*.${baseDomain}/*`];
       const routesRes = await cfFetch(
         token,
         `/zones/${encodeURIComponent(zoneId)}/workers/routes`,
         { method: "GET" }
       );
       const existingRoutes = Array.isArray(routesRes.result) ? routesRes.result : [];
-      if (!existingRoutes.some((r) => r.pattern === routePattern)) {
-        const addRoute = await cfFetch(
-          token,
-          `/zones/${encodeURIComponent(zoneId)}/workers/routes`,
-          {
-            method: "POST",
-            body: JSON.stringify({ pattern: routePattern, script: workerName })
+      for (const pattern of requiredRoutes) {
+        const found = existingRoutes.find((r) => r.pattern === pattern);
+        if (!found) {
+          const addRoute = await cfFetch(
+            token,
+            `/zones/${encodeURIComponent(zoneId)}/workers/routes`,
+            {
+              method: "POST",
+              body: JSON.stringify({ pattern, script: workerName })
+            }
+          );
+          if (!addRoute.ok) {
+            throw new Error(extractCfError(addRoute, `Failed adding Worker route ${pattern}.`));
           }
-        );
-        if (!addRoute.ok) {
-          throw new Error(extractCfError(addRoute, `Failed adding Worker route ${routePattern}.`));
+        } else if (found.id && found.script !== workerName) {
+          const updRoute = await cfFetch(
+            token,
+            `/zones/${encodeURIComponent(zoneId)}/workers/routes/${encodeURIComponent(found.id)}`,
+            {
+              method: "PUT",
+              body: JSON.stringify({ pattern, script: workerName })
+            }
+          );
+          if (!updRoute.ok) {
+            throw new Error(extractCfError(updRoute, `Failed updating Worker route ${pattern}.`));
+          }
         }
       }
       domainRecord.provider = "cloudflare";
       domainRecord.providerZoneId = zoneId;
       domainRecord.nameservers = nameServers;
       domainRecord.providerStatus = zoneStatus === "active" ? "connected" : "pending";
-      domainRecord.providerDetail = zoneStatus === "active" ? `Cloudflare Zone & Wildcard Worker (${routePattern}) active.` : `Cloudflare Zone & Worker (${routePattern}) ready. Set the 2 Nameservers below at your domain registrar.`;
+      domainRecord.providerDetail = zoneStatus === "active" ? `Cloudflare Zone & Worker routes (${baseDomain}/* & *.${baseDomain}/*) active.` : `Cloudflare Zone & Worker routes (${baseDomain}/* & *.${baseDomain}/*) ready. Set the 2 Nameservers below at your domain registrar.`;
       return { ok: true, message: domainRecord.providerDetail };
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Cloudflare provisioning failed.";
@@ -27156,7 +27217,7 @@ async function probeEndpointHealth(host) {
   }
   return { reachable: false, verifiedApp: false, status: 0 };
 }
-async function probeDomainDns(domain, expectedOriginHost) {
+async function probeDomainDns(domain, expectedOriginHost, requireWildcard = false) {
   const timeoutPromise = (p, ms = 2500) => Promise.race([
     p,
     new Promise((_, reject) => setTimeout(() => reject(new Error("DNS timeout")), ms))
@@ -27176,23 +27237,42 @@ async function probeDomainDns(domain, expectedOriginHost) {
     }
     const dnsSummary = hasCname ? `CNAME \u2192 ${cnames[0]}` : `A \u2192 ${ipv4[0]}`;
     const wildcardHost = `dnsprobe-${randId(4)}.${domain}`;
+    const skipWildcardProbe = isPlatformSubdomainHost(domain);
     const [rootHttp, wildcardCnames, wildcardIpv4] = await Promise.all([
       probeEndpointHealth(domain),
-      timeoutPromise(dns2.promises.resolveCname(wildcardHost)).catch(() => []),
-      timeoutPromise(dns2.promises.resolve4(wildcardHost)).catch(() => [])
+      skipWildcardProbe ? Promise.resolve([]) : timeoutPromise(dns2.promises.resolveCname(wildcardHost)).catch(() => []),
+      skipWildcardProbe ? Promise.resolve([]) : timeoutPromise(dns2.promises.resolve4(wildcardHost)).catch(() => [])
     ]);
     const hasWildcardDns = wildcardCnames.length > 0 || wildcardIpv4.length > 0;
     if (rootHttp.verifiedApp) {
-      let wildcardNote = "";
+      if (skipWildcardProbe) {
+        return {
+          dnsStatus: "verified",
+          dnsDetail: `Live & Connected (${dnsSummary}) \u2014 Worker/Edge Proxy Host`
+        };
+      }
       if (hasWildcardDns) {
         const wildHttp = await probeEndpointHealth(wildcardHost);
-        wildcardNote = wildHttp.verifiedApp ? " \u2014 Wildcard * Subdomains Active" : ` \u2014 Wildcard DNS resolved (verify HTTPS/SSL for *.${domain})`;
-      } else {
-        wildcardNote = ` \u2014 Add *.${domain} Wildcard record for Daily Subdomains`;
+        if (wildHttp.verifiedApp) {
+          return {
+            dnsStatus: "verified",
+            dnsDetail: `Live & Connected (${dnsSummary}) \u2014 Wildcard * Subdomains Active`
+          };
+        }
+        return {
+          dnsStatus: "error",
+          dnsDetail: `Root ${domain} is connected, BUT *.${domain} subdomains hit ${wildHttp.reachable ? `HTTP ${wildHttp.status || "404"} on another server` : `unreachable (${wildHttp.error || "TLS/proxy error"})`}! In Cloudflare DNS, set * record to Proxied (\u{1F7E0}) AND add Worker Route *.${domain}/*`
+        };
+      }
+      if (requireWildcard) {
+        return {
+          dnsStatus: "error",
+          dnsDetail: `Root ${domain} is connected, BUT *.${domain} Wildcard DNS record is missing \u2014 Daily Subdomains will fail until * (Proxied \u{1F7E0}) & route *.${domain}/* are added.`
+        };
       }
       return {
         dnsStatus: "verified",
-        dnsDetail: `Live & Connected (${dnsSummary})${wildcardNote}`
+        dnsDetail: `Live & Connected (${dnsSummary}) \u2014 Add *.${domain} Wildcard record for Daily Subdomains`
       };
     }
     if (rootHttp.reachable && !rootHttp.verifiedApp) {
@@ -27687,7 +27767,8 @@ var RESERVED_SLUGS = /* @__PURE__ */ new Set([
   "manifest.webmanifest",
   "sw.js",
   "icon.svg",
-  "og-cover.jpg"
+  "og-cover.jpg",
+  "pc-preview.jpg"
 ]);
 function sanitizeSlugPath(raw) {
   const segs = String(raw || "").trim().split("/").map((s) => s.replace(/[^a-zA-Z0-9-_]/g, "").replace(/^-+|-+$/g, "")).filter(Boolean).slice(0, 6);
@@ -28079,7 +28160,7 @@ async function startServer() {
   ]);
   const isStaticAssetPath = (candidatePath) => {
     const lower = candidatePath.toLowerCase();
-    if (lower === "favicon.ico" || lower === "robots.txt" || lower === "sitemap.xml" || lower === "sw.js" || lower === "manifest.webmanifest" || lower === "og-cover.jpg") {
+    if (lower === "favicon.ico" || lower === "robots.txt" || lower === "sitemap.xml" || lower === "sw.js" || lower === "manifest.webmanifest" || lower === "og-cover.jpg" || lower === "pc-preview.jpg") {
       return true;
     }
     const ext = path2.extname(lower);
@@ -28142,6 +28223,24 @@ async function startServer() {
     }
     res.setHeader("Content-Type", "image/jpeg");
     res.setHeader("Cache-Control", "public, max-age=86400");
+    res.sendFile(found);
+  });
+  app.get("/pc-preview.jpg", (req, res) => {
+    const candidates = [
+      path2.resolve(appRoot, "src", "assets", "images", "linkpro_pc_preview_1797088905786.jpg"),
+      path2.resolve(process.cwd(), "src", "assets", "images", "linkpro_pc_preview_1797088905786.jpg"),
+      path2.resolve(appRoot, "public", "pc-preview.jpg")
+    ];
+    const found = candidates.find((p) => fs2.existsSync(p));
+    if (!found) {
+      res.status(404).end();
+      return;
+    }
+    res.setHeader("Content-Type", "image/jpeg");
+    res.setHeader("Cache-Control", "no-cache");
+    if (String(req.query.download || "") === "1") {
+      res.setHeader("Content-Disposition", 'attachment; filename="19-20-linkpro-pc-preview.jpg"');
+    }
     res.sendFile(found);
   });
   app.get("/media/:filename", (req, res) => {
@@ -29256,13 +29355,17 @@ async function startServer() {
       });
       return;
     }
-    const dnsResult = await probeDomainDns(cleanDomain, extractRequestHostname(req));
+    const dailyEnabled = body.dailySubdomainEnabled !== false && !isPlatformSubdomainHost(cleanDomain);
+    const dnsResult = await probeDomainDns(
+      cleanDomain,
+      extractRequestHostname(req),
+      dailyEnabled
+    );
     const existingGlobals = db.customDomains.filter((d) => isGlobalCustomDomain(d));
     const shouldBeDefault = Boolean(body.isDefault) || existingGlobals.length === 0;
     if (shouldBeDefault) {
       for (const d of existingGlobals) d.isDefault = false;
     }
-    const dailyEnabled = body.dailySubdomainEnabled !== false;
     const now = Date.now();
     const newDomain = {
       id: `gdom_${now}_${randId(4)}`,
@@ -29292,6 +29395,16 @@ async function startServer() {
         db.domainAutoConnect,
         getRequestBaseUrl(req)
       );
+      if (autoConnectResult.ok) {
+        const refreshedDns = await probeDomainDns(
+          cleanDomain,
+          extractRequestHostname(req),
+          dailyEnabled
+        );
+        newDomain.dnsStatus = refreshedDns.dnsStatus;
+        newDomain.dnsDetail = refreshedDns.dnsDetail;
+        newDomain.lastCheckedAt = Date.now();
+      }
     }
     db.customDomains.unshift(newDomain);
     saveDatabase();
@@ -29342,7 +29455,12 @@ async function startServer() {
         skipped.push(cleanDomain);
         continue;
       }
-      const dnsResult = await probeDomainDns(cleanDomain, extractRequestHostname(req));
+      const entryDailyEnabled = dailyEnabled && !isPlatformSubdomainHost(cleanDomain);
+      const dnsResult = await probeDomainDns(
+        cleanDomain,
+        extractRequestHostname(req),
+        entryDailyEnabled
+      );
       const hasDefault = db.customDomains.some(
         (d) => isGlobalCustomDomain(d) && d.isDefault
       );
@@ -29355,7 +29473,7 @@ async function startServer() {
         addedByName: user.name,
         isDefault: !hasDefault && added.length === 0,
         isGlobal: true,
-        dailySubdomainEnabled: dailyEnabled,
+        dailySubdomainEnabled: entryDailyEnabled,
         previousSubdomains: [],
         linkFormat: entry.linkFormat,
         customPrefix: entry.customPrefix,
@@ -29365,7 +29483,7 @@ async function startServer() {
         lastCheckedAt: now,
         createdAt: now + added.length
       };
-      if (dailyEnabled) {
+      if (entryDailyEnabled) {
         ensureDailySubdomainFresh(newDomain, true);
       }
       if (db.domainAutoConnect?.provider && db.domainAutoConnect.provider !== "none") {
@@ -29427,13 +29545,14 @@ async function startServer() {
       return;
     }
     for (const d of globals) {
+      if (isPlatformSubdomainHost(d.domain)) continue;
       d.dailySubdomainEnabled = true;
       ensureDailySubdomainFresh(d, true);
     }
     saveDatabase();
     const workspaceEmail = getWorkspaceOwnerEmail(user);
     res.json({
-      rotatedCount: globals.length,
+      rotatedCount: globals.filter((d) => !isPlatformSubdomainHost(d.domain)).length,
       customDomains: getWorkspaceAndGlobalDomains(workspaceEmail)
     });
   });
@@ -29451,7 +29570,11 @@ async function startServer() {
       db.domainAutoConnect,
       getRequestBaseUrl(req)
     );
-    const dnsResult = await probeDomainDns(target.domain, extractRequestHostname(req));
+    const dnsResult = await probeDomainDns(
+      target.domain,
+      extractRequestHostname(req),
+      Boolean(target.dailySubdomainEnabled)
+    );
     target.dnsStatus = dnsResult.dnsStatus;
     target.dnsDetail = dnsResult.dnsDetail;
     target.lastCheckedAt = Date.now();
@@ -29519,9 +29642,14 @@ async function startServer() {
         res.status(404).json({ error: "Global custom domain not found." });
         return;
       }
-      target.dailySubdomainEnabled = !target.dailySubdomainEnabled;
-      if (target.dailySubdomainEnabled) {
-        ensureDailySubdomainFresh(target, false);
+      if (isPlatformSubdomainHost(target.domain)) {
+        target.dailySubdomainEnabled = false;
+        target.activeSubdomain = "";
+      } else {
+        target.dailySubdomainEnabled = !target.dailySubdomainEnabled;
+        if (target.dailySubdomainEnabled) {
+          ensureDailySubdomainFresh(target, false);
+        }
       }
       saveDatabase();
       const workspaceEmail = getWorkspaceOwnerEmail(user);
@@ -29540,7 +29668,11 @@ async function startServer() {
       res.status(404).json({ error: "Global custom domain not found." });
       return;
     }
-    const dnsResult = await probeDomainDns(target.domain, extractRequestHostname(req));
+    const dnsResult = await probeDomainDns(
+      target.domain,
+      extractRequestHostname(req),
+      Boolean(target.dailySubdomainEnabled)
+    );
     target.dnsStatus = dnsResult.dnsStatus;
     target.dnsDetail = dnsResult.dnsDetail;
     target.lastCheckedAt = Date.now();

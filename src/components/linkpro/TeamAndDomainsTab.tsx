@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   buildFormattedLinkPreview,
   fmtDate,
@@ -85,6 +85,9 @@ export const TeamAndDomainsTab: React.FC<TeamAndDomainsTabProps> = ({
   );
   const [rootRedirectUrl, setRootRedirectUrl] = useState(brandSecurity.rootRedirectUrl || '');
   const [savingBrand, setSavingBrand] = useState(false);
+  const [domainPrefixDrafts, setDomainPrefixDrafts] = useState<Record<string, string>>({});
+  const [savingPrefixId, setSavingPrefixId] = useState<string | null>(null);
+  const brandDirtyRef = useRef(false);
 
   const [memberName, setMemberName] = useState('');
   const [memberEmail, setMemberEmail] = useState('');
@@ -99,6 +102,7 @@ export const TeamAndDomainsTab: React.FC<TeamAndDomainsTabProps> = ({
   const [addingMember, setAddingMember] = useState(false);
 
   useEffect(() => {
+    if (brandDirtyRef.current) return;
     setHideDashboard(brandSecurity.hideDashboardOnCustomDomains !== false);
     setRootAction(brandSecurity.rootAction === 'redirect' ? 'redirect' : 'blank');
     setRootRedirectUrl(brandSecurity.rootRedirectUrl || '');
@@ -122,11 +126,14 @@ export const TeamAndDomainsTab: React.FC<TeamAndDomainsTabProps> = ({
     if (savingBrand) return;
     setSavingBrand(true);
     try {
-      await onSaveBrandSecurity({
+      const ok = await onSaveBrandSecurity({
         hideDashboardOnCustomDomains: hideDashboard,
         rootAction,
         rootRedirectUrl,
       });
+      if (ok) {
+        brandDirtyRef.current = false;
+      }
     } finally {
       setSavingBrand(false);
     }
@@ -436,68 +443,115 @@ export const TeamAndDomainsTab: React.FC<TeamAndDomainsTabProps> = ({
                     </div>
 
                     {!isGlobalDom ? (
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {canManageDomains && (
-                          <>
-                            <select
-                              value={domFormat}
-                              onChange={(e) =>
-                                void onUpdateDomainFormat(dom.id, {
-                                  linkFormat: e.target.value as DomainLinkFormat,
-                                })
-                              }
-                              className="px-2.5 py-1.5 rounded-lg border border-indigo-800/70 bg-[#0f172a] text-indigo-300 font-bold text-[11px] outline-none cursor-pointer"
-                            >
-                              <option value="google_translate_auto">🌐 Translate (sl=auto)</option>
-                              <option value="google_translate">🌐 Translate (?u=)</option>
-                              <option value="search_app">🔍 Search.app</option>
-                              <option value="google_url">🔗 Google Redirect</option>
-                              <option value="auto_mix">🎲 Auto-Mix Rotate</option>
-                              <option value="direct">⚡ Direct</option>
-                              <option value="custom">🧩 Custom Prefix</option>
-                            </select>
+                      <div className="flex flex-col items-stretch sm:items-end gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {canManageDomains && (
+                            <>
+                              <select
+                                value={domFormat}
+                                onChange={(e) => {
+                                  const nextFmt = e.target.value as DomainLinkFormat;
+                                  if (
+                                    nextFmt === 'custom' &&
+                                    domainPrefixDrafts[dom.id] === undefined
+                                  ) {
+                                    setDomainPrefixDrafts((prev) => ({
+                                      ...prev,
+                                      [dom.id]: dom.customPrefix || '',
+                                    }));
+                                  }
+                                  void onUpdateDomainFormat(dom.id, {
+                                    linkFormat: nextFmt,
+                                  });
+                                }}
+                                className="px-2.5 py-1.5 rounded-lg border border-indigo-800/70 bg-[#0f172a] text-indigo-300 font-bold text-[11px] outline-none cursor-pointer"
+                              >
+                                <option value="google_translate_auto">🌐 Translate (sl=auto)</option>
+                                <option value="google_translate">🌐 Translate (?u=)</option>
+                                <option value="search_app">🔍 Search.app</option>
+                                <option value="google_url">🔗 Google Redirect</option>
+                                <option value="auto_mix">🎲 Auto-Mix Rotate</option>
+                                <option value="direct">⚡ Direct</option>
+                                <option value="custom">🧩 Custom Prefix</option>
+                              </select>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void onUpdateDomainFormat(dom.id, {
+                                    appendQueryTag: !domTag,
+                                  })
+                                }
+                                className={`px-2.5 py-1.5 rounded-lg border font-bold text-[11px] cursor-pointer ${
+                                  domTag
+                                    ? 'border-emerald-800/70 bg-emerald-950/60 text-emerald-300'
+                                    : 'border-slate-700 bg-[#0f172a] text-slate-400'
+                                }`}
+                              >
+                                {domTag ? '🏷️ ?TAG: ON' : '🏷️ ?TAG: OFF'}
+                              </button>
+                            </>
+                          )}
+                          <button
+                            type="button"
+                            disabled={verifyingDomainId === dom.id}
+                            onClick={() => void handleVerifyClick(dom.id)}
+                            className="px-3 py-1.5 rounded-lg border border-sky-800/70 bg-sky-950/60 text-sky-300 font-bold text-[11px] cursor-pointer hover:bg-sky-950 disabled:opacity-60"
+                          >
+                            {verifyingDomainId === dom.id ? 'Checking...' : 'Verify DNS'}
+                          </button>
+                          {canManageDomains && !dom.isDefault && (
                             <button
                               type="button"
-                              onClick={() =>
-                                void onUpdateDomainFormat(dom.id, {
-                                  appendQueryTag: !domTag,
-                                })
-                              }
-                              className={`px-2.5 py-1.5 rounded-lg border font-bold text-[11px] cursor-pointer ${
-                                domTag
-                                  ? 'border-emerald-800/70 bg-emerald-950/60 text-emerald-300'
-                                  : 'border-slate-700 bg-[#0f172a] text-slate-400'
-                              }`}
+                              onClick={() => void onSetDefaultDomain(dom.id)}
+                              className="px-3 py-1.5 rounded-lg border border-indigo-800/70 bg-indigo-950/60 text-indigo-300 font-bold text-[11px] cursor-pointer hover:bg-indigo-950"
                             >
-                              {domTag ? '🏷️ ?TAG: ON' : '🏷️ ?TAG: OFF'}
+                              Set Default
                             </button>
-                          </>
-                        )}
-                        <button
-                          type="button"
-                          disabled={verifyingDomainId === dom.id}
-                          onClick={() => void handleVerifyClick(dom.id)}
-                          className="px-3 py-1.5 rounded-lg border border-sky-800/70 bg-sky-950/60 text-sky-300 font-bold text-[11px] cursor-pointer hover:bg-sky-950 disabled:opacity-60"
-                        >
-                          {verifyingDomainId === dom.id ? 'Checking...' : 'Verify DNS'}
-                        </button>
-                        {canManageDomains && !dom.isDefault && (
-                          <button
-                            type="button"
-                            onClick={() => void onSetDefaultDomain(dom.id)}
-                            className="px-3 py-1.5 rounded-lg border border-indigo-800/70 bg-indigo-950/60 text-indigo-300 font-bold text-[11px] cursor-pointer hover:bg-indigo-950"
-                          >
-                            Set Default
-                          </button>
-                        )}
-                        {canManageDomains && (
-                          <button
-                            type="button"
-                            onClick={() => void onDeleteDomain(dom.id)}
-                            className="px-3 py-1.5 rounded-lg border border-red-800/70 bg-red-950/60 text-red-300 font-bold text-[11px] cursor-pointer hover:bg-red-950"
-                          >
-                            Remove
-                          </button>
+                          )}
+                          {canManageDomains && (
+                            <button
+                              type="button"
+                              onClick={() => void onDeleteDomain(dom.id)}
+                              className="px-3 py-1.5 rounded-lg border border-red-800/70 bg-red-950/60 text-red-300 font-bold text-[11px] cursor-pointer hover:bg-red-950"
+                            >
+                              Remove
+                            </button>
+                          )}
+                        </div>
+                        {canManageDomains && domFormat === 'custom' && (
+                          <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
+                            <input
+                              type="text"
+                              value={domainPrefixDrafts[dom.id] ?? dom.customPrefix ?? ''}
+                              onChange={(e) =>
+                                setDomainPrefixDrafts((prev) => ({
+                                  ...prev,
+                                  [dom.id]: e.target.value,
+                                }))
+                              }
+                              placeholder="https://my-worker.workers.dev or https://search.app/?link="
+                              className="flex-1 min-w-[220px] font-mono-code px-2.5 py-1.5 rounded-lg border border-indigo-800/70 bg-[#0f172a] text-slate-100 placeholder:text-slate-500 text-[11px] outline-none focus:border-indigo-500"
+                            />
+                            <button
+                              type="button"
+                              disabled={savingPrefixId === dom.id}
+                              onClick={async () => {
+                                setSavingPrefixId(dom.id);
+                                try {
+                                  await onUpdateDomainFormat(dom.id, {
+                                    linkFormat: 'custom',
+                                    customPrefix:
+                                      domainPrefixDrafts[dom.id] ?? dom.customPrefix ?? '',
+                                  });
+                                } finally {
+                                  setSavingPrefixId(null);
+                                }
+                              }}
+                              className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[11px] cursor-pointer disabled:opacity-60"
+                            >
+                              {savingPrefixId === dom.id ? 'Saving...' : 'Save Prefix'}
+                            </button>
+                          </div>
                         )}
                       </div>
                     ) : (
@@ -530,7 +584,10 @@ export const TeamAndDomainsTab: React.FC<TeamAndDomainsTabProps> = ({
                   type="checkbox"
                   checked={hideDashboard}
                   disabled={!canManageDomains}
-                  onChange={(e) => setHideDashboard(e.target.checked)}
+                  onChange={(e) => {
+                    brandDirtyRef.current = true;
+                    setHideDashboard(e.target.checked);
+                  }}
                   className="w-4 h-4 accent-[#6366f1]"
                 />
                 {hideDashboard ? 'Stealth Mode: ON' : 'Stealth Mode: OFF'}
@@ -545,7 +602,10 @@ export const TeamAndDomainsTab: React.FC<TeamAndDomainsTabProps> = ({
                 <select
                   value={rootAction}
                   disabled={!canManageDomains || !hideDashboard}
-                  onChange={(e) => setRootAction(e.target.value as 'blank' | 'redirect')}
+                  onChange={(e) => {
+                    brandDirtyRef.current = true;
+                    setRootAction(e.target.value as 'blank' | 'redirect');
+                  }}
                   className="w-full px-3 py-2 border border-slate-700 rounded-xl text-xs font-bold bg-[#0f172a] text-slate-100 outline-none focus:border-indigo-500 disabled:opacity-60"
                 >
                   <option value="blank">Show Clean Stealth 404 Page</option>
@@ -560,7 +620,10 @@ export const TeamAndDomainsTab: React.FC<TeamAndDomainsTabProps> = ({
                   type="text"
                   disabled={!canManageDomains || !hideDashboard || rootAction !== 'redirect'}
                   value={rootRedirectUrl}
-                  onChange={(e) => setRootRedirectUrl(e.target.value)}
+                  onChange={(e) => {
+                    brandDirtyRef.current = true;
+                    setRootRedirectUrl(e.target.value);
+                  }}
                   placeholder="https://your-safe-landing-site.com"
                   className="w-full font-mono-code px-3 py-2 border border-slate-700 rounded-xl text-xs bg-[#0f172a] text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500 disabled:opacity-50"
                 />

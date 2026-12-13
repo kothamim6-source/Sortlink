@@ -530,6 +530,20 @@ export function applyUtmParams(
   }
 }
 
+export function isPlatformSubdomainHost(raw: string | null | undefined): boolean {
+  const host = (raw || '').trim().toLowerCase();
+  if (!host) return false;
+  return (
+    host.endsWith('.workers.dev') ||
+    host.endsWith('.pages.dev') ||
+    host.endsWith('.vercel.app') ||
+    host.endsWith('.netlify.app') ||
+    host.endsWith('.onrender.com') ||
+    host.endsWith('.herokuapp.com') ||
+    host.endsWith('.trycloudflare.com')
+  );
+}
+
 export function normalizeCustomDomain(raw: string | null | undefined): string {
   let val = (raw || '').trim().toLowerCase();
   if (!val) return '';
@@ -760,7 +774,13 @@ export function buildFormattedShortUrl(
     if (prefix.includes('?') && appendQueryTag && cleanTag) {
       return `${prefix}${encodeInnerQuerySeparators(`${directShortUrl}${directShortUrl.includes('?') ? '&' : '?'}${cleanTag}`)}`;
     }
-    return `${prefix}${prefix.includes('?') ? paramSafeTaggedUrl : taggedDirectUrl}`;
+    if (prefix.includes('?') || prefix.endsWith('=')) {
+      return `${prefix}${paramSafeTaggedUrl}`;
+    }
+    const cleanOrigin = prefix.replace(/\/+$/, '');
+    const slugPath = encodeShortKeyPath(shortKey);
+    const suffixTag = appendQueryTag && cleanTag ? `?${cleanTag}` : '';
+    return `${cleanOrigin}/${slugPath}${suffixTag}`;
   }
   return `https://search.app/?link=${paramSafeTaggedUrl}`;
 }
@@ -777,6 +797,11 @@ export function generateSubdomainLabel(): string {
 
 export function ensureDailySubdomainFresh(d: ServerCustomDomain, forceRotate = false): boolean {
   if (!d.dailySubdomainEnabled) return false;
+  if (isPlatformSubdomainHost(d.domain)) {
+    d.dailySubdomainEnabled = false;
+    d.activeSubdomain = '';
+    return false;
+  }
   const today = isoDateKey();
   if (!forceRotate && d.activeSubdomain && d.activeSubdomainDate === today) {
     return false;
@@ -860,7 +885,7 @@ export function generateDeepNewsPathSlug(): string {
 
 export function allocateFreshLinkSubdomainHost(d: ServerCustomDomain): string {
   const base = normalizeCustomDomain(d.domain) || d.domain.toLowerCase();
-  if (!d.dailySubdomainEnabled) {
+  if (!d.dailySubdomainEnabled || isPlatformSubdomainHost(base)) {
     return getEffectiveDomainHost(d);
   }
   const prefixes = ['blog', 'news', 'post', 'tips', 'read', 'info', 'hub', 'feed', 'note'];
@@ -1363,6 +1388,10 @@ function normalizeDatabaseObject(
     domainRotationIndex: Math.max(
       0,
       Number.parseInt(String(parsed.domainRotationIndex ?? 0), 10) || 0
+    ),
+    formatRotationIndex: Math.max(
+      0,
+      Number.parseInt(String(parsed.formatRotationIndex ?? 0), 10) || 0
     ),
     recentHits: Array.isArray(parsed.recentHits)
       ? parsed.recentHits

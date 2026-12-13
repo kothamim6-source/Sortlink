@@ -58,7 +58,13 @@ export function buildFormattedLinkPreview(
     if (prefix.includes('?') && appendQueryTag && cleanTag) {
       return `${prefix}${encodeInnerQuerySeparatorsClient(`${directShortUrl}${directShortUrl.includes('?') ? '&' : '?'}${cleanTag}`)}`;
     }
-    return `${prefix}${prefix.includes('?') ? paramSafeTaggedUrl : taggedDirectUrl}`;
+    if (prefix.includes('?') || prefix.endsWith('=')) {
+      return `${prefix}${paramSafeTaggedUrl}`;
+    }
+    const cleanOrigin = prefix.replace(/\/+$/, '');
+    const slugPath = encodeShortKeyPathClient(shortKey);
+    const suffixTag = appendQueryTag && cleanTag ? `?${cleanTag}` : '';
+    return `${cleanOrigin}/${slugPath}${suffixTag}`;
   }
   return `https://search.app/?link=${paramSafeTaggedUrl}`;
 }

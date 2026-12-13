@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   buildFormattedLinkPreview,
   daysLeft,
@@ -228,6 +228,13 @@ export const AdminTab: React.FC<AdminTabProps> = ({
     domainAutoConnect.vercelProjectName || 'linkpro-domain-proxy'
   );
   const [savingAutoConnect, setSavingAutoConnect] = useState(false);
+  const [domainPrefixDrafts, setDomainPrefixDrafts] = useState<Record<string, string>>({});
+  const [savingPrefixId, setSavingPrefixId] = useState<string | null>(null);
+
+  const autoConnectDirtyRef = useRef(false);
+  const adDirtyRef = useRef(false);
+  const noticeDirtyRef = useRef(false);
+  const monitorDirtyRef = useRef(false);
 
   const globalDomains = useMemo(
     () =>
@@ -241,6 +248,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
     typeof window !== 'undefined' ? window.location.origin : 'https://your-hosting-domain.com';
 
   useEffect(() => {
+    if (autoConnectDirtyRef.current) return;
     setAutoProvider(domainAutoConnect.provider || 'none');
     setAutoOriginUrl(domainAutoConnect.originUrl || currentHostOrigin);
     setCfAccountIdInput(domainAutoConnect.cloudflareAccountId || '');
@@ -255,12 +263,18 @@ export const AdminTab: React.FC<AdminTabProps> = ({
     currentHostOrigin,
   ]);
 
-  useEffect(() => {
-    setAdUrl(adConfig.adUrls?.length ? adConfig.adUrls.join('\n') : adConfig.adsterraUrl || '');
-    setClickInterval(adConfig.clickInterval || 3);
-  }, [adConfig.adsterraUrl, adConfig.adUrls, adConfig.clickInterval]);
+  const serverAdUrlText = adConfig.adUrls?.length
+    ? adConfig.adUrls.join('\n')
+    : adConfig.adsterraUrl || '';
 
   useEffect(() => {
+    if (adDirtyRef.current) return;
+    setAdUrl(serverAdUrlText);
+    setClickInterval(adConfig.clickInterval || 3);
+  }, [serverAdUrlText, adConfig.clickInterval]);
+
+  useEffect(() => {
+    if (noticeDirtyRef.current) return;
     setNoticeEnabled(Boolean(noticeBanner.enabled));
     setNoticeTitle(noticeBanner.title || 'System Notice');
     setNoticeMessage(noticeBanner.message || '');
@@ -268,6 +282,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
   }, [noticeBanner.enabled, noticeBanner.title, noticeBanner.message, noticeBanner.tone]);
 
   useEffect(() => {
+    if (monitorDirtyRef.current) return;
     setMonitorEnabled(healthMonitor.enabled !== false);
     setMonitorInterval(healthMonitor.intervalMinutes || 5);
     setTgChatInput(healthMonitor.telegramChatId || '');
@@ -316,9 +331,10 @@ export const AdminTab: React.FC<AdminTabProps> = ({
     });
   }, [users, userSearch, userFilter]);
 
-  const handleSaveAd = (e: React.FormEvent) => {
+  const handleSaveAd = async (e: React.FormEvent) => {
     e.preventDefault();
-    void onSaveAdConfig(adUrl, clickInterval);
+    adDirtyRef.current = false;
+    await onSaveAdConfig(adUrl, clickInterval);
   };
 
   const handleSaveNoticeForm = async (e: React.FormEvent) => {
@@ -326,12 +342,15 @@ export const AdminTab: React.FC<AdminTabProps> = ({
     if (savingNotice) return;
     setSavingNotice(true);
     try {
-      await onSaveNotice({
+      const ok = await onSaveNotice({
         enabled: noticeEnabled,
         title: noticeTitle.trim() || 'Admin Notice',
         message: noticeMessage.trim(),
         tone: noticeTone,
       });
+      if (ok) {
+        noticeDirtyRef.current = false;
+      }
     } finally {
       setSavingNotice(false);
     }
@@ -513,7 +532,10 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                 rows={3}
                 required
                 value={adUrl}
-                onChange={(e) => setAdUrl(e.target.value)}
+                onChange={(e) => {
+                  adDirtyRef.current = true;
+                  setAdUrl(e.target.value);
+                }}
                 placeholder={'https://ad-network-1.com/smartlink\nhttps://ad-network-2.com/smartlink'}
                 className="w-full font-mono-code px-3.5 py-2.5 border border-white/20 rounded-xl text-[12.5px] bg-black/30 text-white placeholder:text-white/40 outline-none focus:border-[#a855f7]"
               />
@@ -527,7 +549,10 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                   <button
                     key={n}
                     type="button"
-                    onClick={() => setClickInterval(n)}
+                    onClick={() => {
+                      adDirtyRef.current = true;
+                      setClickInterval(n);
+                    }}
                     className={`px-2.5 py-2 rounded-lg border font-bold text-[11px] cursor-pointer ${
                       clickInterval === n
                         ? 'bg-[#7c3aed] text-white border-[#7c3aed]'
@@ -542,11 +567,12 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                   min={1}
                   max={100}
                   value={clickInterval}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    adDirtyRef.current = true;
                     setClickInterval(
                       Math.max(1, Math.min(100, Number.parseInt(e.target.value, 10) || 1))
-                    )
-                  }
+                    );
+                  }}
                   className="w-[66px] px-2 py-2 text-center font-extrabold border border-white/20 rounded-xl text-[13px] bg-black/30 text-white outline-none focus:border-[#a855f7]"
                 />
               </div>
@@ -609,6 +635,9 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                 {domainAutoConnect.provider !== 'none' && (
                   <span className="bg-purple-950/70 text-purple-300 border border-purple-800/70 text-[10px] font-extrabold px-2.5 py-0.5 rounded-full uppercase">
                     ⚡ AUTO-CONNECT: {domainAutoConnect.provider}
+                    {domainAutoConnect.hasCloudflareToken || domainAutoConnect.hasVercelToken
+                      ? ' • SAVED ✓'
+                      : ''}
                   </span>
                 )}
               </div>
@@ -689,6 +718,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                     vercelTeamId: vercelTeamIdInput.trim(),
                     vercelProjectName: vercelProjInput.trim() || 'linkpro-domain-proxy',
                   });
+                  autoConnectDirtyRef.current = false;
                   if (ok) {
                     setCfTokenInput('');
                     setVercelTokenInput('');
@@ -724,13 +754,16 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                   [
                     { id: 'vercel', label: '▲ Vercel (Free • No Card)' },
                     { id: 'cloudflare', label: '☁ Cloudflare (Free DNS + Worker)' },
-                    { id: 'none', label: 'Manual Only' },
+                    { id: 'none', label: '⚡ Manual Worker / DNS' },
                   ] as const
                 ).map((opt) => (
                   <button
                     key={opt.id}
                     type="button"
-                    onClick={() => setAutoProvider(opt.id)}
+                    onClick={() => {
+                      autoConnectDirtyRef.current = true;
+                      setAutoProvider(opt.id);
+                    }}
                     className={`px-3.5 py-2 rounded-xl border text-xs font-extrabold cursor-pointer ${
                       autoProvider === opt.id
                         ? 'bg-purple-600 text-white border-purple-500'
@@ -749,7 +782,10 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                 <input
                   type="url"
                   value={autoOriginUrl}
-                  onChange={(e) => setAutoOriginUrl(e.target.value)}
+                  onChange={(e) => {
+                    autoConnectDirtyRef.current = true;
+                    setAutoOriginUrl(e.target.value);
+                  }}
                   placeholder={currentHostOrigin}
                   className="w-full font-mono-code px-3 py-2 border border-slate-700 rounded-xl text-xs bg-[#0f172a] text-slate-100 placeholder:text-slate-500 outline-none focus:border-purple-500"
                 />
@@ -779,12 +815,13 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                       {domainAutoConnect.hasVercelToken && (
                         <button
                           type="button"
-                          onClick={() =>
+                          onClick={() => {
+                            autoConnectDirtyRef.current = false;
                             void onSaveDomainAutoConnect({
                               provider: autoProvider,
                               clearVercelToken: true,
-                            })
-                          }
+                            });
+                          }}
                           className="px-2.5 py-1.5 rounded-xl border border-red-800/70 bg-red-950/60 text-red-300 text-[11px] font-bold cursor-pointer"
                         >
                           Clear
@@ -799,7 +836,10 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                     <input
                       type="text"
                       value={vercelProjInput}
-                      onChange={(e) => setVercelProjInput(e.target.value)}
+                      onChange={(e) => {
+                        autoConnectDirtyRef.current = true;
+                        setVercelProjInput(e.target.value);
+                      }}
                       placeholder="linkpro-domain-proxy"
                       className="w-full font-mono-code px-3 py-2 border border-slate-700 rounded-xl text-xs bg-[#0f172a] text-slate-100 placeholder:text-slate-500 outline-none focus:border-purple-500"
                     />
@@ -811,7 +851,10 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                     <input
                       type="text"
                       value={vercelTeamIdInput}
-                      onChange={(e) => setVercelTeamIdInput(e.target.value)}
+                      onChange={(e) => {
+                        autoConnectDirtyRef.current = true;
+                        setVercelTeamIdInput(e.target.value);
+                      }}
                       placeholder="team_... (optional)"
                       className="w-full font-mono-code px-3 py-2 border border-slate-700 rounded-xl text-xs bg-[#0f172a] text-slate-100 placeholder:text-slate-500 outline-none focus:border-purple-500"
                     />
@@ -843,12 +886,13 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                       {domainAutoConnect.hasCloudflareToken && (
                         <button
                           type="button"
-                          onClick={() =>
+                          onClick={() => {
+                            autoConnectDirtyRef.current = false;
                             void onSaveDomainAutoConnect({
                               provider: autoProvider,
                               clearCloudflareToken: true,
-                            })
-                          }
+                            });
+                          }}
                           className="px-2.5 py-1.5 rounded-xl border border-red-800/70 bg-red-950/60 text-red-300 text-[11px] font-bold cursor-pointer"
                         >
                           Clear
@@ -863,7 +907,10 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                     <input
                       type="text"
                       value={cfAccountIdInput}
-                      onChange={(e) => setCfAccountIdInput(e.target.value)}
+                      onChange={(e) => {
+                        autoConnectDirtyRef.current = true;
+                        setCfAccountIdInput(e.target.value);
+                      }}
                       placeholder="Auto-detected from token if empty"
                       className="w-full font-mono-code px-3 py-2 border border-slate-700 rounded-xl text-xs bg-[#0f172a] text-slate-100 placeholder:text-slate-500 outline-none focus:border-purple-500"
                     />
@@ -887,26 +934,50 @@ export const AdminTab: React.FC<AdminTabProps> = ({
           )}
 
           {showCfWorkerGuide && (
-            <div className="mb-4 p-4 rounded-2xl border border-indigo-800/60 bg-[#0b1120] text-xs text-slate-200 space-y-2">
+            <div className="mb-4 p-4 rounded-2xl border border-indigo-800/60 bg-[#0b1120] text-xs text-slate-200 space-y-2.5">
               <div className="font-black text-[13px] text-indigo-300">
-                ⚡ Connect Wildcard Custom Domains Without cPanel Slots (Daily Subdomains + Old Links 100% Live)
+                ⚡ Connect Wildcard Custom Domains in Cloudflare (Apex + Daily Subdomains 100% Live)
               </div>
               <p className="text-[11.5px] text-slate-400 leading-relaxed">
-                Point both <code className="font-mono-code bg-[#0f172a] text-indigo-300 px-1 py-0.5 rounded border border-slate-700">@</code> and wildcard{' '}
-                <code className="font-mono-code bg-[#0f172a] text-indigo-300 px-1 py-0.5 rounded border border-slate-700">*</code> DNS records to Cloudflare (Proxied 🟠), set your Cloudflare Worker route to{' '}
-                <code className="font-mono-code bg-[#0f172a] text-indigo-300 px-1.5 py-0.5 rounded border border-slate-700">
-                  *crispvale.xyz/*
-                </code>
-                , and paste this script once. After this 1-time setup, daily rotating subdomains work automatically and every old subdomain link stays 100% active forever:
+                1) In Cloudflare DNS, set both{' '}
+                <code className="font-mono-code bg-[#0f172a] text-indigo-300 px-1 py-0.5 rounded border border-slate-700">@</code>{' '}
+                and{' '}
+                <code className="font-mono-code bg-[#0f172a] text-indigo-300 px-1 py-0.5 rounded border border-slate-700">*</code>{' '}
+                records to <strong className="text-amber-300">Proxied 🟠</strong> (e.g. <code className="font-mono-code text-slate-300">A * → 192.0.2.1</code>).
+                <br />
+                2) In Cloudflare → <strong className="text-slate-200">Workers Routes</strong>, add{' '}
+                <strong className="text-emerald-300">BOTH</strong> routes below (missing{' '}
+                <code className="font-mono-code text-indigo-300">*.domain/*</code> sends subdomains to another website/404!):
               </p>
+              <div className="flex flex-wrap gap-1.5">
+                {(globalDomains.length > 0
+                  ? globalDomains.slice(0, 4).flatMap((d) => [`${d.domain}/*`, `*.${d.domain}/*`])
+                  : ['yourdomain.com/*', '*.yourdomain.com/*']
+                ).map((routePat) => (
+                  <button
+                    key={routePat}
+                    type="button"
+                    onClick={() => onCopy(routePat)}
+                    title="Click to copy route pattern"
+                    className="font-mono-code text-[11px] font-bold px-2 py-1 rounded-lg bg-[#0f172a] text-indigo-300 border border-indigo-800/70 hover:bg-indigo-950/60 cursor-pointer"
+                  >
+                    {routePat} 📋
+                  </button>
+                ))}
+              </div>
               <pre className="font-mono-code text-[11px] bg-[#090d16] border border-slate-800 text-slate-200 p-3 rounded-xl overflow-x-auto">{`export default {
   async fetch(request) {
     const url = new URL(request.url);
-    const target = "${currentHostOrigin}" + url.pathname + url.search;
+    const target = "${autoOriginUrl.trim() || currentHostOrigin}" + url.pathname + url.search;
     const headers = new Headers(request.headers);
     headers.set("X-LinkPro-Host", url.hostname);
     headers.delete("host");
-    return fetch(target, { method: request.method, headers, redirect: "manual" });
+    return fetch(target, {
+      method: request.method,
+      headers,
+      body: request.method !== "GET" && request.method !== "HEAD" ? request.body : undefined,
+      redirect: "manual",
+    });
   }
 };`}</pre>
             </div>
@@ -1186,25 +1257,33 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                       )}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <select
-                        value={domFormat}
-                        onChange={(e) =>
-                          void onUpdateGlobalDomainFormat(dom.id, {
-                            linkFormat: e.target.value as DomainLinkFormat,
-                          })
-                        }
-                        title="Change Link Output Format for this domain"
-                        className="px-2.5 py-1.5 rounded-lg border border-indigo-800/70 bg-[#0f172a] text-indigo-300 font-bold text-[11px] outline-none cursor-pointer"
-                      >
-                        <option value="google_translate_auto">🌐 Translate (sl=auto)</option>
-                        <option value="google_translate">🌐 Translate (?u=)</option>
-                        <option value="search_app">🔍 Search.app</option>
-                        <option value="google_url">🔗 Google Redirect</option>
-                        <option value="auto_mix">🎲 Auto-Mix Rotate</option>
-                        <option value="direct">⚡ Direct</option>
-                        <option value="custom">🧩 Custom Prefix</option>
-                      </select>
+                    <div className="flex flex-col items-stretch sm:items-end gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <select
+                          value={domFormat}
+                          onChange={(e) => {
+                            const nextFmt = e.target.value as DomainLinkFormat;
+                            if (nextFmt === 'custom' && domainPrefixDrafts[dom.id] === undefined) {
+                              setDomainPrefixDrafts((prev) => ({
+                                ...prev,
+                                [dom.id]: dom.customPrefix || '',
+                              }));
+                            }
+                            void onUpdateGlobalDomainFormat(dom.id, {
+                              linkFormat: nextFmt,
+                            });
+                          }}
+                          title="Change Link Output Format for this domain"
+                          className="px-2.5 py-1.5 rounded-lg border border-indigo-800/70 bg-[#0f172a] text-indigo-300 font-bold text-[11px] outline-none cursor-pointer"
+                        >
+                          <option value="google_translate_auto">🌐 Translate (sl=auto)</option>
+                          <option value="google_translate">🌐 Translate (?u=)</option>
+                          <option value="search_app">🔍 Search.app</option>
+                          <option value="google_url">🔗 Google Redirect</option>
+                          <option value="auto_mix">🎲 Auto-Mix Rotate</option>
+                          <option value="direct">⚡ Direct</option>
+                          <option value="custom">🧩 Custom Prefix</option>
+                        </select>
                       <button
                         type="button"
                         onClick={() =>
@@ -1297,6 +1376,42 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                       >
                         Remove
                       </button>
+                      </div>
+                      {domFormat === 'custom' && (
+                        <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
+                          <input
+                            type="text"
+                            value={domainPrefixDrafts[dom.id] ?? dom.customPrefix ?? ''}
+                            onChange={(e) =>
+                              setDomainPrefixDrafts((prev) => ({
+                                ...prev,
+                                [dom.id]: e.target.value,
+                              }))
+                            }
+                            placeholder="https://my-worker.workers.dev or https://search.app/?link="
+                            className="flex-1 min-w-[220px] font-mono-code px-2.5 py-1.5 rounded-lg border border-indigo-800/70 bg-[#0f172a] text-slate-100 placeholder:text-slate-500 text-[11px] outline-none focus:border-indigo-500"
+                          />
+                          <button
+                            type="button"
+                            disabled={savingPrefixId === dom.id}
+                            onClick={async () => {
+                              setSavingPrefixId(dom.id);
+                              try {
+                                await onUpdateGlobalDomainFormat(dom.id, {
+                                  linkFormat: 'custom',
+                                  customPrefix:
+                                    domainPrefixDrafts[dom.id] ?? dom.customPrefix ?? '',
+                                });
+                              } finally {
+                                setSavingPrefixId(null);
+                              }
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[11px] cursor-pointer disabled:opacity-60"
+                          >
+                            {savingPrefixId === dom.id ? 'Saving...' : 'Save Prefix'}
+                          </button>
+                        </div>
+                      )}
                     </div>
                   </div>
                 );
@@ -1324,7 +1439,10 @@ export const AdminTab: React.FC<AdminTabProps> = ({
             </div>
             <button
               type="button"
-              onClick={() => setNoticeEnabled((v) => !v)}
+              onClick={() => {
+                noticeDirtyRef.current = true;
+                setNoticeEnabled((v) => !v);
+              }}
               className={`px-3.5 py-1.5 rounded-full border text-xs font-extrabold cursor-pointer ${
                 noticeEnabled
                   ? 'bg-emerald-950/60 text-emerald-300 border-emerald-800/70'
@@ -1341,7 +1459,10 @@ export const AdminTab: React.FC<AdminTabProps> = ({
               <input
                 type="text"
                 value={noticeTitle}
-                onChange={(e) => setNoticeTitle(e.target.value)}
+                onChange={(e) => {
+                  noticeDirtyRef.current = true;
+                  setNoticeTitle(e.target.value);
+                }}
                 placeholder="e.g. Important Update / Offer"
                 className="w-full px-3.5 py-2 border border-slate-700 rounded-xl text-[13px] bg-[#0b1120] text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500"
               />
@@ -1360,7 +1481,10 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                   <button
                     key={t.id}
                     type="button"
-                    onClick={() => setNoticeTone(t.id)}
+                    onClick={() => {
+                      noticeDirtyRef.current = true;
+                      setNoticeTone(t.id);
+                    }}
                     className={`flex-1 py-2 px-1.5 rounded-lg border text-[11px] font-extrabold cursor-pointer ${
                       noticeTone === t.id
                         ? `${t.cls} ring-2 ring-indigo-500/40`
@@ -1381,7 +1505,10 @@ export const AdminTab: React.FC<AdminTabProps> = ({
             <textarea
               rows={2}
               value={noticeMessage}
-              onChange={(e) => setNoticeMessage(e.target.value)}
+              onChange={(e) => {
+                noticeDirtyRef.current = true;
+                setNoticeMessage(e.target.value);
+              }}
               placeholder="Write your announcement message for all VIP users..."
               className="w-full px-3.5 py-2 border border-slate-700 rounded-xl text-[13px] bg-[#0b1120] text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500"
             />
@@ -1492,6 +1619,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
               telegramBotToken: tgTokenInput.trim() || undefined,
               telegramChatId: tgChatInput.trim(),
             });
+            monitorDirtyRef.current = false;
             setTgTokenInput('');
           } finally {
             setSavingMonitor(false);
@@ -1511,7 +1639,10 @@ export const AdminTab: React.FC<AdminTabProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setMonitorEnabled((v) => !v)}
+              onClick={() => {
+                monitorDirtyRef.current = true;
+                setMonitorEnabled((v) => !v);
+              }}
               className={`px-3.5 py-1.5 rounded-full border text-xs font-extrabold cursor-pointer ${
                 monitorEnabled
                   ? 'bg-emerald-950/60 text-emerald-300 border-emerald-800/70'
@@ -1546,7 +1677,10 @@ export const AdminTab: React.FC<AdminTabProps> = ({
             </label>
             <select
               value={monitorInterval}
-              onChange={(e) => setMonitorInterval(Number.parseInt(e.target.value, 10) || 5)}
+              onChange={(e) => {
+                monitorDirtyRef.current = true;
+                setMonitorInterval(Number.parseInt(e.target.value, 10) || 5);
+              }}
               className="w-full px-3.5 py-2.5 border border-slate-700 rounded-xl text-[13px] font-bold bg-[#0b1120] text-slate-100 outline-none focus:border-indigo-500"
             >
               <option value={1}>Every 1 minute</option>
@@ -1577,7 +1711,10 @@ export const AdminTab: React.FC<AdminTabProps> = ({
             <input
               type="text"
               value={tgChatInput}
-              onChange={(e) => setTgChatInput(e.target.value)}
+              onChange={(e) => {
+                monitorDirtyRef.current = true;
+                setTgChatInput(e.target.value);
+              }}
               placeholder="-1001234567890"
               className="w-full font-mono-code px-3.5 py-2.5 border border-slate-700 rounded-xl text-[13px] bg-[#0b1120] text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500"
             />

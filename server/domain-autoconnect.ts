@@ -236,16 +236,29 @@ async function ensureCloudflareWorker(
 
   if (!accountId) {
     const accRes = await cfFetch(token, '/accounts?per_page=5', { method: 'GET' });
-    if (!accRes.ok || !Array.isArray(accRes.result) || accRes.result.length === 0) {
+    if (accRes.ok && Array.isArray(accRes.result) && accRes.result.length > 0) {
+      const firstAcc = accRes.result[0] as { id?: string };
+      if (firstAcc?.id) {
+        accountId = firstAcc.id;
+      }
+    }
+    if (!accountId) {
+      const zoneRes = await cfFetch(token, '/zones?per_page=5', { method: 'GET' });
+      if (zoneRes.ok && Array.isArray(zoneRes.result) && zoneRes.result.length > 0) {
+        const firstZone = zoneRes.result[0] as { account?: { id?: string } };
+        if (firstZone?.account?.id) {
+          accountId = firstZone.account.id;
+        }
+      }
+    }
+    if (!accountId) {
       throw new Error(
-        extractCfError(accRes, 'Could not fetch Cloudflare Account ID. Check token permissions or enter Account ID manually.')
+        extractCfError(
+          accRes,
+          'Could not fetch Cloudflare Account ID. Check token permissions or enter Account ID manually.'
+        )
       );
     }
-    const firstAcc = accRes.result[0] as { id?: string };
-    if (!firstAcc?.id) {
-      throw new Error('No Cloudflare account found for this API token.');
-    }
-    accountId = firstAcc.id;
     cfg.cloudflareAccountId = accountId;
   }
 
@@ -477,17 +490,23 @@ export async function provisionDomainOnProvider(
         { method: 'GET' }
       );
       const existingRecords = Array.isArray(dnsList.result)
-        ? (dnsList.result as Array<{ name?: string; type?: string }>)
+        ? (dnsList.result as Array<{
+            id?: string;
+            name?: string;
+            type?: string;
+            proxied?: boolean;
+            proxiable?: boolean;
+          }>)
         : [];
 
       const neededHosts = [baseDomain, `*.${baseDomain}`];
       for (const hostName of neededHosts) {
-        const hasRec = existingRecords.some(
+        const matchingRecs = existingRecords.filter(
           (r) =>
             String(r.name || '').toLowerCase() === hostName.toLowerCase() &&
             (r.type === 'A' || r.type === 'AAAA' || r.type === 'CNAME')
         );
-        if (!hasRec) {
+        if (matchingRecs.length === 0) {
           await cfFetch(token, `/zones/${encodeURIComponent(zoneId)}/dns_records`, {
             method: 'POST',
             body: JSON.stringify({
@@ -498,30 +517,58 @@ export async function provisionDomainOnProvider(
               ttl: 1,
             }),
           });
+        } else {
+          for (const rec of matchingRecs) {
+            if (rec.id && !rec.proxied && rec.proxiable !== false) {
+              await cfFetch(
+                token,
+                `/zones/${encodeURIComponent(zoneId)}/dns_records/${encodeURIComponent(rec.id)}`,
+                {
+                  method: 'PATCH',
+                  body: JSON.stringify({ proxied: true }),
+                }
+              );
+            }
+          }
         }
       }
 
-      // Ensure wildcard Worker route *domain/*
-      const routePattern = `*${baseDomain}/*`;
+      // Ensure BOTH apex (${baseDomain}/*) and wildcard (*.${baseDomain}/*) Worker routes exist
+      const requiredRoutes = [`${baseDomain}/*`, `*.${baseDomain}/*`];
       const routesRes = await cfFetch(
         token,
         `/zones/${encodeURIComponent(zoneId)}/workers/routes`,
         { method: 'GET' }
       );
       const existingRoutes = Array.isArray(routesRes.result)
-        ? (routesRes.result as Array<{ pattern?: string }>)
+        ? (routesRes.result as Array<{ id?: string; pattern?: string; script?: string }>)
         : [];
-      if (!existingRoutes.some((r) => r.pattern === routePattern)) {
-        const addRoute = await cfFetch(
-          token,
-          `/zones/${encodeURIComponent(zoneId)}/workers/routes`,
-          {
-            method: 'POST',
-            body: JSON.stringify({ pattern: routePattern, script: workerName }),
+      for (const pattern of requiredRoutes) {
+        const found = existingRoutes.find((r) => r.pattern === pattern);
+        if (!found) {
+          const addRoute = await cfFetch(
+            token,
+            `/zones/${encodeURIComponent(zoneId)}/workers/routes`,
+            {
+              method: 'POST',
+              body: JSON.stringify({ pattern, script: workerName }),
+            }
+          );
+          if (!addRoute.ok) {
+            throw new Error(extractCfError(addRoute, `Failed adding Worker route ${pattern}.`));
           }
-        );
-        if (!addRoute.ok) {
-          throw new Error(extractCfError(addRoute, `Failed adding Worker route ${routePattern}.`));
+        } else if (found.id && found.script !== workerName) {
+          const updRoute = await cfFetch(
+            token,
+            `/zones/${encodeURIComponent(zoneId)}/workers/routes/${encodeURIComponent(found.id)}`,
+            {
+              method: 'PUT',
+              body: JSON.stringify({ pattern, script: workerName }),
+            }
+          );
+          if (!updRoute.ok) {
+            throw new Error(extractCfError(updRoute, `Failed updating Worker route ${pattern}.`));
+          }
         }
       }
 
@@ -531,8 +578,8 @@ export async function provisionDomainOnProvider(
       domainRecord.providerStatus = zoneStatus === 'active' ? 'connected' : 'pending';
       domainRecord.providerDetail =
         zoneStatus === 'active'
-          ? `Cloudflare Zone & Wildcard Worker (${routePattern}) active.`
-          : `Cloudflare Zone & Worker (${routePattern}) ready. Set the 2 Nameservers below at your domain registrar.`;
+          ? `Cloudflare Zone & Worker routes (${baseDomain}/* & *.${baseDomain}/*) active.`
+          : `Cloudflare Zone & Worker routes (${baseDomain}/* & *.${baseDomain}/*) ready. Set the 2 Nameservers below at your domain registrar.`;
       return { ok: true, message: domainRecord.providerDetail };
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Cloudflare provisioning failed.';

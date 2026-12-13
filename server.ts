@@ -23,6 +23,7 @@ import {
   getLinkWorkspaceEmail,
   getWorkspaceOwnerEmail,
   hashPassword,
+  isPlatformSubdomainHost,
   isoDateKey,
   matchesCustomDomainRecord,
   normalizeCustomDomain,
@@ -583,7 +584,8 @@ async function probeEndpointHealth(host: string): Promise<{
 
 async function probeDomainDns(
   domain: string,
-  expectedOriginHost?: string
+  expectedOriginHost?: string,
+  requireWildcard = false
 ): Promise<{
   dnsStatus: 'verified' | 'pending' | 'error';
   dnsDetail: string;
@@ -613,27 +615,52 @@ async function probeDomainDns(
 
     const dnsSummary = hasCname ? `CNAME → ${cnames[0]}` : `A → ${ipv4[0]}`;
     const wildcardHost = `dnsprobe-${randId(4)}.${domain}`;
+    const skipWildcardProbe = isPlatformSubdomainHost(domain);
 
     const [rootHttp, wildcardCnames, wildcardIpv4] = await Promise.all([
       probeEndpointHealth(domain),
-      timeoutPromise(dns.promises.resolveCname(wildcardHost)).catch(() => [] as string[]),
-      timeoutPromise(dns.promises.resolve4(wildcardHost)).catch(() => [] as string[]),
+      skipWildcardProbe
+        ? Promise.resolve([] as string[])
+        : timeoutPromise(dns.promises.resolveCname(wildcardHost)).catch(() => [] as string[]),
+      skipWildcardProbe
+        ? Promise.resolve([] as string[])
+        : timeoutPromise(dns.promises.resolve4(wildcardHost)).catch(() => [] as string[]),
     ]);
     const hasWildcardDns = wildcardCnames.length > 0 || wildcardIpv4.length > 0;
 
     if (rootHttp.verifiedApp) {
-      let wildcardNote = '';
+      if (skipWildcardProbe) {
+        return {
+          dnsStatus: 'verified',
+          dnsDetail: `Live & Connected (${dnsSummary}) — Worker/Edge Proxy Host`,
+        };
+      }
       if (hasWildcardDns) {
         const wildHttp = await probeEndpointHealth(wildcardHost);
-        wildcardNote = wildHttp.verifiedApp
-          ? ' — Wildcard * Subdomains Active'
-          : ` — Wildcard DNS resolved (verify HTTPS/SSL for *.${domain})`;
-      } else {
-        wildcardNote = ` — Add *.${domain} Wildcard record for Daily Subdomains`;
+        if (wildHttp.verifiedApp) {
+          return {
+            dnsStatus: 'verified',
+            dnsDetail: `Live & Connected (${dnsSummary}) — Wildcard * Subdomains Active`,
+          };
+        }
+        return {
+          dnsStatus: 'error',
+          dnsDetail: `Root ${domain} is connected, BUT *.${domain} subdomains hit ${
+            wildHttp.reachable
+              ? `HTTP ${wildHttp.status || '404'} on another server`
+              : `unreachable (${wildHttp.error || 'TLS/proxy error'})`
+          }! In Cloudflare DNS, set * record to Proxied (🟠) AND add Worker Route *.${domain}/*`,
+        };
+      }
+      if (requireWildcard) {
+        return {
+          dnsStatus: 'error',
+          dnsDetail: `Root ${domain} is connected, BUT *.${domain} Wildcard DNS record is missing — Daily Subdomains will fail until * (Proxied 🟠) & route *.${domain}/* are added.`,
+        };
       }
       return {
         dnsStatus: 'verified',
-        dnsDetail: `Live & Connected (${dnsSummary})${wildcardNote}`,
+        dnsDetail: `Live & Connected (${dnsSummary}) — Add *.${domain} Wildcard record for Daily Subdomains`,
       };
     }
 
@@ -1280,6 +1307,7 @@ const RESERVED_SLUGS = new Set([
   'sw.js',
   'icon.svg',
   'og-cover.jpg',
+  'pc-preview.jpg',
 ]);
 
 function sanitizeSlugPath(raw: string): string {
@@ -1748,7 +1776,8 @@ async function startServer() {
       lower === 'sitemap.xml' ||
       lower === 'sw.js' ||
       lower === 'manifest.webmanifest' ||
-      lower === 'og-cover.jpg'
+      lower === 'og-cover.jpg' ||
+      lower === 'pc-preview.jpg'
     ) {
       return true;
     }
@@ -1817,6 +1846,25 @@ async function startServer() {
     }
     res.setHeader('Content-Type', 'image/jpeg');
     res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.sendFile(found);
+  });
+
+  app.get('/pc-preview.jpg', (req, res) => {
+    const candidates = [
+      path.resolve(appRoot, 'src', 'assets', 'images', 'linkpro_pc_preview_1797088905786.jpg'),
+      path.resolve(process.cwd(), 'src', 'assets', 'images', 'linkpro_pc_preview_1797088905786.jpg'),
+      path.resolve(appRoot, 'public', 'pc-preview.jpg'),
+    ];
+    const found = candidates.find((p) => fs.existsSync(p));
+    if (!found) {
+      res.status(404).end();
+      return;
+    }
+    res.setHeader('Content-Type', 'image/jpeg');
+    res.setHeader('Cache-Control', 'no-cache');
+    if (String(req.query.download || '') === '1') {
+      res.setHeader('Content-Disposition', 'attachment; filename="19-20-linkpro-pc-preview.jpg"');
+    }
     res.sendFile(found);
   });
 
@@ -3325,14 +3373,19 @@ async function startServer() {
       return;
     }
 
-    const dnsResult = await probeDomainDns(cleanDomain, extractRequestHostname(req));
+    const dailyEnabled =
+      body.dailySubdomainEnabled !== false && !isPlatformSubdomainHost(cleanDomain);
+    const dnsResult = await probeDomainDns(
+      cleanDomain,
+      extractRequestHostname(req),
+      dailyEnabled
+    );
     const existingGlobals = db.customDomains.filter((d) => isGlobalCustomDomain(d));
     const shouldBeDefault = Boolean(body.isDefault) || existingGlobals.length === 0;
     if (shouldBeDefault) {
       for (const d of existingGlobals) d.isDefault = false;
     }
 
-    const dailyEnabled = body.dailySubdomainEnabled !== false;
     const now = Date.now();
     const newDomain: ServerCustomDomain = {
       id: `gdom_${now}_${randId(4)}`,
@@ -3366,6 +3419,16 @@ async function startServer() {
         db.domainAutoConnect,
         getRequestBaseUrl(req)
       );
+      if (autoConnectResult.ok) {
+        const refreshedDns = await probeDomainDns(
+          cleanDomain,
+          extractRequestHostname(req),
+          dailyEnabled
+        );
+        newDomain.dnsStatus = refreshedDns.dnsStatus;
+        newDomain.dnsDetail = refreshedDns.dnsDetail;
+        newDomain.lastCheckedAt = Date.now();
+      }
     }
 
     db.customDomains.unshift(newDomain);
@@ -3442,7 +3505,12 @@ async function startServer() {
         continue;
       }
 
-      const dnsResult = await probeDomainDns(cleanDomain, extractRequestHostname(req));
+      const entryDailyEnabled = dailyEnabled && !isPlatformSubdomainHost(cleanDomain);
+      const dnsResult = await probeDomainDns(
+        cleanDomain,
+        extractRequestHostname(req),
+        entryDailyEnabled
+      );
       const hasDefault = db.customDomains.some(
         (d) => isGlobalCustomDomain(d) && d.isDefault
       );
@@ -3455,7 +3523,7 @@ async function startServer() {
         addedByName: user.name,
         isDefault: !hasDefault && added.length === 0,
         isGlobal: true,
-        dailySubdomainEnabled: dailyEnabled,
+        dailySubdomainEnabled: entryDailyEnabled,
         previousSubdomains: [],
         linkFormat: entry.linkFormat,
         customPrefix: entry.customPrefix,
@@ -3465,7 +3533,7 @@ async function startServer() {
         lastCheckedAt: now,
         createdAt: now + added.length,
       };
-      if (dailyEnabled) {
+      if (entryDailyEnabled) {
         ensureDailySubdomainFresh(newDomain, true);
       }
       if (
@@ -3540,13 +3608,14 @@ async function startServer() {
       return;
     }
     for (const d of globals) {
+      if (isPlatformSubdomainHost(d.domain)) continue;
       d.dailySubdomainEnabled = true;
       ensureDailySubdomainFresh(d, true);
     }
     saveDatabase();
     const workspaceEmail = getWorkspaceOwnerEmail(user);
     res.json({
-      rotatedCount: globals.length,
+      rotatedCount: globals.filter((d) => !isPlatformSubdomainHost(d.domain)).length,
       customDomains: getWorkspaceAndGlobalDomains(workspaceEmail),
     });
   });
@@ -3566,7 +3635,11 @@ async function startServer() {
       db.domainAutoConnect,
       getRequestBaseUrl(req)
     );
-    const dnsResult = await probeDomainDns(target.domain, extractRequestHostname(req));
+    const dnsResult = await probeDomainDns(
+      target.domain,
+      extractRequestHostname(req),
+      Boolean(target.dailySubdomainEnabled)
+    );
     target.dnsStatus = dnsResult.dnsStatus;
     target.dnsDetail = dnsResult.dnsDetail;
     target.lastCheckedAt = Date.now();
@@ -3641,9 +3714,14 @@ async function startServer() {
         res.status(404).json({ error: 'Global custom domain not found.' });
         return;
       }
-      target.dailySubdomainEnabled = !target.dailySubdomainEnabled;
-      if (target.dailySubdomainEnabled) {
-        ensureDailySubdomainFresh(target, false);
+      if (isPlatformSubdomainHost(target.domain)) {
+        target.dailySubdomainEnabled = false;
+        target.activeSubdomain = '';
+      } else {
+        target.dailySubdomainEnabled = !target.dailySubdomainEnabled;
+        if (target.dailySubdomainEnabled) {
+          ensureDailySubdomainFresh(target, false);
+        }
       }
       saveDatabase();
       const workspaceEmail = getWorkspaceOwnerEmail(user);
@@ -3664,7 +3742,11 @@ async function startServer() {
       res.status(404).json({ error: 'Global custom domain not found.' });
       return;
     }
-    const dnsResult = await probeDomainDns(target.domain, extractRequestHostname(req));
+    const dnsResult = await probeDomainDns(
+      target.domain,
+      extractRequestHostname(req),
+      Boolean(target.dailySubdomainEnabled)
+    );
     target.dnsStatus = dnsResult.dnsStatus;
     target.dnsDetail = dnsResult.dnsDetail;
     target.lastCheckedAt = Date.now();

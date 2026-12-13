@@ -177,6 +177,14 @@ export default function App() {
     reason: string;
   } | null>(null);
   const [toast, setToast] = useState<{ msg: string; isErr: boolean } | null>(null);
+  const [pcPreviewOpen, setPcPreviewOpen] = useState(false);
+  const [pcPreviewHidden, setPcPreviewHidden] = useState(false);
+  const isStudioPreviewHost =
+    typeof window !== 'undefined' &&
+    (window.location.hostname.startsWith('ais-dev-') ||
+      window.location.hostname.startsWith('ais-pre-') ||
+      window.location.hostname === 'localhost' ||
+      window.location.hostname === '127.0.0.1');
   const toastTimerRef = useRef<number | null>(null);
 
   const showToast = useCallback((msg: string, isErr = false) => {
@@ -776,6 +784,15 @@ export default function App() {
       showToast(res.message || 'Auto-Connect settings saved!');
       return true;
     } catch (err) {
+      if (
+        err instanceof LinkProApiError &&
+        err.data?.domainAutoConnect &&
+        typeof err.data.domainAutoConnect === 'object'
+      ) {
+        setDomainAutoConnect(
+          err.data.domainAutoConnect as LinkProDomainAutoConnectConfig
+        );
+      }
       handleApiError(err);
       return false;
     }
@@ -1190,6 +1207,76 @@ export default function App() {
     return (
       <>
         <AuthScreen onLogin={handleLogin} onRegister={handleRegister} />
+        {isStudioPreviewHost && !pcPreviewHidden && (
+          <div className="fixed bottom-4 left-4 z-85 flex items-center gap-1 rounded-full bg-[#0f172a]/95 border border-purple-500/40 shadow-[0_10px_24px_rgba(0,0,0,0.45)] p-1 backdrop-blur-sm">
+            <button
+              type="button"
+              onClick={() => setPcPreviewOpen(true)}
+              className="px-3 py-1.5 rounded-full text-[11.5px] font-extrabold text-white bg-gradient-to-r from-[#a855f7] via-[#ec4899] to-[#f97316] cursor-pointer hover:opacity-95"
+            >
+              🖥️ PC Picture
+            </button>
+            <button
+              type="button"
+              onClick={() => setPcPreviewHidden(true)}
+              aria-label="Hide PC preview button"
+              className="px-2 py-1 text-[11px] font-bold text-slate-400 hover:text-slate-200 cursor-pointer"
+            >
+              ✕
+            </button>
+          </div>
+        )}
+        {pcPreviewOpen && (
+          <div
+            className="fixed inset-0 bg-black/80 backdrop-blur-xs z-95 flex items-center justify-center p-4"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setPcPreviewOpen(false);
+            }}
+          >
+            <div className="bg-[#0f172a] border border-slate-700 rounded-[22px] max-w-[780px] w-full p-4 sm:p-5 shadow-2xl">
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <div>
+                  <h3 className="text-sm sm:text-base font-black text-slate-100">
+                    🖥️ 19-20 LinkPro — PC Desktop Preview
+                  </h3>
+                  <p className="text-[11px] text-slate-400">
+                    Tap Download below or long-press the image to save it.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPcPreviewOpen(false)}
+                  className="px-2.5 py-1 rounded-lg border border-slate-700 bg-slate-800 text-slate-200 text-xs font-bold cursor-pointer hover:bg-slate-700"
+                >
+                  ✕
+                </button>
+              </div>
+              <div className="rounded-xl overflow-hidden border border-slate-800 bg-[#090d16] mb-3.5">
+                <img
+                  src="/pc-preview.jpg"
+                  alt="19-20 LinkPro PC Desktop Dark UI Preview"
+                  className="w-full h-auto block"
+                />
+              </div>
+              <div className="flex flex-wrap justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPcPreviewOpen(false)}
+                  className="px-4 py-2 rounded-xl border border-slate-700 bg-slate-800 text-slate-200 text-xs font-bold cursor-pointer hover:bg-slate-700"
+                >
+                  Close
+                </button>
+                <a
+                  href="/pc-preview.jpg?download=1"
+                  download="19-20-linkpro-pc-preview.jpg"
+                  className="px-5 py-2 rounded-xl text-xs font-extrabold text-white bg-gradient-to-r from-[#a855f7] via-[#ec4899] to-[#f97316] shadow-[0_6px_16px_rgba(168,85,247,0.3)] hover:opacity-95"
+                >
+                  📥 Download Picture (JPG)
+                </a>
+              </div>
+            </div>
+          </div>
+        )}
         {toast && (
           <div
             className={`fixed bottom-5 right-5 z-90 text-white px-[18px] py-3 rounded-[14px] text-[12.5px] font-bold border shadow-[0_12px_25px_rgba(0,0,0,0.45)] ${
@@ -1666,6 +1753,78 @@ export default function App() {
           void handleSaveLinkEdit(linkId, updates);
         }}
       />
+
+      {isStudioPreviewHost && !pcPreviewHidden && (
+        <div className="fixed bottom-4 left-4 z-85 flex items-center gap-1 rounded-full bg-[#0f172a]/95 border border-purple-500/40 shadow-[0_10px_24px_rgba(0,0,0,0.45)] p-1 backdrop-blur-sm">
+          <button
+            type="button"
+            onClick={() => setPcPreviewOpen(true)}
+            className="px-3 py-1.5 rounded-full text-[11.5px] font-extrabold text-white bg-gradient-to-r from-[#a855f7] via-[#ec4899] to-[#f97316] cursor-pointer hover:opacity-95"
+          >
+            🖥️ PC Picture
+          </button>
+          <button
+            type="button"
+            onClick={() => setPcPreviewHidden(true)}
+            aria-label="Hide PC preview button"
+            className="px-2 py-1 text-[11px] font-bold text-slate-400 hover:text-slate-200 cursor-pointer"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+      {pcPreviewOpen && (
+        <div
+          className="fixed inset-0 bg-black/80 backdrop-blur-xs z-95 flex items-center justify-center p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setPcPreviewOpen(false);
+          }}
+        >
+          <div className="bg-[#0f172a] border border-slate-700 rounded-[22px] max-w-[780px] w-full p-4 sm:p-5 shadow-2xl">
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <div>
+                <h3 className="text-sm sm:text-base font-black text-slate-100">
+                  🖥️ 19-20 LinkPro — PC Desktop Preview
+                </h3>
+                <p className="text-[11px] text-slate-400">
+                  Tap Download below or long-press the image to save it.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPcPreviewOpen(false)}
+                className="px-2.5 py-1 rounded-lg border border-slate-700 bg-slate-800 text-slate-200 text-xs font-bold cursor-pointer hover:bg-slate-700"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="rounded-xl overflow-hidden border border-slate-800 bg-[#090d16] mb-3.5">
+              <img
+                src="/pc-preview.jpg"
+                alt="19-20 LinkPro PC Desktop Dark UI Preview"
+                className="w-full h-auto block"
+              />
+            </div>
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPcPreviewOpen(false)}
+                className="px-4 py-2 rounded-xl border border-slate-700 bg-slate-800 text-slate-200 text-xs font-bold cursor-pointer hover:bg-slate-700"
+              >
+                Close
+              </button>
+              <a
+                href="/pc-preview.jpg?download=1"
+                download="19-20-linkpro-pc-preview.jpg"
+                className="px-5 py-2 rounded-xl text-xs font-extrabold text-white bg-gradient-to-r from-[#a855f7] via-[#ec4899] to-[#f97316] shadow-[0_6px_16px_rgba(168,85,247,0.3)] hover:opacity-95"
+              >
+                📥 Download Picture (JPG)
+              </a>
+            </div>
+          </div>
+        </div>
+      )}
 
       {toast && (
         <div
