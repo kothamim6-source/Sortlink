@@ -12,7 +12,14 @@ import {
   X,
 } from 'lucide-react';
 import React, { useMemo, useRef, useState } from 'react';
-import { daysLeft, fmtDate, parseMultiUrls, randId } from '../../linkpro/storage';
+import {
+  buildFormattedLinkPreview,
+  daysLeft,
+  fmtDate,
+  getDomainFormatBadgeLabel,
+  parseMultiUrls,
+  randId,
+} from '../../linkpro/storage';
 import type {
   DeviceRedirectRules,
   DomainLinkFormat,
@@ -92,8 +99,22 @@ export const ImageCardTab: React.FC<ImageCardTabProps> = ({
 
   const [destInput, setDestInput] = useState('');
   const [cardTitle, setCardTitle] = useState('');
+  const [customSlug, setCustomSlug] = useState('');
   const [selectedDomain, setSelectedDomain] = useState('');
   const [domainDirty, setDomainDirty] = useState(false);
+
+  type ImageOutputMode =
+    | 'direct'
+    | 'share_google'
+    | 'search_app'
+    | 'auto'
+    | 'auto_mix'
+    | 'google_translate_auto'
+    | 'google_translate'
+    | 'google_url';
+  const [outputMode, setOutputMode] = useState<ImageOutputMode>('direct');
+  const [slugStyle, setSlugStyle] = useState<'deep_news' | 'blog' | 'short'>('deep_news');
+  const [freshSubdomainPerLink, setFreshSubdomainPerLink] = useState(true);
 
   const [previewPlatform, setPreviewPlatform] = useState<'facebook' | 'twitter'>('facebook');
   const [creating, setCreating] = useState(false);
@@ -132,6 +153,17 @@ export const ImageCardTab: React.FC<ImageCardTabProps> = ({
       : defaultWorkspaceDomain;
   }, [domainDirty, selectedDomain, defaultWorkspaceDomain, customDomains]);
 
+  const activePreviewDomainRecord = useMemo(() => {
+    if (effectiveDomain === '__auto__' || !effectiveDomain) {
+      return (
+        customDomains.find((d) => !d.isGlobal && d.isDefault) ||
+        customDomains.find((d) => d.isGlobal && d.isDefault) ||
+        customDomains[0]
+      );
+    }
+    return customDomains.find((d) => (d.effectiveDomain || d.domain) === effectiveDomain);
+  }, [effectiveDomain, customDomains]);
+
   const previewHostLabel = useMemo(() => {
     if (effectiveDomain === '__auto__') {
       const first = customDomains[0];
@@ -141,10 +173,43 @@ export const ImageCardTab: React.FC<ImageCardTabProps> = ({
     return typeof window !== 'undefined' ? window.location.host : 'your-domain.com';
   }, [effectiveDomain, customDomains]);
 
-  const previewShareUrl = useMemo(
-    () => `https://${previewHostLabel}/news/2026/12/update-${sampleSlug}`,
-    [previewHostLabel, sampleSlug]
-  );
+  const previewSlugPath = useMemo(() => {
+    const clean = customSlug.trim().replace(/^\/+|\/+$/g, '');
+    if (clean) return clean;
+    if (slugStyle === 'deep_news') return `news/2026/12/update-${sampleSlug}`;
+    if (slugStyle === 'blog') return `daily-guide-${sampleSlug}`;
+    return sampleSlug;
+  }, [customSlug, slugStyle, sampleSlug]);
+
+  const previewShareUrl = useMemo(() => {
+    const directSample = `https://${previewHostLabel}/${previewSlugPath}`;
+    const domFmt: DomainLinkFormat = activePreviewDomainRecord?.linkFormat || 'direct';
+    const resolvedFmt: DomainLinkFormat = outputMode === 'auto' ? domFmt : outputMode;
+    const domTag =
+      activePreviewDomainRecord?.appendQueryTag !== undefined
+        ? Boolean(activePreviewDomainRecord.appendQueryTag)
+        : domFmt !== 'direct';
+    return buildFormattedLinkPreview(
+      directSample,
+      previewSlugPath,
+      resolvedFmt,
+      outputMode === 'auto' ? domTag : resolvedFmt !== 'direct',
+      'HTTZ2F',
+      activePreviewDomainRecord?.customPrefix
+    );
+  }, [previewHostLabel, previewSlugPath, activePreviewDomainRecord, outputMode]);
+
+  const getShareUrlByMode = (item: LinkProLink): string => {
+    if (outputMode === 'direct') return item.directUrl || item.shortUrl;
+    if (outputMode === 'share_google') return item.shareGoogleUrl || item.shortUrl;
+    if (outputMode === 'search_app') return item.searchAppUrl || item.shortUrl;
+    if (outputMode === 'google_translate') return item.translateUrl || item.shortUrl;
+    if (outputMode === 'google_translate_auto') {
+      return item.translateAutoUrl || item.translateUrl || item.shortUrl;
+    }
+    if (outputMode === 'google_url') return item.googleUrl || item.shortUrl;
+    return item.shortUrl;
+  };
 
   const detectedDestUrls = useMemo(() => parseMultiUrls(destInput), [destInput]);
 
@@ -189,7 +254,7 @@ export const ImageCardTab: React.FC<ImageCardTabProps> = ({
       return;
     }
     if (isVipLocked) {
-      onShowToast('VIP membership expired! Redeem a VIP code to create Image Card links.', true);
+      onShowToast('Active VIP subscription required! Redeem a VIP code to create Image Card links.', true);
       onGoToPlans();
       return;
     }
@@ -211,7 +276,7 @@ export const ImageCardTab: React.FC<ImageCardTabProps> = ({
         genMode: detectedDestUrls.length > 1 ? 'bulk' : 'single',
         rawDest: detectedDestUrls.join(' | '),
         bulkUrls: detectedDestUrls.join('\n'),
-        customSlug: '',
+        customSlug: customSlug.trim(),
         campaignTag: 'image-card',
         bulkTag: 'image-card',
         note: cardTitle.trim() ? `Image Card: ${cardTitle.trim()}` : 'Image Card Link',
@@ -219,10 +284,10 @@ export const ImageCardTab: React.FC<ImageCardTabProps> = ({
         qty: 1,
         customDomain: autoRot ? undefined : effectiveDomain || undefined,
         autoRotateDomain: autoRot,
-        freshSubdomainPerLink: true,
-        naturalBlogSlug: false,
-        deepNewsPath: true,
-        outputFormat: 'direct',
+        freshSubdomainPerLink,
+        naturalBlogSlug: slugStyle === 'blog',
+        deepNewsPath: slugStyle === 'deep_news',
+        outputFormat: outputMode === 'auto' ? undefined : outputMode,
         inAppBreakout: true,
         isImageCard: true,
         ogTitle: cardTitle.trim(),
@@ -235,6 +300,7 @@ export const ImageCardTab: React.FC<ImageCardTabProps> = ({
         setImageUrl('');
         setDestInput('');
         setCardTitle('');
+        setCustomSlug('');
         setImgLoadError(false);
       }
     } finally {
@@ -259,6 +325,27 @@ export const ImageCardTab: React.FC<ImageCardTabProps> = ({
         </div>
       </div>
 
+      {/* VIP SUBSCRIPTION LOCK BANNER */}
+      {isVipLocked && (
+        <div className="bg-red-950/45 border border-red-800/80 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="text-sm font-bold text-red-200">
+              🔒 VIP Subscription Required to Create Image Cards
+            </div>
+            <p className="text-xs text-red-300/90 mt-0.5">
+              Free accounts cannot generate links. Redeem an Admin VIP code in Plans to unlock Image Card Studio.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onGoToPlans}
+            className="px-4 py-2 rounded-xl font-bold text-xs text-white bg-gradient-to-r from-[#dc2626] to-[#ea580c] cursor-pointer whitespace-nowrap"
+          >
+            Redeem VIP Code →
+          </button>
+        </div>
+      )}
+
       {/* Recently Created Link Banner */}
       {lastCreatedLink && (
         <div className="bg-emerald-950/50 border border-emerald-800/80 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
@@ -268,20 +355,23 @@ export const ImageCardTab: React.FC<ImageCardTabProps> = ({
               <span>Image Card Link ready to share</span>
             </div>
             <div className="font-mono-code text-xs font-semibold text-emerald-200 break-all mt-1">
-              {lastCreatedLink.directUrl || lastCreatedLink.shortUrl}
+              {getShareUrlByMode(lastCreatedLink)}
             </div>
+            {lastCreatedLink.directUrl &&
+              getShareUrlByMode(lastCreatedLink) !== lastCreatedLink.directUrl && (
+                <div className="font-mono-code text-[11px] text-sky-300 break-all mt-0.5">
+                  FB Card Direct: {lastCreatedLink.directUrl}
+                </div>
+              )}
             <div className="text-[11px] text-emerald-400/90 mt-0.5 truncate">
               → {lastCreatedLink.destinationUrl}
             </div>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 shrink-0 flex-wrap">
             <button
               type="button"
               onClick={() =>
-                handleCopyWithFeedback(
-                  lastCreatedLink.directUrl || lastCreatedLink.shortUrl,
-                  'latest'
-                )
+                handleCopyWithFeedback(getShareUrlByMode(lastCreatedLink), 'latest')
               }
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 text-white font-semibold text-xs cursor-pointer hover:bg-emerald-500 transition-colors whitespace-nowrap"
             >
@@ -297,6 +387,19 @@ export const ImageCardTab: React.FC<ImageCardTabProps> = ({
                 </>
               )}
             </button>
+            {lastCreatedLink.directUrl &&
+              getShareUrlByMode(lastCreatedLink) !== lastCreatedLink.directUrl && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleCopyWithFeedback(lastCreatedLink.directUrl!, 'latest-direct')
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 text-white font-semibold text-xs cursor-pointer hover:bg-indigo-500 transition-colors whitespace-nowrap"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>{copiedId === 'latest-direct' ? 'Copied FB' : 'Copy FB Direct'}</span>
+                </button>
+              )}
             <button
               type="button"
               onClick={() => setLastCreatedLink(null)}
@@ -432,7 +535,8 @@ export const ImageCardTab: React.FC<ImageCardTabProps> = ({
           <div className="pt-4 border-t border-slate-800 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <label className="text-[13px] font-semibold text-slate-100">
-                2. Destination Link <span className="text-red-400">*</span>
+                2. Destination Link (Any URL, Google Search / Translate / Rotating Pool){' '}
+                <span className="text-red-400">*</span>
               </label>
               {detectedDestUrls.length > 1 && (
                 <span className="text-[11px] font-medium text-emerald-400 tabular-nums">
@@ -440,12 +544,12 @@ export const ImageCardTab: React.FC<ImageCardTabProps> = ({
                 </span>
               )}
             </div>
-            <input
-              type="text"
+            <textarea
+              rows={2}
               value={destInput}
               onChange={(e) => setDestInput(e.target.value)}
-              placeholder="https://your-real-link.com/landing"
-              className="w-full font-mono-code px-3.5 py-2.5 border border-slate-700 rounded-xl text-[13px] bg-[#0b1120] text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
+              placeholder="https://your-real-link.com/landing (or paste Google Search, Google Translate, or multiple URLs separated by | or new lines)"
+              className="w-full font-mono-code px-3.5 py-2.5 border border-slate-700 rounded-xl text-[12.5px] bg-[#0b1120] text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
             />
           </div>
 
@@ -512,13 +616,107 @@ export const ImageCardTab: React.FC<ImageCardTabProps> = ({
             </div>
           </div>
 
+          {/* 5. Output Link Format & Path Style */}
+          <div className="pt-4 border-t border-slate-800 space-y-3">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <label className="text-[13px] font-semibold text-slate-100">
+                5. Output Link Format &amp; Path Style
+              </label>
+              <button
+                type="button"
+                onClick={() => setFreshSubdomainPerLink((v) => !v)}
+                className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer ${
+                  freshSubdomainPerLink
+                    ? 'bg-emerald-950/60 text-emerald-300 border-emerald-700/70'
+                    : 'bg-[#0b1120] text-slate-400 border-slate-700'
+                }`}
+              >
+                {freshSubdomainPerLink ? '🎲 Fresh Sub/Link: ON' : 'Same Sub/Link'}
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1 rounded-xl border border-slate-800 bg-[#0b1120] p-1">
+              {(
+                [
+                  { id: 'direct', label: '⚡ Direct (FB + X Card)', active: 'bg-emerald-600' },
+                  { id: 'share_google', label: '🔗 Share.google (FB + X)', active: 'bg-teal-600' },
+                  { id: 'search_app', label: '🔍 Search.app', active: 'bg-violet-600' },
+                  { id: 'auto', label: '✨ Domain Format', active: 'bg-indigo-600' },
+                  { id: 'auto_mix', label: '🎲 Auto-Mix', active: 'bg-pink-600' },
+                  { id: 'google_translate_auto', label: '🌐 Translate (sl=auto)', active: 'bg-sky-600' },
+                  { id: 'google_translate', label: '🌐 Translate (?u=)', active: 'bg-cyan-700' },
+                  { id: 'google_url', label: '🔗 Google Redirect (Notice)', active: 'bg-amber-600' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setOutputMode(opt.id)}
+                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer transition-all ${
+                    outputMode === opt.id
+                      ? `${opt.active} text-white shadow-sm`
+                      : 'text-slate-400 hover:text-slate-100'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            {outputMode === 'direct' || outputMode === 'share_google' ? (
+              <div className="text-[11px] text-emerald-300/90 bg-emerald-950/40 border border-emerald-800/60 rounded-xl px-3 py-2">
+                ✅ Shows your clickable photo card on <strong>Facebook &amp; X (Twitter)</strong>, Telegram, and WhatsApp (make sure the updated Cloudflare Worker script is active for X).
+              </div>
+            ) : outputMode === 'google_url' ? (
+              <div className="text-[11px] text-amber-200 bg-amber-950/50 border border-amber-800/70 rounded-xl px-3 py-2">
+                ⚠️ Google Redirect (google.com/url?q=) shows Google&apos;s Redirect Notice and hides your photo card on Facebook &amp; X. Use <strong>⚡ Direct</strong> or <strong>🔗 Share.google</strong> for photo previews.
+              </div>
+            ) : (
+              <div className="text-[11px] text-sky-200 bg-sky-950/40 border border-sky-800/60 rounded-xl px-3 py-2">
+                ℹ️ Wrapper domains (Translate / Search.app) may show Google&apos;s own card preview if crawled directly. Copy the <strong>⚡ Direct</strong> or <strong>🔗 Share.google</strong> link whenever you want your custom photo card to appear on Facebook &amp; X.
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="inline-flex items-center rounded-xl border border-slate-800 bg-[#0b1120] p-1">
+                {(
+                  [
+                    { id: 'deep_news', label: '🗞️ News Path' },
+                    { id: 'blog', label: '📰 Blog Slug' },
+                    { id: 'short', label: '⚡ Short' },
+                  ] as const
+                ).map((st) => (
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={() => setSlugStyle(st.id)}
+                    className={`flex-1 px-2 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer transition-all ${
+                      slugStyle === st.id
+                        ? 'bg-indigo-600 text-white'
+                        : 'text-slate-400 hover:text-slate-100'
+                    }`}
+                  >
+                    {st.label}
+                  </button>
+                ))}
+              </div>
+              <input
+                type="text"
+                value={customSlug}
+                onChange={(e) => setCustomSlug(e.target.value)}
+                placeholder="Custom slug (optional, e.g. viral-story)"
+                className="w-full font-mono-code px-3 py-2 border border-slate-700 rounded-xl text-xs bg-[#0b1120] text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500"
+              />
+            </div>
+          </div>
+
           <button
             type="submit"
             disabled={creating || isVipLocked || !canCreateLinks}
             className="w-full py-3.5 px-6 rounded-xl font-semibold text-sm text-white bg-gradient-to-r from-[#4f46e5] via-[#7c3aed] to-[#6366f1] shadow-[0_10px_24px_rgba(79,70,229,0.28)] hover:brightness-110 active:scale-[0.99] transition-all cursor-pointer disabled:opacity-50"
           >
             {isVipLocked
-              ? 'VIP Expired — Redeem Code in Plans'
+              ? 'VIP Subscription Required — Redeem Code in Plans'
               : !canCreateLinks
               ? 'Link Creation Disabled'
               : creating
@@ -625,7 +823,16 @@ export const ImageCardTab: React.FC<ImageCardTabProps> = ({
           )}
 
           <div className="pt-3 border-t border-slate-800 space-y-1.5 text-xs">
-            <div className="text-[11px] font-medium text-slate-400">Generated Domain Link</div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-medium text-slate-400">Generated Link Preview</span>
+              <span className="text-[10.5px] font-semibold text-indigo-300">
+                {getDomainFormatBadgeLabel(
+                  outputMode === 'auto'
+                    ? activePreviewDomainRecord?.linkFormat || 'direct'
+                    : outputMode
+                )}
+              </span>
+            </div>
             <div className="font-mono-code text-[11.5px] font-semibold text-emerald-400 break-all">
               {previewShareUrl}
             </div>
@@ -671,7 +878,8 @@ export const ImageCardTab: React.FC<ImageCardTabProps> = ({
               </thead>
               <tbody className="divide-y divide-slate-800/80">
                 {imageCardLinks.map((item) => {
-                  const shareUrl = item.directUrl || item.shortUrl;
+                  const shareUrl = getShareUrlByMode(item);
+                  const directCardUrl = item.directUrl || item.shortUrl;
                   return (
                     <tr key={item.id} className="hover:bg-slate-800/40 transition-colors">
                       <td className="px-4 py-3 align-middle">
@@ -707,6 +915,11 @@ export const ImageCardTab: React.FC<ImageCardTabProps> = ({
                         >
                           {shareUrl}
                         </a>
+                        {directCardUrl !== shareUrl && (
+                          <div className="font-mono-code text-[10.5px] text-sky-400 mt-0.5 break-all">
+                            FB Direct: {directCardUrl}
+                          </div>
+                        )}
                         <div className="font-mono-code text-[11px] text-slate-400 mt-0.5 truncate">
                           → {item.destinationUrl}
                         </div>
@@ -731,6 +944,18 @@ export const ImageCardTab: React.FC<ImageCardTabProps> = ({
                             )}
                             <span>{copiedId === item.id ? 'Copied' : 'Copy'}</span>
                           </button>
+                          {directCardUrl !== shareUrl && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleCopyWithFeedback(directCardUrl, `${item.id}-fb`)
+                              }
+                              title="Copy Direct URL for Facebook Image Card Preview"
+                              className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-emerald-700 text-white font-semibold text-[11px] cursor-pointer hover:bg-emerald-600"
+                            >
+                              <span>{copiedId === `${item.id}-fb` ? 'Copied' : 'FB Direct'}</span>
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => void onHitMain(item.id)}

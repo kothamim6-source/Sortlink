@@ -37,6 +37,7 @@ export interface ServerUser {
 
 export type DomainLinkFormat =
   | 'direct'
+  | 'share_google'
   | 'search_app'
   | 'google_translate'
   | 'google_translate_auto'
@@ -310,13 +311,15 @@ function resolveAppRoot(): string {
 
 export const appRoot = resolveAppRoot();
 
-export const uploadsDir = process.env.LINKPRO_UPLOADS_DIR
-  ? path.resolve(process.env.LINKPRO_UPLOADS_DIR)
-  : path.join(appRoot, 'data', 'uploads');
-
 const dbFilePath = process.env.LINKPRO_DB_PATH
   ? path.resolve(process.env.LINKPRO_DB_PATH)
   : path.join(appRoot, 'data', 'linkpro-db.json');
+
+export const uploadsDir = process.env.LINKPRO_UPLOADS_DIR
+  ? path.resolve(process.env.LINKPRO_UPLOADS_DIR)
+  : process.env.LINKPRO_DB_PATH
+  ? path.join(path.dirname(dbFilePath), 'uploads')
+  : path.join(appRoot, 'data', 'uploads');
 
 const dbBackupFilePath = `${dbFilePath.replace(/\.json$/i, '')}.bak.json`;
 
@@ -393,7 +396,7 @@ export function parseUrlPool(raw: string | null | undefined): string[] {
 
 export function parseMultiUrls(raw: string | null | undefined): string[] {
   const parts = (raw || '')
-    .split(/[\s|\n\r,]+/)
+    .split(/[\s|\n\r]+|,(?=\s*https?:\/\/)/i)
     .map(normalizeUrl)
     .filter(Boolean);
   return Array.from(new Set(parts));
@@ -571,6 +574,7 @@ export function normalizeCustomDomain(raw: string | null | undefined): string {
 export function sanitizeDomainLinkFormat(raw: unknown): DomainLinkFormat {
   if (
     raw === 'direct' ||
+    raw === 'share_google' ||
     raw === 'search_app' ||
     raw === 'google_translate' ||
     raw === 'google_translate_auto' ||
@@ -618,7 +622,7 @@ export function pickAutoMixConcreteFormat(
   indexOrSeed: number | string,
   hasCustomPrefix = false
 ): Exclude<DomainLinkFormat, 'auto_mix'> {
-  const pool: Array<Exclude<DomainLinkFormat, 'auto_mix'>> = ['direct'];
+  const pool: Array<Exclude<DomainLinkFormat, 'auto_mix'>> = ['direct', 'share_google'];
   if (hasCustomPrefix) {
     pool.push('custom');
   }
@@ -663,6 +667,9 @@ export function parseDomainSubmission(
   const translateUrlParamMatch = raw.match(
     /^https?:\/\/translate\.google\.com\/translate\?(?:[^#]*?&)?u=([^#\s]+)/i
   );
+  const shareGoogleMatch = raw.match(
+    /^https?:\/\/(?:www\.)?share\.google\/\?(?:[^#]*?&)?link=([^#\s&]+)/i
+  );
   const searchAppMatch = raw.match(
     /^https?:\/\/search\.app\/\?(?:[^#]*?&)?link=([^#\s]+)/i
   );
@@ -681,7 +688,18 @@ export function parseDomainSubmission(
     } catch {
       targetForHost = translateUrlParamMatch[1];
     }
-    if (/[?&][A-Za-z0-9]{4,10}(?:&|$)/.test(targetForHost)) {
+    if (/[?&][A-Za-z0-9_-]{4,12}(?:&|$)/.test(targetForHost)) {
+      detectedTag = true;
+    }
+  } else if (shareGoogleMatch?.[1]) {
+    detectedFormat = 'share_google';
+    detectedPrefix = '';
+    try {
+      targetForHost = decodeURIComponent(shareGoogleMatch[1]);
+    } catch {
+      targetForHost = shareGoogleMatch[1];
+    }
+    if (/[?&][A-Za-z0-9_-]{4,12}(?:&|$)/.test(raw)) {
       detectedTag = true;
     }
   } else if (searchAppMatch?.[1]) {
@@ -692,7 +710,7 @@ export function parseDomainSubmission(
     } catch {
       targetForHost = searchAppMatch[1];
     }
-    if (/[?&][A-Za-z0-9]{4,10}(?:&|$)/.test(targetForHost)) {
+    if (/[?&][A-Za-z0-9_-]{4,12}(?:&|$)/.test(targetForHost)) {
       detectedTag = true;
     }
   } else if (googleUrlMatch?.[1]) {
@@ -703,7 +721,7 @@ export function parseDomainSubmission(
     } catch {
       targetForHost = googleUrlMatch[1];
     }
-    if (/[?&][A-Za-z0-9]{4,10}(?:&|$)/.test(targetForHost)) {
+    if (/[?&][A-Za-z0-9_-]{4,12}(?:&|$)/.test(targetForHost)) {
       detectedTag = true;
     }
   }
@@ -739,6 +757,8 @@ export function buildFormattedShortUrl(
       ? `${directShortUrl}${directShortUrl.includes('?') ? '&' : '?'}${cleanTag}`
       : directShortUrl;
   const paramSafeTaggedUrl = encodeInnerQuerySeparators(taggedDirectUrl);
+  const cleanDirectSafe = encodeInnerQuerySeparators(directShortUrl);
+  const outerTagSuffix = appendQueryTag && cleanTag ? `&${cleanTag}` : '';
 
   const resolvedFormat =
     format === 'auto_mix'
@@ -747,6 +767,9 @@ export function buildFormattedShortUrl(
 
   if (resolvedFormat === 'direct') {
     return taggedDirectUrl;
+  }
+  if (resolvedFormat === 'share_google') {
+    return `https://share.google/?link=${cleanDirectSafe}${outerTagSuffix}`;
   }
   if (resolvedFormat === 'google_translate') {
     return `https://translate.google.com/translate?u=${paramSafeTaggedUrl}`;
@@ -1547,6 +1570,7 @@ function createInitialDb(): LinkProDatabase {
       lastStatusMessage: '',
     },
     domainRotationIndex: 0,
+    formatRotationIndex: 0,
     recentHits: [],
   };
 }
@@ -1613,16 +1637,66 @@ function loadDatabase(): LinkProDatabase {
 
 export const db: LinkProDatabase = loadDatabase();
 
+const SAFE_BACKUP_MEDIA_RE = /^[a-zA-Z0-9._-]{4,140}\.(?:png|jpe?g|webp|gif)$/i;
+
+export function collectBackupMediaFiles(): Record<string, string> {
+  const out: Record<string, string> = {};
+  const dirs = Array.from(
+    new Set([
+      uploadsDir,
+      path.join(appRoot, 'data', 'uploads'),
+      path.join(process.cwd(), 'data', 'uploads'),
+    ])
+  );
+  let totalBytes = 0;
+  const maxTotalBytes = 42 * 1024 * 1024;
+  for (const dir of dirs) {
+    if (!fs.existsSync(dir)) continue;
+    let entries: string[] = [];
+    try {
+      entries = fs.readdirSync(dir);
+    } catch {
+      continue;
+    }
+    for (const fileName of entries) {
+      if (out[fileName] || !SAFE_BACKUP_MEDIA_RE.test(fileName)) continue;
+      const fullPath = path.join(dir, fileName);
+      try {
+        const st = fs.statSync(fullPath);
+        if (!st.isFile() || st.size <= 0 || st.size > 6 * 1024 * 1024) continue;
+        if (totalBytes + st.size > maxTotalBytes) continue;
+        out[fileName] = fs.readFileSync(fullPath).toString('base64');
+        totalBytes += st.size;
+      } catch {
+        // skip unreadable media file
+      }
+    }
+  }
+  return out;
+}
+
 export function replaceDatabase(
   candidate: unknown,
   currentAdminToken?: string | null
 ):
-  | { ok: true; counts: { users: number; links: number; codes: number } }
+  | {
+      ok: true;
+      counts: {
+        users: number;
+        links: number;
+        codes: number;
+        customDomains: number;
+        mediaFiles: number;
+      };
+    }
   | { ok: false; error: string } {
   if (!candidate || typeof candidate !== 'object') {
     return { ok: false, error: 'Invalid backup file format.' };
   }
-  const obj = candidate as { database?: unknown } & Partial<LinkProDatabase>;
+  const obj = candidate as {
+    database?: unknown;
+    mediaFiles?: unknown;
+  } & Partial<LinkProDatabase>;
   const root =
     obj.database && typeof obj.database === 'object'
       ? (obj.database as Partial<LinkProDatabase>)
@@ -1654,7 +1728,32 @@ export function replaceDatabase(
   db.brandSecurity = nextDb.brandSecurity;
   db.domainAutoConnect = nextDb.domainAutoConnect;
   db.domainRotationIndex = nextDb.domainRotationIndex;
+  db.formatRotationIndex = nextDb.formatRotationIndex;
   db.recentHits = nextDb.recentHits;
+
+  let restoredMediaCount = 0;
+  if (obj.mediaFiles && typeof obj.mediaFiles === 'object' && !Array.isArray(obj.mediaFiles)) {
+    try {
+      if (!fs.existsSync(uploadsDir)) {
+        fs.mkdirSync(uploadsDir, { recursive: true });
+      }
+      for (const [rawName, rawB64] of Object.entries(
+        obj.mediaFiles as Record<string, unknown>
+      )) {
+        const cleanName = path.basename(String(rawName || '').trim());
+        if (!SAFE_BACKUP_MEDIA_RE.test(cleanName) || typeof rawB64 !== 'string' || !rawB64.trim()) {
+          continue;
+        }
+        const strippedB64 = rawB64.replace(/^data:[^;]+;base64,/i, '').trim();
+        const buf = Buffer.from(strippedB64, 'base64');
+        if (!buf.length || buf.length > 6 * 1024 * 1024) continue;
+        fs.writeFileSync(path.join(uploadsDir, cleanName), buf);
+        restoredMediaCount += 1;
+      }
+    } catch (mediaErr) {
+      console.error('Failed to restore uploaded media files:', mediaErr);
+    }
+  }
 
   saveDatabase(db);
   return {
@@ -1663,6 +1762,8 @@ export function replaceDatabase(
       users: db.users.length,
       links: db.links.length,
       codes: db.codes.length,
+      customDomains: db.customDomains.length,
+      mediaFiles: restoredMediaCount,
     },
   };
 }
@@ -1773,7 +1874,7 @@ export function serializeLinkForClient(l: ServerLink, baseUrl: string) {
     ? sanitizeDomainLinkFormat(l.linkFormat)
     : matchedDomainRecord?.linkFormat
     ? sanitizeDomainLinkFormat(matchedDomainRecord.linkFormat)
-    : 'search_app';
+    : 'direct';
   const customPrefix = matchedDomainRecord?.customPrefix || '';
   const domainFormat: DomainLinkFormat =
     configuredFormat === 'auto_mix'
@@ -1783,10 +1884,19 @@ export function serializeLinkForClient(l: ServerLink, baseUrl: string) {
     matchedDomainRecord?.appendQueryTag !== undefined
       ? Boolean(matchedDomainRecord.appendQueryTag)
       : domainFormat !== 'direct';
+  const wrapperTagEnabled =
+    matchedDomainRecord?.appendQueryTag !== undefined
+      ? Boolean(matchedDomainRecord.appendQueryTag)
+      : true;
 
   const taggedForWrapper = encodeInnerQuerySeparators(
-    appendQueryTag ? `${directShortUrl}?${queryTag}` : directShortUrl
+    wrapperTagEnabled ? `${directShortUrl}?${queryTag}` : directShortUrl
   );
+  const directForShareGoogle = encodeInnerQuerySeparators(directShortUrl);
+  const shareGoogleUrl =
+    wrapperTagEnabled && queryTag
+      ? `https://share.google/?link=${directForShareGoogle}&${queryTag}`
+      : `https://share.google/?link=${directForShareGoogle}`;
 
   const formattedShortUrl = buildFormattedShortUrl(
     directShortUrl,
@@ -1803,6 +1913,7 @@ export function serializeLinkForClient(l: ServerLink, baseUrl: string) {
     customDomain: cleanDomain || '',
     domainFormat,
     directUrl: directShortUrl,
+    shareGoogleUrl,
     searchAppUrl: `https://search.app/?link=${taggedForWrapper}`,
     translateUrl: `https://translate.google.com/translate?u=${taggedForWrapper}`,
     translateAutoUrl: `https://translate.google.com/translate?sl=auto&tl=en&hl=en&u=${taggedForWrapper}`,

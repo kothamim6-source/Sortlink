@@ -33,22 +33,52 @@ function buildCfWorkerSource(originUrl: string): string {
   const safeOrigin = JSON.stringify(originUrl);
   return `export default {
   async fetch(request) {
-    const url = new URL(request.url);
-    const target = ${safeOrigin} + url.pathname + url.search;
+    const incomingUrl = new URL(request.url);
+    const targetOrigin = ${safeOrigin};
+    const targetUrl = new URL(incomingUrl.pathname + incomingUrl.search, targetOrigin);
+
     const headers = new Headers(request.headers);
-    headers.set("X-LinkPro-Host", url.hostname);
-    headers.set("X-Forwarded-Host", url.host);
-    if (!headers.has("Accept")) {
-      headers.set("Accept", "text/html,application/xhtml+xml,application/json,*/*;q=0.8");
+    headers.set("X-LinkPro-Host", incomingUrl.hostname);
+    headers.set("X-Forwarded-Host", incomingUrl.host);
+    headers.set("X-Forwarded-Proto", incomingUrl.protocol.replace(":", ""));
+
+    const clientIp = request.headers.get("CF-Connecting-IP");
+    if (clientIp && !headers.has("X-Real-IP")) {
+      headers.set("X-Real-IP", clientIp);
+    }
+    if (request.cf && request.cf.country) {
+      headers.set("X-Country-Code", String(request.cf.country));
+    }
+
+    const rawAccept = headers.get("Accept") || "";
+    if (!rawAccept || rawAccept.trim() === "*/*") {
+      headers.set("Accept", "text/html,application/xhtml+xml,application/json,image/*,*/*;q=0.8");
+    }
+    if (!headers.has("Accept-Language")) {
+      headers.set("Accept-Language", "en-US,en;q=0.9");
     }
     headers.delete("host");
-    return fetch(target, {
+
+    const init = {
       method: request.method,
       headers,
-      body: request.method !== "GET" && request.method !== "HEAD" ? request.body : undefined,
       redirect: "manual",
+    };
+
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      init.body = request.body;
+    }
+
+    const response = await fetch(targetUrl.toString(), init);
+    const outHeaders = new Headers(response.headers);
+    outHeaders.delete("Content-Security-Policy");
+
+    return new Response(request.method === "HEAD" ? null : response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: outHeaders,
     });
-  }
+  },
 };
 `;
 }

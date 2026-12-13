@@ -365,20 +365,32 @@ export const AdminTab: React.FC<AdminTabProps> = ({
     try {
       const text = await file.text();
       const parsed = JSON.parse(text) as {
-        database?: { users?: unknown[]; links?: unknown[]; codes?: unknown[] };
+        database?: {
+          users?: unknown[];
+          links?: unknown[];
+          codes?: unknown[];
+          customDomains?: unknown[];
+        };
+        mediaFiles?: Record<string, unknown>;
         users?: unknown[];
         links?: unknown[];
         codes?: unknown[];
+        customDomains?: unknown[];
       };
       const root = parsed.database && typeof parsed.database === 'object' ? parsed.database : parsed;
       if (!Array.isArray(root.users) || !Array.isArray(root.links) || !Array.isArray(root.codes)) {
         setRestoreErr('Invalid backup file: missing users, links, or codes arrays.');
         return;
       }
+      const domCount = Array.isArray(root.customDomains) ? root.customDomains.length : 0;
+      const mediaCount =
+        parsed.mediaFiles && typeof parsed.mediaFiles === 'object' && !Array.isArray(parsed.mediaFiles)
+          ? Object.keys(parsed.mediaFiles).length
+          : 0;
       setPendingRestore({
         fileName: file.name,
         data: parsed,
-        summary: `${root.users.length} Users • ${root.links.length} Links • ${root.codes.length} Codes`,
+        summary: `${root.users.length} Users • ${root.links.length} Links • ${root.codes.length} Codes • ${domCount} Domains • ${mediaCount} Images`,
       });
     } catch {
       setRestoreErr('Could not parse JSON backup file.');
@@ -967,22 +979,52 @@ export const AdminTab: React.FC<AdminTabProps> = ({
               </div>
               <pre className="font-mono-code text-[11px] bg-[#090d16] border border-slate-800 text-slate-200 p-3 rounded-xl overflow-x-auto">{`export default {
   async fetch(request) {
-    const url = new URL(request.url);
-    const target = "${autoOriginUrl.trim() || currentHostOrigin}" + url.pathname + url.search;
+    const incomingUrl = new URL(request.url);
+    const targetOrigin = "${autoOriginUrl.trim() || currentHostOrigin}";
+    const targetUrl = new URL(incomingUrl.pathname + incomingUrl.search, targetOrigin);
+
     const headers = new Headers(request.headers);
-    headers.set("X-LinkPro-Host", url.hostname);
-    headers.set("X-Forwarded-Host", url.host);
-    if (!headers.has("Accept")) {
-      headers.set("Accept", "text/html,application/xhtml+xml,application/json,*/*;q=0.8");
+    headers.set("X-LinkPro-Host", incomingUrl.hostname);
+    headers.set("X-Forwarded-Host", incomingUrl.host);
+    headers.set("X-Forwarded-Proto", incomingUrl.protocol.replace(":", ""));
+
+    const clientIp = request.headers.get("CF-Connecting-IP");
+    if (clientIp && !headers.has("X-Real-IP")) {
+      headers.set("X-Real-IP", clientIp);
+    }
+    if (request.cf && request.cf.country) {
+      headers.set("X-Country-Code", String(request.cf.country));
+    }
+
+    const rawAccept = headers.get("Accept") || "";
+    if (!rawAccept || rawAccept.trim() === "*/*") {
+      headers.set("Accept", "text/html,application/xhtml+xml,application/json,image/*,*/*;q=0.8");
+    }
+    if (!headers.has("Accept-Language")) {
+      headers.set("Accept-Language", "en-US,en;q=0.9");
     }
     headers.delete("host");
-    return fetch(target, {
+
+    const init = {
       method: request.method,
       headers,
-      body: request.method !== "GET" && request.method !== "HEAD" ? request.body : undefined,
       redirect: "manual",
+    };
+
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      init.body = request.body;
+    }
+
+    const response = await fetch(targetUrl.toString(), init);
+    const outHeaders = new Headers(response.headers);
+    outHeaders.delete("Content-Security-Policy");
+
+    return new Response(request.method === "HEAD" ? null : response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: outHeaders,
     });
-  }
+  },
 };`}</pre>
             </div>
           )}
@@ -1028,7 +1070,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                 required
                 value={globalDomainInput}
                 onChange={(e) => setGlobalDomainInput(e.target.value)}
-                placeholder={'Paste domain(s) or full formatted links (one per line):\nurlshorty.app\nhttps://translate.google.com/translate?u=https://urlshorty.app/xdsah1?HTTZ2F\nhttps://search.app/?link=https://domain1.xyz'}
+                placeholder={'Paste domain(s) or full formatted links (one per line):\nurlshorty.app\nhttps://share.google/?link=https://notes.theurl.ink/vs/kQGyz38lH6u6&ORaPms\nhttps://search.app/?link=https://domain1.xyz'}
                 className="flex-1 min-w-[230px] font-mono-code px-3.5 py-2.5 border border-slate-700 rounded-xl text-[13px] bg-[#0f172a] text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500 resize-y"
               />
               <button
@@ -1045,9 +1087,10 @@ export const AdminTab: React.FC<AdminTabProps> = ({
               {(
                 [
                   { id: 'direct', label: '⚡ Direct (Recommended)' },
+                  { id: 'share_google', label: '🔗 Share.google' },
+                  { id: 'search_app', label: '🔍 Search.app' },
                   { id: 'google_translate_auto', label: '🌐 Translate (sl=auto)' },
                   { id: 'google_translate', label: '🌐 Translate (?u=)' },
-                  { id: 'search_app', label: '🔍 Search.app (Legacy)' },
                   { id: 'google_url', label: '🔗 Google Redirect (Notice)' },
                   { id: 'auto_mix', label: '🎲 Auto-Mix Rotate' },
                   { id: 'custom', label: '🧩 Custom Prefix' },
@@ -1100,7 +1143,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                     globalDomainInput
                       .trim()
                       .split(/[\n\r,;\s]+/)[0]
-                      ?.replace(/^https?:\/\/(?:translate\.google\.com\/translate\?(?:[^#]*?&)?u=|search\.app\/\?(?:[^#]*?&)?link=|(?:www\.)?google\.com\/url\?(?:[^#]*?&)?(?:q|url)=)/i, '')
+                      ?.replace(/^https?:\/\/(?:translate\.google\.com\/translate\?(?:[^#]*?&)?u=|(?:www\.)?share\.google\/\?(?:[^#]*?&)?link=|search\.app\/\?(?:[^#]*?&)?link=|(?:www\.)?google\.com\/url\?(?:[^#]*?&)?(?:q|url)=)/i, '')
                       .replace(/^https?:\/\//i, '')
                       .split(/[/?#&]/)[0] || 'urlshorty.app'
                   }/xdsah1`,
@@ -1133,7 +1176,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                 🔄 Daily Auto-Subdomain Rotation (Changes Every Day)
               </label>
               <span className="text-[11px] font-semibold text-slate-400">
-                Tip: Paste plain domains OR full search.app / translate.google.com links—format auto-detects!
+                Tip: Paste plain domains OR full share.google / search.app / translate.google.com links—format auto-detects!
               </span>
             </div>
           </form>
@@ -1152,7 +1195,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                 const prevCount = Array.isArray(dom.previousSubdomains)
                   ? dom.previousSubdomains.length
                   : 0;
-                const domFormat: DomainLinkFormat = dom.linkFormat || 'search_app';
+                const domFormat: DomainLinkFormat = dom.linkFormat || 'direct';
                 const domTag =
                   dom.appendQueryTag !== undefined
                     ? Boolean(dom.appendQueryTag)
@@ -1280,12 +1323,13 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                           title="Change Link Output Format for this domain"
                           className="px-2.5 py-1.5 rounded-lg border border-indigo-800/70 bg-[#0f172a] text-indigo-300 font-bold text-[11px] outline-none cursor-pointer"
                         >
+                          <option value="direct">⚡ Direct</option>
+                          <option value="share_google">🔗 Share.google</option>
+                          <option value="search_app">🔍 Search.app</option>
                           <option value="google_translate_auto">🌐 Translate (sl=auto)</option>
                           <option value="google_translate">🌐 Translate (?u=)</option>
-                          <option value="search_app">🔍 Search.app</option>
                           <option value="google_url">🔗 Google Redirect</option>
                           <option value="auto_mix">🎲 Auto-Mix Rotate</option>
-                          <option value="direct">⚡ Direct</option>
                           <option value="custom">🧩 Custom Prefix</option>
                         </select>
                       <button
@@ -1536,14 +1580,16 @@ export const AdminTab: React.FC<AdminTabProps> = ({
               💾 Database Backup &amp; Restore
             </h3>
             <p className="text-xs text-slate-400 mb-3.5">
-              Download a full JSON snapshot of users, links, redeem codes, ad rules, and notices, or
-              restore from a previous backup.
+              Download a complete backup JSON of all users, links, custom domains, redeem codes,
+              settings, and uploaded Image Card pictures — or upload it anytime to restore 100% of
+              site data.
             </p>
 
             <div className="bg-[#0b1120] border border-slate-800 rounded-2xl p-3.5 mb-3.5 flex flex-wrap gap-2 justify-between items-center text-xs">
               <span className="font-bold text-slate-400">Current Snapshot:</span>
               <span className="font-extrabold text-slate-100">
-                {users.length} Users • {links.length} Links • {codes.length} Codes
+                {users.length} Users • {links.length} Links • {codes.length} Codes •{' '}
+                {customDomains.length} Domains
               </span>
             </div>
           </div>

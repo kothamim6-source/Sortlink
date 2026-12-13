@@ -295,9 +295,10 @@ export const TeamAndDomainsTab: React.FC<TeamAndDomainsTabProps> = ({
                 {(
                   [
                     { id: 'direct', label: '⚡ Direct (Recommended)' },
+                    { id: 'share_google', label: '🔗 Share.google' },
+                    { id: 'search_app', label: '🔍 Search.app' },
                     { id: 'google_translate_auto', label: '🌐 Translate (sl=auto)' },
                     { id: 'google_translate', label: '🌐 Translate (?u=)' },
-                    { id: 'search_app', label: '🔍 Search.app (Legacy)' },
                     { id: 'google_url', label: '🔗 Google Redirect (Notice)' },
                     { id: 'auto_mix', label: '🎲 Auto-Mix Rotate' },
                     { id: 'custom', label: '🧩 Custom Prefix' },
@@ -347,7 +348,7 @@ export const TeamAndDomainsTab: React.FC<TeamAndDomainsTabProps> = ({
                     `https://${
                       domainInput
                         .trim()
-                        .replace(/^https?:\/\/(?:translate\.google\.com\/translate\?(?:[^#]*?&)?u=|search\.app\/\?(?:[^#]*?&)?link=|(?:www\.)?google\.com\/url\?(?:[^#]*?&)?(?:q|url)=)/i, '')
+                        .replace(/^https?:\/\/(?:translate\.google\.com\/translate\?(?:[^#]*?&)?u=|(?:www\.)?share\.google\/\?(?:[^#]*?&)?link=|search\.app\/\?(?:[^#]*?&)?link=|(?:www\.)?google\.com\/url\?(?:[^#]*?&)?(?:q|url)=)/i, '')
                         .replace(/^https?:\/\//i, '')
                         .split(/[/?#&]/)[0] || 'urlshorty.app'
                     }/xdsah1`,
@@ -375,7 +376,7 @@ export const TeamAndDomainsTab: React.FC<TeamAndDomainsTabProps> = ({
             <div className="space-y-2.5">
               {customDomains.map((dom) => {
                 const isGlobalDom = Boolean(dom.isGlobal) || dom.workspaceOwner === '__global__';
-                const domFormat: DomainLinkFormat = dom.linkFormat || 'search_app';
+                const domFormat: DomainLinkFormat = dom.linkFormat || 'direct';
                 const domTag =
                   dom.appendQueryTag !== undefined
                     ? Boolean(dom.appendQueryTag)
@@ -466,12 +467,13 @@ export const TeamAndDomainsTab: React.FC<TeamAndDomainsTabProps> = ({
                                 }}
                                 className="px-2.5 py-1.5 rounded-lg border border-indigo-800/70 bg-[#0f172a] text-indigo-300 font-bold text-[11px] outline-none cursor-pointer"
                               >
+                                <option value="direct">⚡ Direct</option>
+                                <option value="share_google">🔗 Share.google</option>
+                                <option value="search_app">🔍 Search.app</option>
                                 <option value="google_translate_auto">🌐 Translate (sl=auto)</option>
                                 <option value="google_translate">🌐 Translate (?u=)</option>
-                                <option value="search_app">🔍 Search.app</option>
                                 <option value="google_url">🔗 Google Redirect</option>
                                 <option value="auto_mix">🎲 Auto-Mix Rotate</option>
-                                <option value="direct">⚡ Direct</option>
                                 <option value="custom">🧩 Custom Prefix</option>
                               </select>
                               <button

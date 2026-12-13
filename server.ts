@@ -13,6 +13,7 @@ import {
   checkDestinationUrlHealth,
   checkUrlsHealthBatch,
   collectAllLinkUrls,
+  collectBackupMediaFiles,
   computeAnalytics,
   db,
   encodeShortKeyPath,
@@ -975,44 +976,65 @@ async function recordLinkHit(link: ServerLink, req: Request) {
     (!googleProxyHit && link.blockBots && isBotUserAgent(req)) ||
     (socialCrawlerHit && hasCustomSocialCard)
   ) {
-    if (link.blockBots) {
+    const isHeadReq = req.method === 'HEAD';
+    if (link.blockBots && !isHeadReq) {
       link.botsBlocked = (link.botsBlocked || 0) + 1;
     }
     const socialPreview = socialCrawlerHit;
     const safeBotUrl =
       !link.isImageCard && link.botRedirectUrl ? normalizeUrl(link.botRedirectUrl) : '';
-    pushHitLog({
-      id: `hit_${now}_${randId(4)}`,
-      linkId: link.id,
-      ownerEmail: link.userEmail,
-      shortKey: link.shortKey,
-      targetUrl:
-        safeBotUrl ||
-        (socialPreview
+    if (!isHeadReq) {
+      pushHitLog({
+        id: `hit_${now}_${randId(4)}`,
+        linkId: link.id,
+        ownerEmail: link.userEmail,
+        shortKey: link.shortKey,
+        targetUrl:
+          safeBotUrl ||
+          (socialPreview
+            ? link.isImageCard
+              ? 'Image Card OpenGraph (200 OK)'
+              : 'Safe OpenGraph Card (200 OK)'
+            : 'Blocked (403 Bot Shield)'),
+        country: geo.label,
+        device: det.deviceType,
+        os: det.os,
+        browser: det.browser,
+        routeSource: 'bot_blocked',
+        routeDetail: socialPreview
           ? link.isImageCard
-            ? 'Image Card OpenGraph (200 OK)'
-            : 'Safe OpenGraph Card (200 OK)'
-          : 'Blocked (403 Bot Shield)'),
-      country: geo.label,
-      device: det.deviceType,
-      os: det.os,
-      browser: det.browser,
-      routeSource: 'bot_blocked',
-      routeDetail: socialPreview
-        ? link.isImageCard
-          ? 'Social Image Card Preview'
-          : 'FB / Social Safe Cloaker'
-        : 'Bot Shield',
-      adTriggered: false,
-      failoverUsed: false,
-      timestamp: now,
-    });
-    saveDatabase();
+            ? 'Social Image Card Preview'
+            : 'FB / Social Safe Cloaker'
+          : 'Bot Shield',
+        adTriggered: false,
+        failoverUsed: false,
+        timestamp: now,
+      });
+      saveDatabase();
+    }
     return {
       botBlocked: true,
       socialPreview,
       botRedirectUrl: safeBotUrl,
       mainHitUrl: safeBotUrl || '',
+      sponsorUrl: '',
+      triggerAd: false,
+      failoverUsed: false,
+      inAppBreakoutUsed: false,
+      utmApplied: false,
+    };
+  }
+
+  if (req.method === 'HEAD') {
+    const pool =
+      Array.isArray(link.urlPool) && link.urlPool.length > 0
+        ? link.urlPool
+        : [link.destinationUrl];
+    return {
+      botBlocked: false,
+      socialPreview: false,
+      botRedirectUrl: '',
+      mainHitUrl: pool[0] || link.destinationUrl,
       sponsorUrl: '',
       triggerAd: false,
       failoverUsed: false,
@@ -1350,6 +1372,125 @@ function encodeBridgeUrlPayload(rawUrl: string): { b64: string; key: number } {
   return { b64: buf.toString('base64'), key };
 }
 
+function findLocalMediaFilePath(rawName: string): string {
+  const clean = String(rawName || '').trim();
+  if (!/^[a-zA-Z0-9._-]{4,140}$/.test(clean)) return '';
+  const dirs = [
+    uploadsDir,
+    path.join(appRoot, 'data', 'uploads'),
+    path.join(process.cwd(), 'data', 'uploads'),
+  ];
+  for (const dir of dirs) {
+    const candidate = path.join(dir, clean);
+    if (candidate.startsWith(dir) && fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return '';
+}
+
+function probeLocalImageMeta(filePath: string): {
+  mime: string;
+  width?: number;
+  height?: number;
+} {
+  const ext = path.extname(filePath).toLowerCase();
+  const mime =
+    ext === '.png'
+      ? 'image/png'
+      : ext === '.webp'
+      ? 'image/webp'
+      : ext === '.gif'
+      ? 'image/gif'
+      : 'image/jpeg';
+  try {
+    const fd = fs.openSync(filePath, 'r');
+    try {
+      const buf = Buffer.alloc(65536);
+      const read = fs.readSync(fd, buf, 0, buf.length, 0);
+      const slice = buf.subarray(0, read);
+
+      // PNG: bytes 16..23 hold big-endian width & height
+      if (
+        slice.length >= 24 &&
+        slice[0] === 0x89 &&
+        slice[1] === 0x50 &&
+        slice[2] === 0x4e &&
+        slice[3] === 0x47
+      ) {
+        return {
+          mime: 'image/png',
+          width: slice.readUInt32BE(16),
+          height: slice.readUInt32BE(20),
+        };
+      }
+
+      // GIF: bytes 6..9 hold little-endian width & height
+      if (slice.length >= 10 && slice.subarray(0, 3).toString('ascii') === 'GIF') {
+        return {
+          mime: 'image/gif',
+          width: slice.readUInt16LE(6),
+          height: slice.readUInt16LE(8),
+        };
+      }
+
+      // WEBP: RIFF....WEBP
+      if (
+        slice.length >= 30 &&
+        slice.subarray(0, 4).toString('ascii') === 'RIFF' &&
+        slice.subarray(8, 12).toString('ascii') === 'WEBP'
+      ) {
+        const chunk = slice.subarray(12, 16).toString('ascii');
+        if (chunk === 'VP8X' && slice.length >= 30) {
+          const w = 1 + (slice[24] | (slice[25] << 8) | (slice[26] << 16));
+          const h = 1 + (slice[27] | (slice[28] << 8) | (slice[29] << 16));
+          return { mime: 'image/webp', width: w, height: h };
+        }
+        if (chunk === 'VP8 ' && slice.length >= 30) {
+          return {
+            mime: 'image/webp',
+            width: slice.readUInt16LE(26) & 0x3fff,
+            height: slice.readUInt16LE(28) & 0x3fff,
+          };
+        }
+        if (chunk === 'VP8L' && slice.length >= 25) {
+          const bits = slice.readUInt32LE(21);
+          return {
+            mime: 'image/webp',
+            width: (bits & 0x3fff) + 1,
+            height: ((bits >> 14) & 0x3fff) + 1,
+          };
+        }
+      }
+
+      // JPEG: scan SOF0/SOF1/SOF2 markers
+      if (slice.length >= 4 && slice[0] === 0xff && slice[1] === 0xd8) {
+        let off = 2;
+        while (off + 8 < slice.length) {
+          if (slice[off] !== 0xff) break;
+          const marker = slice[off + 1];
+          if (marker === 0xc0 || marker === 0xc1 || marker === 0xc2) {
+            return {
+              mime: 'image/jpeg',
+              height: slice.readUInt16BE(off + 5),
+              width: slice.readUInt16BE(off + 7),
+            };
+          }
+          if (marker === 0xd9 || marker === 0xda) break;
+          const segLen = slice.readUInt16BE(off + 2);
+          if (segLen < 2) break;
+          off += 2 + segLen;
+        }
+      }
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    // ignore header parse errors
+  }
+  return { mime };
+}
+
 function resolveSafeOgMeta(req: AuthedRequest, link: ServerLink) {
   let seedIdx = 0;
   for (let i = 0; i < link.shortKey.length; i++) {
@@ -1376,16 +1517,55 @@ function resolveSafeOgMeta(req: AuthedRequest, link: ServerLink) {
     : getRequestBaseUrl(req).replace(/\/+$/, '');
   const trimmedImg = typeof link.ogImage === 'string' ? link.ogImage.trim() : '';
   let rawImage = `${baseOrigin}/og-cover.jpg`;
-  if (/^\/media\/[a-zA-Z0-9._-]{4,140}$/.test(trimmedImg)) {
+  let imageType = 'image/jpeg';
+  let imageWidth: number | undefined = 1200;
+  let imageHeight: number | undefined = 630;
+
+  if (/^\/media\/([a-zA-Z0-9._-]{4,140})$/.test(trimmedImg)) {
+    const fileName = trimmedImg.replace(/^\/media\//, '');
     rawImage = `${baseOrigin}${trimmedImg}`;
+    const localFile = findLocalMediaFilePath(fileName);
+    if (localFile) {
+      const probed = probeLocalImageMeta(localFile);
+      imageType = probed.mime;
+      imageWidth = probed.width;
+      imageHeight = probed.height;
+    } else {
+      imageWidth = undefined;
+      imageHeight = undefined;
+    }
   } else if (/^https?:\/\//i.test(trimmedImg)) {
     rawImage = trimmedImg;
+    const lowerUrl = trimmedImg.split('?')[0].toLowerCase();
+    imageType = lowerUrl.endsWith('.png')
+      ? 'image/png'
+      : lowerUrl.endsWith('.webp')
+      ? 'image/webp'
+      : lowerUrl.endsWith('.gif')
+      ? 'image/gif'
+      : '';
+    imageWidth = undefined;
+    imageHeight = undefined;
   }
-  const rawCanonical = `${baseOrigin}/${encodeShortKeyPath(link.shortKey)}`;
+
+  let rawCanonical = `${baseOrigin}/${encodeShortKeyPath(link.shortKey)}`;
+  try {
+    const reqUrlObj = new URL(req.originalUrl || `/${link.shortKey}`, baseOrigin);
+    for (const key of ['fbclid', 'gclid', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term']) {
+      reqUrlObj.searchParams.delete(key);
+    }
+    rawCanonical = reqUrlObj.toString();
+  } catch {
+    // keep base canonical
+  }
+
   return {
     title: escapeHtmlAttr(rawTitle),
     description: escapeHtmlAttr(rawDesc),
     image: escapeHtmlAttr(rawImage),
+    imageType: escapeHtmlAttr(imageType),
+    imageWidth: imageWidth ? String(imageWidth) : '',
+    imageHeight: imageHeight ? String(imageHeight) : '',
     canonical: escapeHtmlAttr(rawCanonical),
     siteName: escapeHtmlAttr(reqHost || 'Featured Post'),
   };
@@ -1539,7 +1719,7 @@ async function handleShortRedirect(
       res
         .status(200)
         .setHeader('Content-Type', 'text/html; charset=utf-8')
-        .setHeader('Cache-Control', 'no-store, no-cache, must-revalidate')
+        .setHeader('Cache-Control', 'public, max-age=60')
         .setHeader('Referrer-Policy', 'no-referrer')
         .send(`<!doctype html>
 <html lang="en">
@@ -1555,8 +1735,9 @@ async function handleShortRedirect(
   <meta property="og:description" content="${og.description}" />
   <meta property="og:image" content="${og.image}" />
   <meta property="og:image:secure_url" content="${og.image}" />
-  <meta property="og:image:width" content="1200" />
-  <meta property="og:image:height" content="630" />
+  ${og.imageType ? `<meta property="og:image:type" content="${og.imageType}" />` : ''}
+  ${og.imageWidth ? `<meta property="og:image:width" content="${og.imageWidth}" />` : ''}
+  ${og.imageHeight ? `<meta property="og:image:height" content="${og.imageHeight}" />` : ''}
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="${og.title}" />
   <meta name="twitter:description" content="${og.description}" />
@@ -1636,12 +1817,14 @@ async function handleShortRedirect(
   <meta property="og:description" content="${og.description}" />
   <meta property="og:image" content="${og.image}" />
   <meta property="og:image:secure_url" content="${og.image}" />
-  <meta property="og:image:width" content="1200" />
-  <meta property="og:image:height" content="630" />
+  ${og.imageType ? `<meta property="og:image:type" content="${og.imageType}" />` : ''}
+  ${og.imageWidth ? `<meta property="og:image:width" content="${og.imageWidth}" />` : ''}
+  ${og.imageHeight ? `<meta property="og:image:height" content="${og.imageHeight}" />` : ''}
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="${og.title}" />
   <meta name="twitter:description" content="${og.description}" />
   <meta name="twitter:image" content="${og.image}" />
+  <meta name="twitter:image:src" content="${og.image}" />
   ${og.canonical ? `<meta property="og:url" content="${og.canonical}" />` : ''}
 </head>
 <body style="font-family:system-ui,-apple-system,sans-serif;background:#f8fafc;color:#0f172a;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:16px;">
@@ -1685,6 +1868,29 @@ async function handleShortRedirect(
         var card = document.getElementById('bridgeCard');
         if (card) card.style.display = 'block';
       }
+      function openViaUnhookedFrame(url) {
+        try {
+          var f = document.createElement('iframe');
+          f.style.display = 'none';
+          f.src = 'about:blank';
+          (document.body || document.documentElement).appendChild(f);
+          var fDoc = f.contentDocument || (f.contentWindow && f.contentWindow.document);
+          if (fDoc) {
+            var a = fDoc.createElement('a');
+            a.href = url;
+            a.target = '_top';
+            a.rel = 'noopener noreferrer';
+            (fDoc.body || fDoc.documentElement).appendChild(a);
+            a.click();
+            return true;
+          }
+          if (f.contentWindow && f.contentWindow.open) {
+            f.contentWindow.open(url, '_top');
+            return true;
+          }
+        } catch (_) {}
+        return false;
+      }
       function openClean(ev) {
         if (ev && ev.preventDefault) ev.preventDefault();
         try {
@@ -1698,6 +1904,12 @@ async function handleShortRedirect(
               document.body.appendChild(a);
               a.click();
             }
+          }
+          var inTranslateProxy =
+            /\\.translate\\.goog$/i.test(location.hostname || '') ||
+            (window.top && window.top !== window.self);
+          if (inTranslateProxy && openViaUnhookedFrame(mainUrl)) {
+            return;
           }
           try {
             if (window.top && window.top !== window.self) {
@@ -1752,6 +1964,7 @@ async function startServer() {
     next();
   });
 
+  app.use('/api/linkpro/admin/restore', express.json({ limit: '60mb' }));
   app.use(express.json({ limit: '10mb' }));
 
   const STATIC_ASSET_EXTENSIONS = new Set([
@@ -1861,6 +2074,8 @@ async function startServer() {
       return;
     }
     res.setHeader('Content-Type', 'image/jpeg');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     res.setHeader('Cache-Control', 'public, max-age=86400');
     res.sendFile(found);
   });
@@ -1886,12 +2101,8 @@ async function startServer() {
 
   app.get('/media/:filename', (req, res) => {
     const rawName = String(req.params.filename || '').trim();
-    if (!/^[a-zA-Z0-9._-]{4,140}$/.test(rawName)) {
-      res.status(404).end();
-      return;
-    }
-    const filePath = path.join(uploadsDir, rawName);
-    if (!filePath.startsWith(uploadsDir) || !fs.existsSync(filePath)) {
+    const filePath = findLocalMediaFilePath(rawName);
+    if (!filePath) {
       res.status(404).end();
       return;
     }
@@ -1906,6 +2117,7 @@ async function startServer() {
         : 'image/jpeg';
     res.setHeader('Content-Type', mime);
     res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
     res.sendFile(filePath);
   });
@@ -1916,7 +2128,7 @@ async function startServer() {
     if (!isVipActive(user)) {
       res.status(403).json({
         code: 'VIP_EXPIRED',
-        error: 'VIP membership expired. Please redeem a VIP code to upload images.',
+        error: 'Active VIP subscription required. Please redeem a VIP code to upload images.',
       });
       return;
     }
@@ -1970,14 +2182,15 @@ async function startServer() {
       next();
       return;
     }
+    const isReadMethod = req.method === 'GET' || req.method === 'HEAD';
     if (
-      req.method === 'GET' &&
+      isReadMethod &&
       (req.path === '/og-cover.jpg' || /^\/media\/[a-zA-Z0-9._-]{4,140}$/.test(req.path))
     ) {
       next();
       return;
     }
-    if (req.method === 'GET' && !req.path.startsWith('/api/')) {
+    if (isReadMethod && !req.path.startsWith('/api/')) {
       const trimmedPath = req.path.replace(/^\/+|\/+$/g, '');
       const slugCandidate = /^r\//i.test(trimmedPath)
         ? trimmedPath.replace(/^r\/+/i, '')
@@ -2076,8 +2289,8 @@ async function startServer() {
       passwordHash: hashPassword(password),
       name: cleanName,
       role: 'user',
-      planName: 'VIP Unlimited Pass',
-      planExpiresAt: now + 30 * 86400000,
+      planName: 'No Active Subscription',
+      planExpiresAt: 0,
       createdAt: now,
       isBanned: false,
       sessionToken: tok,
@@ -2156,7 +2369,7 @@ async function startServer() {
     if (!isVipActive(user)) {
       res.status(403).json({
         code: 'VIP_EXPIRED',
-        error: 'Your VIP pass has expired. Redeem a VIP code to unlock link controls.',
+        error: 'Active VIP subscription required. Redeem a VIP code to unlock link controls.',
       });
       return;
     }
@@ -2171,7 +2384,7 @@ async function startServer() {
     if (!isVipActive(user)) {
       res.status(403).json({
         code: 'VIP_EXPIRED',
-        error: 'Your VIP pass has expired. Please redeem a VIP code to create new links.',
+        error: 'Active VIP subscription required. Please redeem a VIP code to create links.',
       });
       return;
     }
@@ -2598,7 +2811,7 @@ async function startServer() {
     if (!isVipActive(user)) {
       res.status(403).json({
         code: 'VIP_EXPIRED',
-        error: 'Your VIP pass has expired. Redeem a VIP code to modify link rotation.',
+        error: 'Active VIP subscription required. Redeem a VIP code to modify link rotation.',
       });
       return;
     }
@@ -2627,7 +2840,7 @@ async function startServer() {
     if (!isVipActive(user)) {
       res.status(403).json({
         code: 'VIP_EXPIRED',
-        error: 'Your VIP pass has expired. Please redeem a VIP code to edit links.',
+        error: 'Active VIP subscription required. Please redeem a VIP code to edit links.',
       });
       return;
     }
@@ -3960,18 +4173,20 @@ async function startServer() {
     res.json({ ok: true });
   });
 
-  // Admin: Download full JSON Database Backup
+  // Admin: Download full JSON Database + Media Backup
   app.get('/api/linkpro/admin/backup', requireAdmin, (_req, res) => {
     const filename = `19-20-linkpro-backup-${isoDateKey()}.json`;
+    const mediaFiles = collectBackupMediaFiles();
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.setHeader('Cache-Control', 'no-store');
     res.send(
       JSON.stringify(
         {
-          version: '19-20-linkpro-v1',
+          version: '19-20-linkpro-v2',
           exportedAt: Date.now(),
           database: db,
+          mediaFiles,
         },
         null,
         2

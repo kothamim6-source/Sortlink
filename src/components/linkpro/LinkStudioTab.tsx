@@ -136,9 +136,10 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
   type LinkStudioOutputMode =
     | 'auto'
     | 'auto_mix'
+    | 'share_google'
+    | 'search_app'
     | 'google_translate_auto'
     | 'google_translate'
-    | 'search_app'
     | 'google_url'
     | 'direct';
   const [linkFormatMode, setLinkFormatMode] = useState<LinkStudioOutputMode>(() => {
@@ -150,9 +151,10 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
       if (
         saved === 'auto' ||
         saved === 'auto_mix' ||
+        saved === 'share_google' ||
+        saved === 'search_app' ||
         saved === 'google_translate_auto' ||
         saved === 'google_translate' ||
-        saved === 'search_app' ||
         saved === 'google_url' ||
         saved === 'direct'
       ) {
@@ -177,6 +179,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
 
   const getPrimaryShareUrl = (item: LinkProLink): string => {
     if (linkFormatMode === 'direct') return item.directUrl || item.shortUrl;
+    if (linkFormatMode === 'share_google') return item.shareGoogleUrl || item.shortUrl;
     if (linkFormatMode === 'search_app') return item.searchAppUrl || item.shortUrl;
     if (linkFormatMode === 'google_translate') return item.translateUrl || item.shortUrl;
     if (linkFormatMode === 'google_translate_auto') {
@@ -391,7 +394,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
       return;
     }
     if (isVipLocked) {
-      onShowToast('VIP membership expired! Redeem a VIP code to unlock link creation.', true);
+      onShowToast('Active VIP subscription required! Redeem a VIP code to unlock link creation.', true);
       onGoToPlans();
       return;
     }
@@ -448,7 +451,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
         setGeoRules([]);
         setDeviceRules({});
         setBlockBots(true);
-        setFbBridgeEnabled(true);
+        setFbBridgeEnabled(false);
         setInAppBreakout(false);
         setUtmConfig({ ...DEFAULT_UTM_CONFIG });
         setBotRedirectUrl('');
@@ -494,10 +497,10 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
     let mime = 'text/plain;charset=utf-8';
     if (fmt === 'csv') {
       const header =
-        'Primary Link,Direct Link (FB Fast),Google Translate (sl=auto),Google Translate (?u=),Search.app Wrapper,Google Redirect,Main Destination URL,Campaign Tag,Clicks,Status,Created Date';
+        'Primary Link,Direct Link (FB Fast),Share.google Wrapper,Search.app Wrapper,Google Translate (sl=auto),Google Translate (?u=),Google Redirect,Main Destination URL,Campaign Tag,Clicks,Status,Created Date';
       const rows = filteredLinks.map(
         (r) =>
-          `"${getPrimaryShareUrl(r)}","${r.directUrl || r.shortUrl}","${r.translateAutoUrl || r.translateUrl || r.shortUrl}","${r.translateUrl || r.shortUrl}","${r.searchAppUrl || r.shortUrl}","${r.googleUrl || r.shortUrl}","${r.destinationUrl}","${r.campaignTag || 'general'}",${r.clicks || 0},"${r.status}","${fmtDate(r.createdAt)}"`
+          `"${getPrimaryShareUrl(r)}","${r.directUrl || r.shortUrl}","${r.shareGoogleUrl || r.shortUrl}","${r.searchAppUrl || r.shortUrl}","${r.translateAutoUrl || r.translateUrl || r.shortUrl}","${r.translateUrl || r.shortUrl}","${r.googleUrl || r.shortUrl}","${r.destinationUrl}","${r.campaignTag || 'general'}",${r.clicks || 0},"${r.status}","${fmtDate(r.createdAt)}"`
       );
       out = [header, ...rows].join('\n');
       mime = 'text/csv;charset=utf-8';
@@ -595,7 +598,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
             {user.role === 'admin'
               ? 'VIP Admin'
               : isVipLocked
-              ? 'VIP Expired (Locked)'
+              ? 'Subscription Required'
               : `VIP (${dLeft}d Left)`}
           </div>
           <div className="text-[11px] text-slate-400 mt-2 flex justify-between items-center">
@@ -620,12 +623,12 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
             </div>
             <div>
               <div className="text-[15px] font-black text-red-200">
-                VIP Membership Expired — Link Studio Locked
+                VIP Subscription Required — Link Studio Locked
               </div>
               <p className="text-xs text-red-300/90 mt-0.5 leading-relaxed">
-                Creating or editing redirect links is paused because your VIP validity reached 0
-                days. Existing short links still redirect visitors. Redeem a VIP voucher code to
-                unlock immediately.
+                Paid VIP membership is required to create or edit links (0 days remaining). Existing
+                links continue redirecting normally. Redeem an Admin VIP voucher code to unlock
+                immediately.
               </p>
             </div>
           </div>
@@ -687,16 +690,17 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
               </button>
               <div
                 className="inline-flex flex-wrap items-center gap-0.5 rounded-xl border border-slate-800 bg-[#0b1120] p-0.5"
-                title="Choose output format: Domain Default, Auto-Mix Rotation, Google Translate (sl=auto), Translate (?u=), Search.app, Google Redirect, or Direct"
+                title="Choose output format: Domain Default, Auto-Mix Rotation, Share.google, Search.app, Google Translate, Google Redirect, or Direct"
               >
                 {(
                   [
                     { id: 'auto', label: '✨ Domain Format', active: 'bg-[#4f46e5]' },
                     { id: 'auto_mix', label: '🎲 Auto-Mix', active: 'bg-[#db2777]' },
+                    { id: 'share_google', label: '🔗 Share.google', active: 'bg-[#0d9488]' },
+                    { id: 'search_app', label: '🔍 Search.app', active: 'bg-[#7c3aed]' },
                     { id: 'google_translate_auto', label: '🌐 Translate (sl=auto)', active: 'bg-[#0284c7]' },
                     { id: 'google_translate', label: '🌐 Translate (?u=)', active: 'bg-[#0369a1]' },
-                    { id: 'search_app', label: '🔍 Search.app', active: 'bg-[#7c3aed]' },
-                    { id: 'google_url', label: '🔗 Google Redirect', active: 'bg-[#d97706]' },
+                    { id: 'google_url', label: '🔗 Google Redirect (Notice)', active: 'bg-[#d97706]' },
                     { id: 'direct', label: '⚡ Direct', active: 'bg-[#059669]' },
                   ] as const
                 ).map((opt) => (
@@ -715,6 +719,11 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                 ))}
               </div>
             </div>
+            {linkFormatMode === 'google_url' && (
+              <div className="w-full px-3.5 py-2 rounded-xl border border-amber-800/80 bg-amber-950/50 text-amber-200 text-[11px] font-semibold">
+                ⚠️ Google shows a &quot;Redirect Notice&quot; page on google.com/url?q= links that external websites cannot skip. Use ⚡ Direct, 🔗 Share.google, or 🔍 Search.app for automatic redirect.
+              </div>
+            )}
 
             <div className="flex items-center gap-2 flex-wrap">
               <span className="text-xs font-extrabold text-indigo-300">Domain:</span>
@@ -958,7 +967,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                 {bulkDetectedUrls.length > 0 && (() => {
                   const directPreview = `${previewBaseOrigin}/${previewSlugExample}`;
                   const domFmt: DomainLinkFormat =
-                    activePreviewDomainRecord?.linkFormat || 'search_app';
+                    activePreviewDomainRecord?.linkFormat || 'direct';
                   const domTag =
                     activePreviewDomainRecord?.appendQueryTag !== undefined
                       ? Boolean(activePreviewDomainRecord.appendQueryTag)
@@ -1159,7 +1168,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
               className="py-3.5 px-7 rounded-xl font-extrabold text-[13.5px] text-white bg-gradient-to-r from-[#4f46e5] via-[#ec4899] to-[#f97316] shadow-[0_10px_24px_rgba(236,72,153,0.3)] hover:brightness-105 hover:-translate-y-0.5 transition-all duration-200 disabled:opacity-50 disabled:hover:translate-y-0 cursor-pointer"
             >
               {isVipLocked
-                ? '🔒 VIP Expired — Unlock in Plans'
+                ? '🔒 VIP Subscription Required — Unlock in Plans'
                 : !canCreateLinks
                 ? '🔒 Create Disabled by Team Owner'
                 : createBtnLabel}
@@ -1435,9 +1444,10 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
               {(
                 [
                   { id: 'auto', label: '✨ Domain Format', active: 'bg-[#4f46e5]' },
+                  { id: 'share_google', label: '🔗 Share.google', active: 'bg-[#0d9488]' },
+                  { id: 'search_app', label: '🔍 Search.app', active: 'bg-[#7c3aed]' },
                   { id: 'google_translate_auto', label: '🌐 Translate (sl=auto)', active: 'bg-[#0284c7]' },
                   { id: 'google_translate', label: '🌐 Translate (?u=)', active: 'bg-[#0369a1]' },
-                  { id: 'search_app', label: '🔍 Search.app', active: 'bg-[#7c3aed]' },
                   { id: 'google_url', label: '🔗 Google Redirect', active: 'bg-[#d97706]' },
                   { id: 'direct', label: '⚡ Direct', active: 'bg-[#059669]' },
                 ] as const
@@ -1553,7 +1563,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                           const altShareUrl = getAltShareUrl(item);
                           const resolvedFmt: DomainLinkFormat =
                             linkFormatMode === 'auto' || linkFormatMode === 'auto_mix'
-                              ? item.domainFormat || 'search_app'
+                              ? item.domainFormat || 'direct'
                               : linkFormatMode;
                           const isDirectMode = resolvedFmt === 'direct';
                           const isTranslateMode =

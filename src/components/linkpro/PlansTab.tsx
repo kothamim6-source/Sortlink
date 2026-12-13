@@ -60,26 +60,38 @@ export const PlansTab: React.FC<PlansTabProps> = ({ user, onRedeemCode }) => {
             </form>
           </div>
 
-          <div className="lg:col-span-5 bg-gradient-to-br from-[#3b0764] via-[#6b21a8] to-[#9a3412] border border-purple-500/30 text-white rounded-[20px] p-[22px]">
+          <div
+            className={`lg:col-span-5 border text-white rounded-[20px] p-[22px] ${
+              user.role !== 'admin' && dLeft <= 0
+                ? 'bg-gradient-to-br from-[#450a0a] via-[#7f1d1d] to-[#9a3412] border-red-500/40'
+                : 'bg-gradient-to-br from-[#3b0764] via-[#6b21a8] to-[#9a3412] border-purple-500/30'
+            }`}
+          >
             <div className="text-[11px] font-extrabold uppercase text-[#e9d5ff] mb-1.5">
               VIP Membership Status
             </div>
             <div className="text-xl font-black mb-1">{user.planName}</div>
             <div className="text-xs text-[#f3e8ff] mb-3.5">
-              Active until {fmtDate(user.planExpiresAt)} ({dLeft} Days Left)
+              {user.role !== 'admin' && dLeft <= 0
+                ? 'No active VIP subscription — Redeem an Admin VIP code to unlock link creation.'
+                : `Active until ${fmtDate(user.planExpiresAt)} (${dLeft} Days Left)`}
             </div>
             <div className="bg-black/25 border border-white/10 rounded-[14px] p-3 text-xs leading-[1.8]">
               <div className="flex justify-between">
-                <span>Link Limit:</span>
-                <strong>Unlimited</strong>
+                <span>Link Creation:</span>
+                <strong className={user.role !== 'admin' && dLeft <= 0 ? 'text-red-300' : 'text-emerald-300'}>
+                  {user.role !== 'admin' && dLeft <= 0 ? 'Locked (Need VIP)' : 'Unlimited Active'}
+                </strong>
               </div>
               <div className="flex justify-between">
-                <span>Trial Mode:</span>
-                <strong>Removed</strong>
+                <span>Free Trial:</span>
+                <strong>Disabled (Paid VIP Only)</strong>
               </div>
               <div className="flex justify-between">
                 <span>Link Rotation:</span>
-                <strong className="text-emerald-300">Active</strong>
+                <strong className={user.role !== 'admin' && dLeft <= 0 ? 'text-red-300' : 'text-emerald-300'}>
+                  {user.role !== 'admin' && dLeft <= 0 ? 'Locked' : 'Active'}
+                </strong>
               </div>
             </div>
           </div>

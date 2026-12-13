@@ -15,6 +15,7 @@ export interface TeamPermissions {
 
 export type DomainLinkFormat =
   | 'direct'
+  | 'share_google'
   | 'search_app'
   | 'google_translate'
   | 'google_translate_auto'
@@ -123,6 +124,7 @@ export interface LinkProLink {
   linkFormat?: DomainLinkFormat;
   domainFormat?: DomainLinkFormat;
   directUrl?: string;
+  shareGoogleUrl?: string;
   searchAppUrl?: string;
   translateUrl?: string;
   translateAutoUrl?: string;

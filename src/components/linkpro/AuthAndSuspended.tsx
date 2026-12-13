@@ -191,7 +191,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin, onRegister }) =
 
             <div className="relative z-10 border-t border-white/15 pt-3.5 mt-7 flex justify-between items-center text-[11.5px] text-purple-200">
               <span className="font-semibold">19-20 LinkPro Console</span>
-              <span className="text-emerald-300 font-extrabold">VIP Access Ready</span>
+              <span className="text-indigo-300 font-extrabold">VIP Subscription Required</span>
             </div>
           </div>
 
@@ -242,7 +242,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin, onRegister }) =
             </h3>
             <p className="text-[13px] text-slate-400 mb-5">
               {isRegister
-                ? 'Start generating multi-link smart redirects with instant health monitoring.'
+                ? 'Create your account and redeem an Admin VIP code to unlock link generation.'
                 : 'Manage your smart links, rotation rules, and real-time click analytics.'}
             </p>
 

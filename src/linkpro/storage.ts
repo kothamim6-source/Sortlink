@@ -31,11 +31,17 @@ export function buildFormattedLinkPreview(
       : directShortUrl;
   const paramSafeTaggedUrl = encodeInnerQuerySeparatorsClient(taggedDirectUrl);
 
+  const cleanDirectSafe = encodeInnerQuerySeparatorsClient(directShortUrl);
+  const outerTagSuffix = appendQueryTag && cleanTag ? `&${cleanTag}` : '';
+
   const effectiveFormat: DomainLinkFormat =
     format === 'auto_mix' ? 'direct' : format;
 
   if (effectiveFormat === 'direct') {
     return taggedDirectUrl;
+  }
+  if (effectiveFormat === 'share_google') {
+    return `https://share.google/?link=${cleanDirectSafe}${outerTagSuffix}`;
   }
   if (effectiveFormat === 'google_translate') {
     return `https://translate.google.com/translate?u=${paramSafeTaggedUrl}`;
@@ -73,6 +79,7 @@ export function buildFormattedLinkPreview(
 }
 
 export function getDomainFormatBadgeLabel(format?: DomainLinkFormat): string {
+  if (format === 'share_google') return '🔗 Share.google';
   if (format === 'google_translate_auto') return '🌐 Translate (sl=auto)';
   if (format === 'google_translate') return '🌐 Translate (?u=)';
   if (format === 'google_url') return '🔗 Google Redirect';
@@ -147,7 +154,7 @@ export function parseUrlPool(raw: string | null | undefined): string[] {
 
 export function parseMultiUrls(raw: string | null | undefined): string[] {
   const parts = (raw || '')
-    .split(/[\s|\n\r,]+/)
+    .split(/[\s|\n\r]+|,(?=\s*https?:\/\/)/i)
     .map((s) => s.trim())
     .filter(Boolean)
     .map((s) => {

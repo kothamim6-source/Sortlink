@@ -25207,8 +25207,8 @@ function resolveAppRoot() {
   return thisDir || cwd;
 }
 var appRoot = resolveAppRoot();
-var uploadsDir = process.env.LINKPRO_UPLOADS_DIR ? path.resolve(process.env.LINKPRO_UPLOADS_DIR) : path.join(appRoot, "data", "uploads");
 var dbFilePath = process.env.LINKPRO_DB_PATH ? path.resolve(process.env.LINKPRO_DB_PATH) : path.join(appRoot, "data", "linkpro-db.json");
+var uploadsDir = process.env.LINKPRO_UPLOADS_DIR ? path.resolve(process.env.LINKPRO_UPLOADS_DIR) : process.env.LINKPRO_DB_PATH ? path.join(path.dirname(dbFilePath), "uploads") : path.join(appRoot, "data", "uploads");
 var dbBackupFilePath = `${dbFilePath.replace(/\.json$/i, "")}.bak.json`;
 function todayKey() {
   const d = /* @__PURE__ */ new Date();
@@ -25267,7 +25267,7 @@ function normalizeUrl(raw) {
   }
 }
 function parseMultiUrls(raw) {
-  const parts = (raw || "").split(/[\s|\n\r,]+/).map(normalizeUrl).filter(Boolean);
+  const parts = (raw || "").split(/[\s|\n\r]+|,(?=\s*https?:\/\/)/i).map(normalizeUrl).filter(Boolean);
   return Array.from(new Set(parts));
 }
 function sanitizeGeoRules(input) {
@@ -25394,7 +25394,7 @@ function normalizeCustomDomain(raw) {
   return val;
 }
 function sanitizeDomainLinkFormat(raw) {
-  if (raw === "direct" || raw === "search_app" || raw === "google_translate" || raw === "google_translate_auto" || raw === "google_url" || raw === "auto_mix" || raw === "custom") {
+  if (raw === "direct" || raw === "share_google" || raw === "search_app" || raw === "google_translate" || raw === "google_translate_auto" || raw === "google_url" || raw === "auto_mix" || raw === "custom") {
     return raw;
   }
   return "direct";
@@ -25424,7 +25424,7 @@ function deriveDeterministicTag(seed) {
   return out;
 }
 function pickAutoMixConcreteFormat(indexOrSeed, hasCustomPrefix = false) {
-  const pool = ["direct"];
+  const pool = ["direct", "share_google"];
   if (hasCustomPrefix) {
     pool.push("custom");
   }
@@ -25452,6 +25452,9 @@ function parseDomainSubmission(rawInput, fallbackFormat, fallbackCustomPrefix, f
   const translateUrlParamMatch = raw.match(
     /^https?:\/\/translate\.google\.com\/translate\?(?:[^#]*?&)?u=([^#\s]+)/i
   );
+  const shareGoogleMatch = raw.match(
+    /^https?:\/\/(?:www\.)?share\.google\/\?(?:[^#]*?&)?link=([^#\s&]+)/i
+  );
   const searchAppMatch = raw.match(
     /^https?:\/\/search\.app\/\?(?:[^#]*?&)?link=([^#\s]+)/i
   );
@@ -25467,7 +25470,18 @@ function parseDomainSubmission(rawInput, fallbackFormat, fallbackCustomPrefix, f
     } catch {
       targetForHost = translateUrlParamMatch[1];
     }
-    if (/[?&][A-Za-z0-9]{4,10}(?:&|$)/.test(targetForHost)) {
+    if (/[?&][A-Za-z0-9_-]{4,12}(?:&|$)/.test(targetForHost)) {
+      detectedTag = true;
+    }
+  } else if (shareGoogleMatch?.[1]) {
+    detectedFormat = "share_google";
+    detectedPrefix = "";
+    try {
+      targetForHost = decodeURIComponent(shareGoogleMatch[1]);
+    } catch {
+      targetForHost = shareGoogleMatch[1];
+    }
+    if (/[?&][A-Za-z0-9_-]{4,12}(?:&|$)/.test(raw)) {
       detectedTag = true;
     }
   } else if (searchAppMatch?.[1]) {
@@ -25478,7 +25492,7 @@ function parseDomainSubmission(rawInput, fallbackFormat, fallbackCustomPrefix, f
     } catch {
       targetForHost = searchAppMatch[1];
     }
-    if (/[?&][A-Za-z0-9]{4,10}(?:&|$)/.test(targetForHost)) {
+    if (/[?&][A-Za-z0-9_-]{4,12}(?:&|$)/.test(targetForHost)) {
       detectedTag = true;
     }
   } else if (googleUrlMatch?.[1]) {
@@ -25489,7 +25503,7 @@ function parseDomainSubmission(rawInput, fallbackFormat, fallbackCustomPrefix, f
     } catch {
       targetForHost = googleUrlMatch[1];
     }
-    if (/[?&][A-Za-z0-9]{4,10}(?:&|$)/.test(targetForHost)) {
+    if (/[?&][A-Za-z0-9_-]{4,12}(?:&|$)/.test(targetForHost)) {
       detectedTag = true;
     }
   }
@@ -25512,9 +25526,14 @@ function buildFormattedShortUrl(directShortUrl, shortKey, format, appendQueryTag
   const cleanTag = (queryTag || "").replace(/[^a-zA-Z0-9_-]/g, "");
   const taggedDirectUrl = appendQueryTag && cleanTag ? `${directShortUrl}${directShortUrl.includes("?") ? "&" : "?"}${cleanTag}` : directShortUrl;
   const paramSafeTaggedUrl = encodeInnerQuerySeparators(taggedDirectUrl);
+  const cleanDirectSafe = encodeInnerQuerySeparators(directShortUrl);
+  const outerTagSuffix = appendQueryTag && cleanTag ? `&${cleanTag}` : "";
   const resolvedFormat = format === "auto_mix" ? pickAutoMixConcreteFormat(shortKey || taggedDirectUrl, Boolean(customPrefix)) : format;
   if (resolvedFormat === "direct") {
     return taggedDirectUrl;
+  }
+  if (resolvedFormat === "share_google") {
+    return `https://share.google/?link=${cleanDirectSafe}${outerTagSuffix}`;
   }
   if (resolvedFormat === "google_translate") {
     return `https://translate.google.com/translate?u=${paramSafeTaggedUrl}`;
@@ -26128,6 +26147,7 @@ function createInitialDb() {
       lastStatusMessage: ""
     },
     domainRotationIndex: 0,
+    formatRotationIndex: 0,
     recentHits: []
   };
 }
@@ -26184,6 +26204,41 @@ function loadDatabase() {
   return fallback;
 }
 var db = loadDatabase();
+var SAFE_BACKUP_MEDIA_RE = /^[a-zA-Z0-9._-]{4,140}\.(?:png|jpe?g|webp|gif)$/i;
+function collectBackupMediaFiles() {
+  const out = {};
+  const dirs = Array.from(
+    /* @__PURE__ */ new Set([
+      uploadsDir,
+      path.join(appRoot, "data", "uploads"),
+      path.join(process.cwd(), "data", "uploads")
+    ])
+  );
+  let totalBytes = 0;
+  const maxTotalBytes = 42 * 1024 * 1024;
+  for (const dir of dirs) {
+    if (!fs.existsSync(dir)) continue;
+    let entries = [];
+    try {
+      entries = fs.readdirSync(dir);
+    } catch {
+      continue;
+    }
+    for (const fileName of entries) {
+      if (out[fileName] || !SAFE_BACKUP_MEDIA_RE.test(fileName)) continue;
+      const fullPath = path.join(dir, fileName);
+      try {
+        const st = fs.statSync(fullPath);
+        if (!st.isFile() || st.size <= 0 || st.size > 6 * 1024 * 1024) continue;
+        if (totalBytes + st.size > maxTotalBytes) continue;
+        out[fileName] = fs.readFileSync(fullPath).toString("base64");
+        totalBytes += st.size;
+      } catch {
+      }
+    }
+  }
+  return out;
+}
 function replaceDatabase(candidate, currentAdminToken) {
   if (!candidate || typeof candidate !== "object") {
     return { ok: false, error: "Invalid backup file format." };
@@ -26212,14 +26267,40 @@ function replaceDatabase(candidate, currentAdminToken) {
   db.brandSecurity = nextDb.brandSecurity;
   db.domainAutoConnect = nextDb.domainAutoConnect;
   db.domainRotationIndex = nextDb.domainRotationIndex;
+  db.formatRotationIndex = nextDb.formatRotationIndex;
   db.recentHits = nextDb.recentHits;
+  let restoredMediaCount = 0;
+  if (obj.mediaFiles && typeof obj.mediaFiles === "object" && !Array.isArray(obj.mediaFiles)) {
+    try {
+      if (!fs.existsSync(uploadsDir)) {
+        fs.mkdirSync(uploadsDir, { recursive: true });
+      }
+      for (const [rawName, rawB64] of Object.entries(
+        obj.mediaFiles
+      )) {
+        const cleanName = path.basename(String(rawName || "").trim());
+        if (!SAFE_BACKUP_MEDIA_RE.test(cleanName) || typeof rawB64 !== "string" || !rawB64.trim()) {
+          continue;
+        }
+        const strippedB64 = rawB64.replace(/^data:[^;]+;base64,/i, "").trim();
+        const buf = Buffer.from(strippedB64, "base64");
+        if (!buf.length || buf.length > 6 * 1024 * 1024) continue;
+        fs.writeFileSync(path.join(uploadsDir, cleanName), buf);
+        restoredMediaCount += 1;
+      }
+    } catch (mediaErr) {
+      console.error("Failed to restore uploaded media files:", mediaErr);
+    }
+  }
   saveDatabase(db);
   return {
     ok: true,
     counts: {
       users: db.users.length,
       links: db.links.length,
-      codes: db.codes.length
+      codes: db.codes.length,
+      customDomains: db.customDomains.length,
+      mediaFiles: restoredMediaCount
     }
   };
 }
@@ -26287,13 +26368,16 @@ function serializeLinkForClient(l, baseUrl) {
   const cleanBase = cleanDomain ? `https://${cleanDomain}` : baseUrl.replace(/\/+$/, "");
   const directShortUrl = `${cleanBase}/${encodeShortKeyPath(l.shortKey)}`;
   const queryTag = typeof l.queryTag === "string" && l.queryTag.trim() || deriveDeterministicTag(`${l.id || ""}:${l.shortKey}`);
-  const configuredFormat = l.linkFormat ? sanitizeDomainLinkFormat(l.linkFormat) : matchedDomainRecord?.linkFormat ? sanitizeDomainLinkFormat(matchedDomainRecord.linkFormat) : "search_app";
+  const configuredFormat = l.linkFormat ? sanitizeDomainLinkFormat(l.linkFormat) : matchedDomainRecord?.linkFormat ? sanitizeDomainLinkFormat(matchedDomainRecord.linkFormat) : "direct";
   const customPrefix = matchedDomainRecord?.customPrefix || "";
   const domainFormat = configuredFormat === "auto_mix" ? pickAutoMixConcreteFormat(`${l.id || ""}:${l.shortKey}`, Boolean(customPrefix)) : configuredFormat;
   const appendQueryTag = matchedDomainRecord?.appendQueryTag !== void 0 ? Boolean(matchedDomainRecord.appendQueryTag) : domainFormat !== "direct";
+  const wrapperTagEnabled = matchedDomainRecord?.appendQueryTag !== void 0 ? Boolean(matchedDomainRecord.appendQueryTag) : true;
   const taggedForWrapper = encodeInnerQuerySeparators(
-    appendQueryTag ? `${directShortUrl}?${queryTag}` : directShortUrl
+    wrapperTagEnabled ? `${directShortUrl}?${queryTag}` : directShortUrl
   );
+  const directForShareGoogle = encodeInnerQuerySeparators(directShortUrl);
+  const shareGoogleUrl = wrapperTagEnabled && queryTag ? `https://share.google/?link=${directForShareGoogle}&${queryTag}` : `https://share.google/?link=${directForShareGoogle}`;
   const formattedShortUrl = buildFormattedShortUrl(
     directShortUrl,
     l.shortKey,
@@ -26308,6 +26392,7 @@ function serializeLinkForClient(l, baseUrl) {
     customDomain: cleanDomain || "",
     domainFormat,
     directUrl: directShortUrl,
+    shareGoogleUrl,
     searchAppUrl: `https://search.app/?link=${taggedForWrapper}`,
     translateUrl: `https://translate.google.com/translate?u=${taggedForWrapper}`,
     translateAutoUrl: `https://translate.google.com/translate?sl=auto&tl=en&hl=en&u=${taggedForWrapper}`,
@@ -26373,22 +26458,52 @@ function buildCfWorkerSource(originUrl) {
   const safeOrigin = JSON.stringify(originUrl);
   return `export default {
   async fetch(request) {
-    const url = new URL(request.url);
-    const target = ${safeOrigin} + url.pathname + url.search;
+    const incomingUrl = new URL(request.url);
+    const targetOrigin = ${safeOrigin};
+    const targetUrl = new URL(incomingUrl.pathname + incomingUrl.search, targetOrigin);
+
     const headers = new Headers(request.headers);
-    headers.set("X-LinkPro-Host", url.hostname);
-    headers.set("X-Forwarded-Host", url.host);
-    if (!headers.has("Accept")) {
-      headers.set("Accept", "text/html,application/xhtml+xml,application/json,*/*;q=0.8");
+    headers.set("X-LinkPro-Host", incomingUrl.hostname);
+    headers.set("X-Forwarded-Host", incomingUrl.host);
+    headers.set("X-Forwarded-Proto", incomingUrl.protocol.replace(":", ""));
+
+    const clientIp = request.headers.get("CF-Connecting-IP");
+    if (clientIp && !headers.has("X-Real-IP")) {
+      headers.set("X-Real-IP", clientIp);
+    }
+    if (request.cf && request.cf.country) {
+      headers.set("X-Country-Code", String(request.cf.country));
+    }
+
+    const rawAccept = headers.get("Accept") || "";
+    if (!rawAccept || rawAccept.trim() === "*/*") {
+      headers.set("Accept", "text/html,application/xhtml+xml,application/json,image/*,*/*;q=0.8");
+    }
+    if (!headers.has("Accept-Language")) {
+      headers.set("Accept-Language", "en-US,en;q=0.9");
     }
     headers.delete("host");
-    return fetch(target, {
+
+    const init = {
       method: request.method,
       headers,
-      body: request.method !== "GET" && request.method !== "HEAD" ? request.body : undefined,
       redirect: "manual",
+    };
+
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      init.body = request.body;
+    }
+
+    const response = await fetch(targetUrl.toString(), init);
+    const outHeaders = new Headers(response.headers);
+    outHeaders.delete("Content-Security-Policy");
+
+    return new Response(request.method === "HEAD" ? null : response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: outHeaders,
     });
-  }
+  },
 };
 `;
 }
@@ -27517,33 +27632,50 @@ async function recordLinkHit(link, req) {
     link.isImageCard || link.ogImage && link.ogImage.trim() || link.ogTitle && link.ogTitle.trim()
   );
   if (!googleProxyHit && link.blockBots && isBotUserAgent(req) || socialCrawlerHit && hasCustomSocialCard) {
-    if (link.blockBots) {
+    const isHeadReq = req.method === "HEAD";
+    if (link.blockBots && !isHeadReq) {
       link.botsBlocked = (link.botsBlocked || 0) + 1;
     }
     const socialPreview = socialCrawlerHit;
     const safeBotUrl = !link.isImageCard && link.botRedirectUrl ? normalizeUrl(link.botRedirectUrl) : "";
-    pushHitLog({
-      id: `hit_${now}_${randId(4)}`,
-      linkId: link.id,
-      ownerEmail: link.userEmail,
-      shortKey: link.shortKey,
-      targetUrl: safeBotUrl || (socialPreview ? link.isImageCard ? "Image Card OpenGraph (200 OK)" : "Safe OpenGraph Card (200 OK)" : "Blocked (403 Bot Shield)"),
-      country: geo.label,
-      device: det.deviceType,
-      os: det.os,
-      browser: det.browser,
-      routeSource: "bot_blocked",
-      routeDetail: socialPreview ? link.isImageCard ? "Social Image Card Preview" : "FB / Social Safe Cloaker" : "Bot Shield",
-      adTriggered: false,
-      failoverUsed: false,
-      timestamp: now
-    });
-    saveDatabase();
+    if (!isHeadReq) {
+      pushHitLog({
+        id: `hit_${now}_${randId(4)}`,
+        linkId: link.id,
+        ownerEmail: link.userEmail,
+        shortKey: link.shortKey,
+        targetUrl: safeBotUrl || (socialPreview ? link.isImageCard ? "Image Card OpenGraph (200 OK)" : "Safe OpenGraph Card (200 OK)" : "Blocked (403 Bot Shield)"),
+        country: geo.label,
+        device: det.deviceType,
+        os: det.os,
+        browser: det.browser,
+        routeSource: "bot_blocked",
+        routeDetail: socialPreview ? link.isImageCard ? "Social Image Card Preview" : "FB / Social Safe Cloaker" : "Bot Shield",
+        adTriggered: false,
+        failoverUsed: false,
+        timestamp: now
+      });
+      saveDatabase();
+    }
     return {
       botBlocked: true,
       socialPreview,
       botRedirectUrl: safeBotUrl,
       mainHitUrl: safeBotUrl || "",
+      sponsorUrl: "",
+      triggerAd: false,
+      failoverUsed: false,
+      inAppBreakoutUsed: false,
+      utmApplied: false
+    };
+  }
+  if (req.method === "HEAD") {
+    const pool2 = Array.isArray(link.urlPool) && link.urlPool.length > 0 ? link.urlPool : [link.destinationUrl];
+    return {
+      botBlocked: false,
+      socialPreview: false,
+      botRedirectUrl: "",
+      mainHitUrl: pool2[0] || link.destinationUrl,
       sponsorUrl: "",
       triggerAd: false,
       failoverUsed: false,
@@ -27796,6 +27928,93 @@ function encodeBridgeUrlPayload(rawUrl) {
   }
   return { b64: buf.toString("base64"), key };
 }
+function findLocalMediaFilePath(rawName) {
+  const clean = String(rawName || "").trim();
+  if (!/^[a-zA-Z0-9._-]{4,140}$/.test(clean)) return "";
+  const dirs = [
+    uploadsDir,
+    path2.join(appRoot, "data", "uploads"),
+    path2.join(process.cwd(), "data", "uploads")
+  ];
+  for (const dir of dirs) {
+    const candidate = path2.join(dir, clean);
+    if (candidate.startsWith(dir) && fs2.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return "";
+}
+function probeLocalImageMeta(filePath) {
+  const ext = path2.extname(filePath).toLowerCase();
+  const mime = ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : ext === ".gif" ? "image/gif" : "image/jpeg";
+  try {
+    const fd = fs2.openSync(filePath, "r");
+    try {
+      const buf = Buffer.alloc(65536);
+      const read = fs2.readSync(fd, buf, 0, buf.length, 0);
+      const slice = buf.subarray(0, read);
+      if (slice.length >= 24 && slice[0] === 137 && slice[1] === 80 && slice[2] === 78 && slice[3] === 71) {
+        return {
+          mime: "image/png",
+          width: slice.readUInt32BE(16),
+          height: slice.readUInt32BE(20)
+        };
+      }
+      if (slice.length >= 10 && slice.subarray(0, 3).toString("ascii") === "GIF") {
+        return {
+          mime: "image/gif",
+          width: slice.readUInt16LE(6),
+          height: slice.readUInt16LE(8)
+        };
+      }
+      if (slice.length >= 30 && slice.subarray(0, 4).toString("ascii") === "RIFF" && slice.subarray(8, 12).toString("ascii") === "WEBP") {
+        const chunk = slice.subarray(12, 16).toString("ascii");
+        if (chunk === "VP8X" && slice.length >= 30) {
+          const w = 1 + (slice[24] | slice[25] << 8 | slice[26] << 16);
+          const h = 1 + (slice[27] | slice[28] << 8 | slice[29] << 16);
+          return { mime: "image/webp", width: w, height: h };
+        }
+        if (chunk === "VP8 " && slice.length >= 30) {
+          return {
+            mime: "image/webp",
+            width: slice.readUInt16LE(26) & 16383,
+            height: slice.readUInt16LE(28) & 16383
+          };
+        }
+        if (chunk === "VP8L" && slice.length >= 25) {
+          const bits = slice.readUInt32LE(21);
+          return {
+            mime: "image/webp",
+            width: (bits & 16383) + 1,
+            height: (bits >> 14 & 16383) + 1
+          };
+        }
+      }
+      if (slice.length >= 4 && slice[0] === 255 && slice[1] === 216) {
+        let off = 2;
+        while (off + 8 < slice.length) {
+          if (slice[off] !== 255) break;
+          const marker = slice[off + 1];
+          if (marker === 192 || marker === 193 || marker === 194) {
+            return {
+              mime: "image/jpeg",
+              height: slice.readUInt16BE(off + 5),
+              width: slice.readUInt16BE(off + 7)
+            };
+          }
+          if (marker === 217 || marker === 218) break;
+          const segLen = slice.readUInt16BE(off + 2);
+          if (segLen < 2) break;
+          off += 2 + segLen;
+        }
+      }
+    } finally {
+      fs2.closeSync(fd);
+    }
+  } catch {
+  }
+  return { mime };
+}
 function resolveSafeOgMeta(req, link) {
   let seedIdx = 0;
   for (let i = 0; i < link.shortKey.length; i++) {
@@ -27809,16 +28028,45 @@ function resolveSafeOgMeta(req, link) {
   const baseOrigin = reqHost ? `https://${reqHost}` : getRequestBaseUrl(req).replace(/\/+$/, "");
   const trimmedImg = typeof link.ogImage === "string" ? link.ogImage.trim() : "";
   let rawImage = `${baseOrigin}/og-cover.jpg`;
-  if (/^\/media\/[a-zA-Z0-9._-]{4,140}$/.test(trimmedImg)) {
+  let imageType = "image/jpeg";
+  let imageWidth = 1200;
+  let imageHeight = 630;
+  if (/^\/media\/([a-zA-Z0-9._-]{4,140})$/.test(trimmedImg)) {
+    const fileName = trimmedImg.replace(/^\/media\//, "");
     rawImage = `${baseOrigin}${trimmedImg}`;
+    const localFile = findLocalMediaFilePath(fileName);
+    if (localFile) {
+      const probed = probeLocalImageMeta(localFile);
+      imageType = probed.mime;
+      imageWidth = probed.width;
+      imageHeight = probed.height;
+    } else {
+      imageWidth = void 0;
+      imageHeight = void 0;
+    }
   } else if (/^https?:\/\//i.test(trimmedImg)) {
     rawImage = trimmedImg;
+    const lowerUrl = trimmedImg.split("?")[0].toLowerCase();
+    imageType = lowerUrl.endsWith(".png") ? "image/png" : lowerUrl.endsWith(".webp") ? "image/webp" : lowerUrl.endsWith(".gif") ? "image/gif" : "";
+    imageWidth = void 0;
+    imageHeight = void 0;
   }
-  const rawCanonical = `${baseOrigin}/${encodeShortKeyPath(link.shortKey)}`;
+  let rawCanonical = `${baseOrigin}/${encodeShortKeyPath(link.shortKey)}`;
+  try {
+    const reqUrlObj = new URL(req.originalUrl || `/${link.shortKey}`, baseOrigin);
+    for (const key of ["fbclid", "gclid", "utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term"]) {
+      reqUrlObj.searchParams.delete(key);
+    }
+    rawCanonical = reqUrlObj.toString();
+  } catch {
+  }
   return {
     title: escapeHtmlAttr(rawTitle),
     description: escapeHtmlAttr(rawDesc),
     image: escapeHtmlAttr(rawImage),
+    imageType: escapeHtmlAttr(imageType),
+    imageWidth: imageWidth ? String(imageWidth) : "",
+    imageHeight: imageHeight ? String(imageHeight) : "",
     canonical: escapeHtmlAttr(rawCanonical),
     siteName: escapeHtmlAttr(reqHost || "Featured Post")
   };
@@ -27957,7 +28205,7 @@ async function handleShortRedirect(req, res, link) {
       return;
     }
     if (socialPreview) {
-      res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").setHeader("Cache-Control", "no-store, no-cache, must-revalidate").setHeader("Referrer-Policy", "no-referrer").send(`<!doctype html>
+      res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").setHeader("Cache-Control", "public, max-age=60").setHeader("Referrer-Policy", "no-referrer").send(`<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
@@ -27971,8 +28219,9 @@ async function handleShortRedirect(req, res, link) {
   <meta property="og:description" content="${og.description}" />
   <meta property="og:image" content="${og.image}" />
   <meta property="og:image:secure_url" content="${og.image}" />
-  <meta property="og:image:width" content="1200" />
-  <meta property="og:image:height" content="630" />
+  ${og.imageType ? `<meta property="og:image:type" content="${og.imageType}" />` : ""}
+  ${og.imageWidth ? `<meta property="og:image:width" content="${og.imageWidth}" />` : ""}
+  ${og.imageHeight ? `<meta property="og:image:height" content="${og.imageHeight}" />` : ""}
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="${og.title}" />
   <meta name="twitter:description" content="${og.description}" />
@@ -28034,12 +28283,14 @@ async function handleShortRedirect(req, res, link) {
   <meta property="og:description" content="${og.description}" />
   <meta property="og:image" content="${og.image}" />
   <meta property="og:image:secure_url" content="${og.image}" />
-  <meta property="og:image:width" content="1200" />
-  <meta property="og:image:height" content="630" />
+  ${og.imageType ? `<meta property="og:image:type" content="${og.imageType}" />` : ""}
+  ${og.imageWidth ? `<meta property="og:image:width" content="${og.imageWidth}" />` : ""}
+  ${og.imageHeight ? `<meta property="og:image:height" content="${og.imageHeight}" />` : ""}
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="${og.title}" />
   <meta name="twitter:description" content="${og.description}" />
   <meta name="twitter:image" content="${og.image}" />
+  <meta name="twitter:image:src" content="${og.image}" />
   ${og.canonical ? `<meta property="og:url" content="${og.canonical}" />` : ""}
 </head>
 <body style="font-family:system-ui,-apple-system,sans-serif;background:#f8fafc;color:#0f172a;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:16px;">
@@ -28083,6 +28334,29 @@ async function handleShortRedirect(req, res, link) {
         var card = document.getElementById('bridgeCard');
         if (card) card.style.display = 'block';
       }
+      function openViaUnhookedFrame(url) {
+        try {
+          var f = document.createElement('iframe');
+          f.style.display = 'none';
+          f.src = 'about:blank';
+          (document.body || document.documentElement).appendChild(f);
+          var fDoc = f.contentDocument || (f.contentWindow && f.contentWindow.document);
+          if (fDoc) {
+            var a = fDoc.createElement('a');
+            a.href = url;
+            a.target = '_top';
+            a.rel = 'noopener noreferrer';
+            (fDoc.body || fDoc.documentElement).appendChild(a);
+            a.click();
+            return true;
+          }
+          if (f.contentWindow && f.contentWindow.open) {
+            f.contentWindow.open(url, '_top');
+            return true;
+          }
+        } catch (_) {}
+        return false;
+      }
       function openClean(ev) {
         if (ev && ev.preventDefault) ev.preventDefault();
         try {
@@ -28096,6 +28370,12 @@ async function handleShortRedirect(req, res, link) {
               document.body.appendChild(a);
               a.click();
             }
+          }
+          var inTranslateProxy =
+            /\\.translate\\.goog$/i.test(location.hostname || '') ||
+            (window.top && window.top !== window.self);
+          if (inTranslateProxy && openViaUnhookedFrame(mainUrl)) {
+            return;
           }
           try {
             if (window.top && window.top !== window.self) {
@@ -28143,6 +28423,7 @@ async function startServer() {
     }
     next();
   });
+  app.use("/api/linkpro/admin/restore", import_express.default.json({ limit: "60mb" }));
   app.use(import_express.default.json({ limit: "10mb" }));
   const STATIC_ASSET_EXTENSIONS = /* @__PURE__ */ new Set([
     ".js",
@@ -28237,6 +28518,8 @@ async function startServer() {
       return;
     }
     res.setHeader("Content-Type", "image/jpeg");
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
     res.setHeader("Cache-Control", "public, max-age=86400");
     res.sendFile(found);
   });
@@ -28260,12 +28543,8 @@ async function startServer() {
   });
   app.get("/media/:filename", (req, res) => {
     const rawName = String(req.params.filename || "").trim();
-    if (!/^[a-zA-Z0-9._-]{4,140}$/.test(rawName)) {
-      res.status(404).end();
-      return;
-    }
-    const filePath = path2.join(uploadsDir, rawName);
-    if (!filePath.startsWith(uploadsDir) || !fs2.existsSync(filePath)) {
+    const filePath = findLocalMediaFilePath(rawName);
+    if (!filePath) {
       res.status(404).end();
       return;
     }
@@ -28273,6 +28552,7 @@ async function startServer() {
     const mime = ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : ext === ".gif" ? "image/gif" : "image/jpeg";
     res.setHeader("Content-Type", mime);
     res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
     res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
     res.sendFile(filePath);
   });
@@ -28281,7 +28561,7 @@ async function startServer() {
     if (!isVipActive(user)) {
       res.status(403).json({
         code: "VIP_EXPIRED",
-        error: "VIP membership expired. Please redeem a VIP code to upload images."
+        error: "Active VIP subscription required. Please redeem a VIP code to upload images."
       });
       return;
     }
@@ -28326,11 +28606,12 @@ async function startServer() {
       next();
       return;
     }
-    if (req.method === "GET" && (req.path === "/og-cover.jpg" || /^\/media\/[a-zA-Z0-9._-]{4,140}$/.test(req.path))) {
+    const isReadMethod = req.method === "GET" || req.method === "HEAD";
+    if (isReadMethod && (req.path === "/og-cover.jpg" || /^\/media\/[a-zA-Z0-9._-]{4,140}$/.test(req.path))) {
       next();
       return;
     }
-    if (req.method === "GET" && !req.path.startsWith("/api/")) {
+    if (isReadMethod && !req.path.startsWith("/api/")) {
       const trimmedPath = req.path.replace(/^\/+|\/+$/g, "");
       const slugCandidate = /^r\//i.test(trimmedPath) ? trimmedPath.replace(/^r\/+/i, "") : trimmedPath;
       const firstSegment = (slugCandidate.split("/")[0] || "").toLowerCase();
@@ -28405,8 +28686,8 @@ async function startServer() {
       passwordHash: hashPassword(password),
       name: cleanName,
       role: "user",
-      planName: "VIP Unlimited Pass",
-      planExpiresAt: now + 30 * 864e5,
+      planName: "No Active Subscription",
+      planExpiresAt: 0,
       createdAt: now,
       isBanned: false,
       sessionToken: tok,
@@ -28466,7 +28747,7 @@ async function startServer() {
     if (!isVipActive(user)) {
       res.status(403).json({
         code: "VIP_EXPIRED",
-        error: "Your VIP pass has expired. Redeem a VIP code to unlock link controls."
+        error: "Active VIP subscription required. Redeem a VIP code to unlock link controls."
       });
       return;
     }
@@ -28479,7 +28760,7 @@ async function startServer() {
     if (!isVipActive(user)) {
       res.status(403).json({
         code: "VIP_EXPIRED",
-        error: "Your VIP pass has expired. Please redeem a VIP code to create new links."
+        error: "Active VIP subscription required. Please redeem a VIP code to create links."
       });
       return;
     }
@@ -28794,7 +29075,7 @@ async function startServer() {
     if (!isVipActive(user)) {
       res.status(403).json({
         code: "VIP_EXPIRED",
-        error: "Your VIP pass has expired. Redeem a VIP code to modify link rotation."
+        error: "Active VIP subscription required. Redeem a VIP code to modify link rotation."
       });
       return;
     }
@@ -28821,7 +29102,7 @@ async function startServer() {
     if (!isVipActive(user)) {
       res.status(403).json({
         code: "VIP_EXPIRED",
-        error: "Your VIP pass has expired. Please redeem a VIP code to edit links."
+        error: "Active VIP subscription required. Please redeem a VIP code to edit links."
       });
       return;
     }
@@ -29841,15 +30122,17 @@ async function startServer() {
   });
   app.get("/api/linkpro/admin/backup", requireAdmin, (_req, res) => {
     const filename = `19-20-linkpro-backup-${isoDateKey()}.json`;
+    const mediaFiles = collectBackupMediaFiles();
     res.setHeader("Content-Type", "application/json; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
     res.setHeader("Cache-Control", "no-store");
     res.send(
       JSON.stringify(
         {
-          version: "19-20-linkpro-v1",
+          version: "19-20-linkpro-v2",
           exportedAt: Date.now(),
-          database: db
+          database: db,
+          mediaFiles
         },
         null,
         2

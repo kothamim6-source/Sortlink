@@ -350,6 +350,11 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
             </label>
             <div className="font-mono-code font-bold text-emerald-300 text-xs break-all bg-[#0b1120] p-2.5 rounded-[10px] border border-slate-800 space-y-1">
               <div className="text-indigo-300">✨ Active: {link.shortUrl}</div>
+              {link.shareGoogleUrl && link.shareGoogleUrl !== link.shortUrl && (
+                <div className="text-[10.5px] text-teal-300">
+                  🔗 Share.google: {link.shareGoogleUrl}
+                </div>
+              )}
               {link.translateAutoUrl && link.translateAutoUrl !== link.shortUrl && (
                 <div className="text-[10.5px] text-sky-300">
                   🌐 Translate (sl=auto): {link.translateAutoUrl}

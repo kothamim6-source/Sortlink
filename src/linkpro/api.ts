@@ -422,7 +422,13 @@ export async function adminDownloadDistZipApi(): Promise<string> {
 
 export async function adminRestoreBackupApi(backupData: unknown): Promise<{
   ok: boolean;
-  counts: { users: number; links: number; codes: number };
+  counts: {
+    users: number;
+    links: number;
+    codes: number;
+    customDomains?: number;
+    mediaFiles?: number;
+  };
 }> {
   return request('/api/linkpro/admin/restore', {
     method: 'POST',

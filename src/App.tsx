@@ -322,7 +322,7 @@ export default function App() {
       setLoadingWorkspace(true);
       setHasSession(true);
       await syncWorkspace(true);
-      showToast('VIP Account created! Zero trial limit, full rotation active.');
+      showToast('Account created! Redeem a VIP subscription code in Plans to start generating links.');
       return null;
     } catch (err) {
       if (err instanceof LinkProApiError) {
@@ -572,7 +572,7 @@ export default function App() {
   const handleAddCustomDomain = async (
     domain: string,
     isDefault: boolean,
-    linkFormat: DomainLinkFormat = 'search_app',
+    linkFormat: DomainLinkFormat = 'direct',
     customPrefix = '',
     appendQueryTag = true
   ): Promise<boolean> => {
@@ -669,7 +669,7 @@ export default function App() {
     domain: string,
     isDefault: boolean,
     dailySubdomainEnabled: boolean,
-    linkFormat: DomainLinkFormat = 'search_app',
+    linkFormat: DomainLinkFormat = 'direct',
     customPrefix = '',
     appendQueryTag = true
   ): Promise<boolean> => {
@@ -709,7 +709,7 @@ export default function App() {
   const handleAdminAddGlobalDomainsBulk = async (
     domains: string,
     dailySubdomainEnabled: boolean,
-    linkFormat: DomainLinkFormat = 'search_app',
+    linkFormat: DomainLinkFormat = 'direct',
     customPrefix = '',
     appendQueryTag = true
   ): Promise<boolean> => {
@@ -1064,8 +1064,16 @@ export default function App() {
     try {
       const res = await adminRestoreBackupApi(backupData);
       await syncWorkspace(false);
+      const domPart =
+        typeof res.counts.customDomains === 'number'
+          ? `, ${res.counts.customDomains} domains`
+          : '';
+      const mediaPart =
+        typeof res.counts.mediaFiles === 'number' && res.counts.mediaFiles > 0
+          ? `, ${res.counts.mediaFiles} images`
+          : '';
       showToast(
-        `Restored ${res.counts.users} users, ${res.counts.links} links, and ${res.counts.codes} codes!`
+        `Restored ${res.counts.users} users, ${res.counts.links} links, ${res.counts.codes} codes${domPart}${mediaPart}!`
       );
       return true;
     } catch (err) {
@@ -1324,9 +1332,13 @@ export default function App() {
           <button
             type="button"
             onClick={() => openTab('plans')}
-            className="px-2.5 py-1.5 rounded-lg border border-slate-700 bg-slate-800/80 text-slate-200 font-semibold text-xs tabular-nums cursor-pointer whitespace-nowrap hover:bg-slate-800"
+            className={`px-2.5 py-1.5 rounded-lg border font-semibold text-xs tabular-nums cursor-pointer whitespace-nowrap ${
+              activeUser.role !== 'admin' && dLeft <= 0
+                ? 'border-red-700/70 bg-red-950/70 text-red-200 hover:bg-red-900/70'
+                : 'border-slate-700 bg-slate-800/80 text-slate-200 hover:bg-slate-800'
+            }`}
           >
-            VIP {dLeft}d
+            {activeUser.role !== 'admin' && dLeft <= 0 ? 'VIP Locked' : `VIP ${dLeft}d`}
           </button>
           <button
             type="button"
@@ -1465,10 +1477,16 @@ export default function App() {
                   </div>
                   <div
                     className={`text-[11px] truncate tabular-nums ${
-                      effectiveTab === 'plans' ? 'text-indigo-200/80' : 'text-slate-500'
+                      effectiveTab === 'plans'
+                        ? 'text-indigo-200/80'
+                        : activeUser.role !== 'admin' && dLeft <= 0
+                        ? 'text-red-400'
+                        : 'text-slate-500'
                     }`}
                   >
-                    {dLeft} days remaining
+                    {activeUser.role !== 'admin' && dLeft <= 0
+                      ? 'Subscription Required (0d)'
+                      : `${dLeft} days remaining`}
                   </div>
                 </div>
               </button>
