@@ -149,7 +149,7 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
   onChangeDeviceRules,
   blockBots,
   onChangeBlockBots,
-  fbBridgeEnabled = true,
+  fbBridgeEnabled = false,
   onChangeFbBridgeEnabled,
   inAppBreakout = false,
   onChangeInAppBreakout,
@@ -648,10 +648,10 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2.5 bg-[#0f172a] border border-slate-800 rounded-xl px-3.5 py-2.5">
                 <div className="min-w-0 flex-1">
                   <div className="text-xs font-semibold text-slate-100">
-                    Redirect-Chain Cloaking (JS Safe Bridge + No-Referrer)
+                    Redirect Mode: Instant 302 vs JS Safe Bridge
                   </div>
                   <div className="text-[11px] text-slate-400 mt-0.5">
-                    Hides final destination URL from inline scanners and strips the HTTP Referer.
+                    Instant 302 jumps straight to your destination URL with zero intermediate page. Turn Safe Bridge ON only for JS Referer stripping &amp; cloaking.
                   </div>
                 </div>
                 <button
@@ -660,10 +660,10 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
                   className={`px-3 py-1.5 rounded-lg font-semibold text-[11px] border cursor-pointer whitespace-nowrap ${
                     fbBridgeEnabled
                       ? 'bg-indigo-600 text-white border-indigo-500'
-                      : 'bg-slate-800 text-slate-300 border-slate-700'
+                      : 'bg-emerald-700/80 text-white border-emerald-500'
                   }`}
                 >
-                  {fbBridgeEnabled ? 'Safe Bridge: ON' : 'Raw 302'}
+                  {fbBridgeEnabled ? 'Safe Bridge: ON' : 'Instant 302 (Default)'}
                 </button>
               </div>
             )}

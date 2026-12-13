@@ -204,7 +204,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
   const [globalDomainInput, setGlobalDomainInput] = useState('');
   const [globalDomainDefault, setGlobalDomainDefault] = useState(true);
   const [globalDailySubdomain, setGlobalDailySubdomain] = useState(true);
-  const [globalLinkFormat, setGlobalLinkFormat] = useState<DomainLinkFormat>('google_translate');
+  const [globalLinkFormat, setGlobalLinkFormat] = useState<DomainLinkFormat>('direct');
   const [globalCustomPrefix, setGlobalCustomPrefix] = useState('');
   const [globalAppendTag, setGlobalAppendTag] = useState(true);
   const [addingGlobalDomain, setAddingGlobalDomain] = useState(false);
@@ -971,6 +971,10 @@ export const AdminTab: React.FC<AdminTabProps> = ({
     const target = "${autoOriginUrl.trim() || currentHostOrigin}" + url.pathname + url.search;
     const headers = new Headers(request.headers);
     headers.set("X-LinkPro-Host", url.hostname);
+    headers.set("X-Forwarded-Host", url.host);
+    if (!headers.has("Accept")) {
+      headers.set("Accept", "text/html,application/xhtml+xml,application/json,*/*;q=0.8");
+    }
     headers.delete("host");
     return fetch(target, {
       method: request.method,
@@ -1040,12 +1044,12 @@ export const AdminTab: React.FC<AdminTabProps> = ({
               <span className="text-[11px] font-extrabold text-slate-400">Link Format:</span>
               {(
                 [
+                  { id: 'direct', label: '⚡ Direct (Recommended)' },
                   { id: 'google_translate_auto', label: '🌐 Translate (sl=auto)' },
                   { id: 'google_translate', label: '🌐 Translate (?u=)' },
-                  { id: 'search_app', label: '🔍 Search.app' },
-                  { id: 'google_url', label: '🔗 Google Redirect' },
+                  { id: 'search_app', label: '🔍 Search.app (Legacy)' },
+                  { id: 'google_url', label: '🔗 Google Redirect (Notice)' },
                   { id: 'auto_mix', label: '🎲 Auto-Mix Rotate' },
-                  { id: 'direct', label: '⚡ Direct' },
                   { id: 'custom', label: '🧩 Custom Prefix' },
                 ] as const
               ).map((fmt) => (

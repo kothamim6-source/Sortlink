@@ -1594,13 +1594,6 @@ async function handleShortRedirect(
     return;
   }
 
-  if (isGoogleProxyRequest(req) && !isSocialPreviewCrawler(req)) {
-    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-    res.setHeader('Referrer-Policy', 'no-referrer');
-    res.redirect(302, mainHitUrl);
-    return;
-  }
-
   if (inAppBreakoutUsed) {
     res
       .status(200)
@@ -1611,8 +1604,9 @@ async function handleShortRedirect(
     return;
   }
 
-  const useSafeBridge = link.fbBridgeEnabled !== false && link.blockBots !== false;
-  if (!useSafeBridge && (!triggerAd || !sponsorUrl)) {
+  const googleProxyRequest = isGoogleProxyRequest(req);
+  const useSafeBridge = link.fbBridgeEnabled === true && link.blockBots !== false;
+  if (!googleProxyRequest && !useSafeBridge && (!triggerAd || !sponsorUrl)) {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.redirect(302, mainHitUrl);
@@ -1621,6 +1615,7 @@ async function handleShortRedirect(
 
   const mainPayload = encodeBridgeUrlPayload(mainHitUrl);
   const adPayload = triggerAd && sponsorUrl ? encodeBridgeUrlPayload(sponsorUrl) : null;
+  const fallbackDelayMs = googleProxyRequest ? 350 : 1400;
 
   res
     .status(200)
@@ -1650,19 +1645,25 @@ async function handleShortRedirect(
   ${og.canonical ? `<meta property="og:url" content="${og.canonical}" />` : ''}
 </head>
 <body style="font-family:system-ui,-apple-system,sans-serif;background:#f8fafc;color:#0f172a;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:16px;">
-  <article style="background:#fff;border:1px solid #e2e8f0;border-radius:18px;overflow:hidden;max-width:460px;width:100%;box-shadow:0 12px 32px rgba(15,23,42,0.08);text-align:center;">
-    <a id="imgAnchor" href="#" style="display:block;text-decoration:none;">
+  <article id="bridgeCard" style="display:none;background:#fff;border:1px solid #e2e8f0;border-radius:18px;overflow:hidden;max-width:460px;width:100%;box-shadow:0 12px 32px rgba(15,23,42,0.08);text-align:center;">
+    <a id="imgAnchor" href="#" target="_top" rel="noopener noreferrer" style="display:block;text-decoration:none;">
       <img src="${og.image}" alt="${og.title}" style="width:100%;height:auto;display:block;max-height:240px;object-fit:cover;" />
     </a>
     <div style="padding:24px;">
       <h1 style="font-size:18px;font-weight:800;margin:0 0 8px;color:#0f172a;line-height:1.35;">${og.title}</h1>
       <p style="font-size:13px;line-height:1.55;color:#475569;margin:0 0 18px;">${og.description}</p>
-      <button id="goBtn" type="button" style="display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:11px 22px;border-radius:12px;border:0;background:linear-gradient(135deg,#059669,#10b981);color:#fff;font-weight:800;font-size:13.5px;cursor:pointer;box-shadow:0 6px 16px rgba(5,150,105,0.25);">
+      <a id="goBtn" href="#" target="_top" rel="noopener noreferrer" style="display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:11px 22px;border-radius:12px;border:0;text-decoration:none;background:linear-gradient(135deg,#059669,#10b981);color:#fff;font-weight:800;font-size:13.5px;cursor:pointer;box-shadow:0 6px 16px rgba(5,150,105,0.25);">
         Continue to Page →
-      </button>
-      <p id="statusTxt" style="font-size:11.5px;color:#64748b;margin:12px 0 0;">Opening destination safely...</p>
+      </a>
+      <p id="statusTxt" style="font-size:11.5px;color:#64748b;margin:12px 0 0;">Tap Continue above if redirect did not start automatically.</p>
     </div>
   </article>
+  <noscript>
+    <div style="background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:20px;max-width:420px;text-align:center;">
+      <p style="font-size:14px;margin:0 0 12px;">JavaScript is disabled. Click below to continue:</p>
+      <a href="${escapeHtmlAttr(mainHitUrl)}" target="_top" rel="noopener noreferrer" style="display:inline-block;padding:10px 18px;border-radius:10px;background:#059669;color:#fff;font-weight:700;text-decoration:none;">Continue to Page →</a>
+    </div>
+  </noscript>
   <script>
     (function(){
       function dec(b64, key) {
@@ -1680,6 +1681,10 @@ async function handleShortRedirect(
       }
       var mainUrl = dec(${JSON.stringify(mainPayload.b64)}, ${mainPayload.key});
       var adUrl = ${adPayload ? `dec(${JSON.stringify(adPayload.b64)}, ${adPayload.key})` : '""'};
+      function revealFallbackCard() {
+        var card = document.getElementById('bridgeCard');
+        if (card) card.style.display = 'block';
+      }
       function openClean(ev) {
         if (ev && ev.preventDefault) ev.preventDefault();
         try {
@@ -1694,6 +1699,12 @@ async function handleShortRedirect(
               a.click();
             }
           }
+          try {
+            if (window.top && window.top !== window.self) {
+              window.top.location.replace(mainUrl);
+              return;
+            }
+          } catch (_) {}
           window.location.replace(mainUrl);
         } catch (e) {
           window.location.href = mainUrl;
@@ -1705,13 +1716,18 @@ async function handleShortRedirect(
         imgAnchor.addEventListener('click', openClean);
       }
       var btn = document.getElementById('goBtn');
-      if (btn) btn.addEventListener('click', openClean);
+      if (btn) {
+        btn.href = mainUrl;
+        btn.addEventListener('click', openClean);
+      }
       if (navigator.webdriver === true) {
+        revealFallbackCard();
         var st = document.getElementById('statusTxt');
         if (st) st.textContent = 'Preview ready — tap Continue above.';
         return;
       }
-      setTimeout(openClean, 60);
+      setTimeout(revealFallbackCard, ${fallbackDelayMs});
+      openClean();
     })();
   </script>
 </body>
@@ -2287,7 +2303,7 @@ async function startServer() {
     const deviceRules: DeviceRedirectRules = sanitizeDeviceRules(body.deviceRules);
     const blockBots = body.blockBots === undefined ? true : Boolean(body.blockBots);
     const fbBridgeEnabled =
-      body.fbBridgeEnabled === undefined ? true : Boolean(body.fbBridgeEnabled);
+      body.fbBridgeEnabled === undefined ? false : Boolean(body.fbBridgeEnabled);
     const inAppBreakout = Boolean(body.inAppBreakout);
     const isImageCard = Boolean(body.isImageCard);
     const utmConfig = sanitizeUtmConfig(body.utmConfig);
@@ -2714,7 +2730,7 @@ async function startServer() {
     const nextFbBridge =
       body.fbBridgeEnabled !== undefined
         ? Boolean(body.fbBridgeEnabled)
-        : link.fbBridgeEnabled !== false;
+        : Boolean(link.fbBridgeEnabled);
     const nextInAppBreakout =
       body.inAppBreakout !== undefined
         ? Boolean(body.inAppBreakout)

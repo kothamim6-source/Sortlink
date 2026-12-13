@@ -71,7 +71,7 @@ export const TeamAndDomainsTab: React.FC<TeamAndDomainsTabProps> = ({
 }) => {
   const [domainInput, setDomainInput] = useState('');
   const [domainDefault, setDomainDefault] = useState(true);
-  const [domainFormat, setDomainFormat] = useState<DomainLinkFormat>('google_translate');
+  const [domainFormat, setDomainFormat] = useState<DomainLinkFormat>('direct');
   const [domainCustomPrefix, setDomainCustomPrefix] = useState('');
   const [domainAppendTag, setDomainAppendTag] = useState(true);
   const [addingDomain, setAddingDomain] = useState(false);
@@ -294,12 +294,12 @@ export const TeamAndDomainsTab: React.FC<TeamAndDomainsTabProps> = ({
                 <span className="text-[11px] font-extrabold text-slate-400">Link Format:</span>
                 {(
                   [
+                    { id: 'direct', label: '⚡ Direct (Recommended)' },
                     { id: 'google_translate_auto', label: '🌐 Translate (sl=auto)' },
                     { id: 'google_translate', label: '🌐 Translate (?u=)' },
-                    { id: 'search_app', label: '🔍 Search.app' },
-                    { id: 'google_url', label: '🔗 Google Redirect' },
+                    { id: 'search_app', label: '🔍 Search.app (Legacy)' },
+                    { id: 'google_url', label: '🔗 Google Redirect (Notice)' },
                     { id: 'auto_mix', label: '🎲 Auto-Mix Rotate' },
-                    { id: 'direct', label: '⚡ Direct' },
                     { id: 'custom', label: '🧩 Custom Prefix' },
                   ] as const
                 ).map((fmt) => (

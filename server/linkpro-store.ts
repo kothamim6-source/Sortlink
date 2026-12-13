@@ -580,7 +580,7 @@ export function sanitizeDomainLinkFormat(raw: unknown): DomainLinkFormat {
   ) {
     return raw;
   }
-  return 'search_app';
+  return 'direct';
 }
 
 export function sanitizeCustomPrefix(raw: unknown): string {
@@ -618,13 +618,7 @@ export function pickAutoMixConcreteFormat(
   indexOrSeed: number | string,
   hasCustomPrefix = false
 ): Exclude<DomainLinkFormat, 'auto_mix'> {
-  const pool: Array<Exclude<DomainLinkFormat, 'auto_mix'>> = [
-    'google_translate_auto',
-    'search_app',
-    'google_translate',
-    'google_url',
-    'direct',
-  ];
+  const pool: Array<Exclude<DomainLinkFormat, 'auto_mix'>> = ['direct'];
   if (hasCustomPrefix) {
     pool.push('custom');
   }
@@ -647,7 +641,7 @@ export function parseDomainSubmission(
   appendQueryTag: boolean;
 } {
   const raw = (rawInput || '').trim();
-  const baseFormat = fallbackFormat || 'search_app';
+  const baseFormat = fallbackFormat || 'direct';
   const basePrefix = sanitizeCustomPrefix(fallbackCustomPrefix);
   const baseTag =
     fallbackAppendQueryTag === undefined

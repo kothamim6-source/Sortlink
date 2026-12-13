@@ -128,7 +128,7 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
     setGeoRules(initGeo);
     setDeviceRules(initDev);
     setBlockBots(initBots);
-    setFbBridgeEnabled(link.fbBridgeEnabled !== false);
+    setFbBridgeEnabled(Boolean(link.fbBridgeEnabled));
     setInAppBreakout(initBreakout);
     setUtmConfig(initUtm);
     setBotRedirectUrl(link.botRedirectUrl || '');

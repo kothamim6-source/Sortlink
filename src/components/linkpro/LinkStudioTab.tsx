@@ -116,7 +116,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
   const [geoRules, setGeoRules] = useState<GeoRedirectRule[]>([]);
   const [deviceRules, setDeviceRules] = useState<DeviceRedirectRules>({});
   const [blockBots, setBlockBots] = useState(true);
-  const [fbBridgeEnabled, setFbBridgeEnabled] = useState(true);
+  const [fbBridgeEnabled, setFbBridgeEnabled] = useState(false);
   const [inAppBreakout, setInAppBreakout] = useState(false);
   const [utmConfig, setUtmConfig] = useState<UtmConfig>(DEFAULT_UTM_CONFIG);
   const [botRedirectUrl, setBotRedirectUrl] = useState('');
@@ -1641,7 +1641,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                               🛡️ FB &amp; Bot Shield{item.botsBlocked ? ` (${item.botsBlocked} blocked)` : ''}
                             </span>
                           )}
-                          {item.blockBots && item.fbBridgeEnabled !== false && (
+                          {item.blockBots && item.fbBridgeEnabled === true && (
                             <span className="bg-emerald-950/60 text-emerald-300 border border-emerald-800/70 px-1.5 py-0.5 rounded-md font-extrabold">
                               🧬 Safe Bridge
                             </span>

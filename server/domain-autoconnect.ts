@@ -37,6 +37,10 @@ function buildCfWorkerSource(originUrl: string): string {
     const target = ${safeOrigin} + url.pathname + url.search;
     const headers = new Headers(request.headers);
     headers.set("X-LinkPro-Host", url.hostname);
+    headers.set("X-Forwarded-Host", url.host);
+    if (!headers.has("Accept")) {
+      headers.set("Accept", "text/html,application/xhtml+xml,application/json,*/*;q=0.8");
+    }
     headers.delete("host");
     return fetch(target, {
       method: request.method,

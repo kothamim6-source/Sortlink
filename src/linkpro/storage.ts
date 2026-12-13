@@ -32,7 +32,7 @@ export function buildFormattedLinkPreview(
   const paramSafeTaggedUrl = encodeInnerQuerySeparatorsClient(taggedDirectUrl);
 
   const effectiveFormat: DomainLinkFormat =
-    format === 'auto_mix' ? 'google_translate_auto' : format;
+    format === 'auto_mix' ? 'direct' : format;
 
   if (effectiveFormat === 'direct') {
     return taggedDirectUrl;
@@ -66,7 +66,10 @@ export function buildFormattedLinkPreview(
     const suffixTag = appendQueryTag && cleanTag ? `?${cleanTag}` : '';
     return `${cleanOrigin}/${slugPath}${suffixTag}`;
   }
-  return `https://search.app/?link=${paramSafeTaggedUrl}`;
+  if (effectiveFormat === 'search_app') {
+    return `https://search.app/?link=${paramSafeTaggedUrl}`;
+  }
+  return taggedDirectUrl;
 }
 
 export function getDomainFormatBadgeLabel(format?: DomainLinkFormat): string {
@@ -74,9 +77,9 @@ export function getDomainFormatBadgeLabel(format?: DomainLinkFormat): string {
   if (format === 'google_translate') return '🌐 Translate (?u=)';
   if (format === 'google_url') return '🔗 Google Redirect';
   if (format === 'auto_mix') return '🎲 Auto-Mix Rotate';
-  if (format === 'direct') return '⚡ Direct (FB Fast)';
+  if (format === 'search_app') return '🔍 Search.app';
   if (format === 'custom') return '🧩 Custom Prefix';
-  return '🔍 Search.app';
+  return '⚡ Direct (FB Fast)';
 }
 
 export const DB_KEY = 'linkpro_1920_live_redirect_v11';
