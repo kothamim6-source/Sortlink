@@ -371,17 +371,41 @@ export const AdminTab: React.FC<AdminTabProps> = ({
           codes?: unknown[];
           customDomains?: unknown[];
         };
+        data?: {
+          users?: unknown[];
+          links?: unknown[];
+          codes?: unknown[];
+          customDomains?: unknown[];
+        };
+        backup?: {
+          users?: unknown[];
+          links?: unknown[];
+          codes?: unknown[];
+          customDomains?: unknown[];
+        };
         mediaFiles?: Record<string, unknown>;
         users?: unknown[];
         links?: unknown[];
         codes?: unknown[];
         customDomains?: unknown[];
       };
-      const root = parsed.database && typeof parsed.database === 'object' ? parsed.database : parsed;
-      if (!Array.isArray(root.users) || !Array.isArray(root.links) || !Array.isArray(root.codes)) {
-        setRestoreErr('Invalid backup file: missing users, links, or codes arrays.');
+      const root =
+        parsed.database && typeof parsed.database === 'object'
+          ? parsed.database
+          : parsed.data && typeof parsed.data === 'object'
+          ? parsed.data
+          : parsed.backup && typeof parsed.backup === 'object'
+          ? parsed.backup
+          : parsed;
+      if (
+        !Array.isArray(root.users) ||
+        (!Array.isArray(root.links) && !Array.isArray(root.customDomains))
+      ) {
+        setRestoreErr('Invalid backup file: missing users and links arrays.');
         return;
       }
+      const linkCount = Array.isArray(root.links) ? root.links.length : 0;
+      const codeCount = Array.isArray(root.codes) ? root.codes.length : 0;
       const domCount = Array.isArray(root.customDomains) ? root.customDomains.length : 0;
       const mediaCount =
         parsed.mediaFiles && typeof parsed.mediaFiles === 'object' && !Array.isArray(parsed.mediaFiles)
@@ -390,7 +414,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
       setPendingRestore({
         fileName: file.name,
         data: parsed,
-        summary: `${root.users.length} Users • ${root.links.length} Links • ${root.codes.length} Codes • ${domCount} Domains • ${mediaCount} Images`,
+        summary: `${root.users.length} Users • ${linkCount} Links • ${codeCount} Codes • ${domCount} Domains • ${mediaCount} Images`,
       });
     } catch {
       setRestoreErr('Could not parse JSON backup file.');
@@ -399,11 +423,14 @@ export const AdminTab: React.FC<AdminTabProps> = ({
 
   const handleConfirmRestore = async () => {
     if (!pendingRestore || restoringDb) return;
+    setRestoreErr('');
     setRestoringDb(true);
     try {
       const ok = await onRestoreBackup(pendingRestore.data);
       if (ok) {
         setPendingRestore(null);
+      } else {
+        setRestoreErr('Backup upload/restore failed. Check the error notice and try again.');
       }
     } finally {
       setRestoringDb(false);

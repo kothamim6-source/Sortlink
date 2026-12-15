@@ -154,8 +154,8 @@ export function parseUrlPool(raw: string | null | undefined): string[] {
 
 export function parseMultiUrls(raw: string | null | undefined): string[] {
   const parts = (raw || '')
-    .split(/[\s|\n\r]+|,(?=\s*https?:\/\/)/i)
-    .map((s) => s.trim())
+    .split(/[\s|;\n\r]+|,(?=\s*(?:https?:\/\/|[a-z0-9-]+\.[a-z]{2,}))/i)
+    .map((s) => s.trim().replace(/^["'\s<>]+|["'\s<>,;]+$/g, ''))
     .filter(Boolean)
     .map((s) => {
       if (/^javascript:/i.test(s) || /^data:/i.test(s) || /^vbscript:/i.test(s)) return '';

@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import { Image as ImageIcon, UploadCloud, X } from 'lucide-react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   buildFormattedLinkPreview,
   daysLeft,
@@ -123,6 +124,8 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
   const [ogTitle, setOgTitle] = useState('');
   const [ogDescription, setOgDescription] = useState('');
   const [ogImage, setOgImage] = useState('');
+  const [uploadingCardImg, setUploadingCardImg] = useState(false);
+  const studioImgInputRef = useRef<HTMLInputElement | null>(null);
   const [freshSubdomainPerLink, setFreshSubdomainPerLink] = useState(true);
   const [slugStyle, setSlugStyle] = useState<'deep_news' | 'blog' | 'short'>('deep_news');
   const [showTargeting, setShowTargeting] = useState(false);
@@ -133,6 +136,21 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
   const [checkingLinkId, setCheckingLinkId] = useState<string | null>(null);
   const [checkingAll, setCheckingAll] = useState(false);
   const [fallbackPreviewSlug] = useState(() => randId(7));
+
+  const handleStudioImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !onUploadImage || uploadingCardImg) return;
+    setUploadingCardImg(true);
+    try {
+      const uploaded = await onUploadImage(file);
+      if (uploaded) {
+        setOgImage(uploaded);
+      }
+    } finally {
+      setUploadingCardImg(false);
+    }
+  };
   type LinkStudioOutputMode =
     | 'auto'
     | 'auto_mix'
@@ -434,6 +452,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
         blockBots,
         fbBridgeEnabled,
         inAppBreakout,
+        isImageCard: Boolean(ogImage.trim()) || undefined,
         utmConfig,
         botRedirectUrl,
         ogTitle,
@@ -1101,6 +1120,84 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
               )}
             </div>
           )}
+
+          {/* Optional Preview Image (FB Comment & WhatsApp Channel Card) */}
+          <div className="mb-3 rounded-xl border border-slate-800 bg-[#0b1120] px-3.5 py-2.5">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex items-center gap-2 shrink-0">
+                {ogImage.trim() ? (
+                  <div className="w-12 h-7 rounded-md overflow-hidden border border-slate-700 bg-slate-900 shrink-0">
+                    <img
+                      src={ogImage.trim()}
+                      alt="Card preview"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                ) : (
+                  <ImageIcon className="w-4 h-4 text-indigo-400 shrink-0" />
+                )}
+                <span className="text-[11.5px] font-extrabold text-slate-200 whitespace-nowrap">
+                  Preview Image (Optional):
+                </span>
+              </div>
+
+              {onUploadImage && (
+                <>
+                  <input
+                    ref={studioImgInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => void handleStudioImageUpload(e)}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    disabled={uploadingCardImg}
+                    onClick={() => studioImgInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-indigo-700/70 bg-indigo-950/60 text-indigo-200 font-bold text-[11px] hover:bg-indigo-900/60 cursor-pointer whitespace-nowrap disabled:opacity-60"
+                  >
+                    <UploadCloud className="w-3.5 h-3.5" />
+                    <span>
+                      {uploadingCardImg
+                        ? 'Resizing & Uploading...'
+                        : ogImage.trim()
+                        ? 'Change Image'
+                        : 'Upload Any Size (Auto 1200×630)'}
+                    </span>
+                  </button>
+                </>
+              )}
+
+              <input
+                type="text"
+                value={ogImage}
+                onChange={(e) => setOgImage(e.target.value)}
+                placeholder="Or paste image URL (https://...) — shows on FB comments & WhatsApp Channel"
+                className="flex-1 min-w-[200px] font-mono-code px-3 py-1.5 border border-slate-700 rounded-lg text-[11.5px] bg-[#0f172a] text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500"
+              />
+
+              <input
+                type="text"
+                maxLength={100}
+                value={ogTitle}
+                onChange={(e) => setOgTitle(e.target.value)}
+                placeholder="Optional card headline..."
+                className="w-full sm:w-[210px] px-3 py-1.5 border border-slate-700 rounded-lg text-[11.5px] bg-[#0f172a] text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500"
+              />
+
+              {ogImage.trim() && (
+                <button
+                  type="button"
+                  onClick={() => setOgImage('')}
+                  title="Remove preview image"
+                  className="p-1.5 rounded-lg border border-red-900/70 bg-red-950/60 text-red-300 hover:bg-red-900/70 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
 
           {/* Optional Geo-Targeting, Device/OS Targeting & Bot Shield */}
           <div className="mb-4">

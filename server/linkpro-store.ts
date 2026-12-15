@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import dns from 'node:dns';
 import fs from 'node:fs';
 import net from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -311,6 +312,22 @@ function resolveAppRoot(): string {
 
 export const appRoot = resolveAppRoot();
 
+function resolveExternalMirrorDir(): string {
+  const custom = process.env.LINKPRO_BACKUP_DIR ? path.resolve(process.env.LINKPRO_BACKUP_DIR) : '';
+  if (custom) return custom;
+  try {
+    const home = os.homedir();
+    if (home) {
+      return path.join(home, '.1920-linkpro-store');
+    }
+  } catch {
+    // ignore homedir errors
+  }
+  return '';
+}
+
+export const externalMirrorDir = resolveExternalMirrorDir();
+
 const dbFilePath = process.env.LINKPRO_DB_PATH
   ? path.resolve(process.env.LINKPRO_DB_PATH)
   : path.join(appRoot, 'data', 'linkpro-db.json');
@@ -321,7 +338,12 @@ export const uploadsDir = process.env.LINKPRO_UPLOADS_DIR
   ? path.join(path.dirname(dbFilePath), 'uploads')
   : path.join(appRoot, 'data', 'uploads');
 
+export const mirrorUploadsDir = externalMirrorDir
+  ? path.join(externalMirrorDir, 'uploads')
+  : '';
+
 const dbBackupFilePath = `${dbFilePath.replace(/\.json$/i, '')}.bak.json`;
+const dbSafeFilePath = `${dbFilePath.replace(/\.json$/i, '')}.safe.json`;
 
 export function todayKey(): string {
   const d = new Date();
@@ -362,13 +384,18 @@ export function hashPassword(password: string): string {
 }
 
 export function verifyPassword(password: string, storedHash: string): boolean {
+  if (typeof password !== 'string' || typeof storedHash !== 'string') return false;
   const parts = storedHash.split(':');
-  if (parts.length !== 2) return false;
-  const [salt, originalHex] = parts;
-  const derived = crypto.scryptSync(password, salt, 64);
-  const original = Buffer.from(originalHex, 'hex');
-  if (derived.length !== original.length) return false;
-  return crypto.timingSafeEqual(derived, original);
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return false;
+  try {
+    const [salt, originalHex] = parts;
+    const derived = crypto.scryptSync(password, salt, 64);
+    const original = Buffer.from(originalHex, 'hex');
+    if (derived.length !== original.length) return false;
+    return crypto.timingSafeEqual(derived, original);
+  } catch {
+    return false;
+  }
 }
 
 export function normalizeUrl(raw: string | null | undefined): string {
@@ -396,7 +423,8 @@ export function parseUrlPool(raw: string | null | undefined): string[] {
 
 export function parseMultiUrls(raw: string | null | undefined): string[] {
   const parts = (raw || '')
-    .split(/[\s|\n\r]+|,(?=\s*https?:\/\/)/i)
+    .split(/[\s|;\n\r]+|,(?=\s*(?:https?:\/\/|[a-z0-9-]+\.[a-z]{2,}))/i)
+    .map((s) => s.trim().replace(/^["'\s<>]+|["'\s<>,;]+$/g, ''))
     .map(normalizeUrl)
     .filter(Boolean);
   return Array.from(new Set(parts));
@@ -438,9 +466,16 @@ export function sanitizeDeviceRules(input: unknown): DeviceRedirectRules {
 export function sanitizeUrlWeights(input: unknown, pool: string[]): Record<string, number> {
   if (!input || typeof input !== 'object' || !pool.length) return {};
   const raw = input as Record<string, unknown>;
+  const normalizedRaw: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    const nk = normalizeUrl(k);
+    if (nk && normalizedRaw[nk] === undefined) {
+      normalizedRaw[nk] = v;
+    }
+  }
   const out: Record<string, number> = {};
   for (const url of pool) {
-    const val = raw[url];
+    const val = raw[url] ?? normalizedRaw[url];
     const num = Number.parseInt(String(val ?? ''), 10);
     if (Number.isFinite(num) && num >= 1 && num <= 1000) {
       out[url] = num;
@@ -990,6 +1025,43 @@ function isPrivateOrBlockedIp(ip: string): boolean {
   return true;
 }
 
+async function validatePublicHttpHost(rawUrl: string): Promise<string | null> {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return 'Malformed URL';
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return 'Unsupported protocol';
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (
+    !host ||
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal')
+  ) {
+    return 'Blocked local host';
+  }
+  if (net.isIP(host)) {
+    if (isPrivateOrBlockedIp(host)) {
+      return 'Blocked private IP';
+    }
+    return null;
+  }
+  try {
+    const lookups = await dns.promises.lookup(host, { all: true });
+    if (!lookups.length || lookups.some((entry) => isPrivateOrBlockedIp(entry.address))) {
+      return 'Blocked or unresolved host';
+    }
+    return null;
+  } catch {
+    return 'DNS / Domain unreachable';
+  }
+}
+
 export async function checkDestinationUrlHealth(
   rawUrl: string,
   timeoutMs = 2500
@@ -1000,48 +1072,11 @@ export async function checkDestinationUrlHealth(
     return { status: 'broken', reason: 'Invalid URL', checkedAt };
   }
 
-  let parsed: URL;
-  try {
-    parsed = new URL(normalized);
-  } catch {
-    return { status: 'broken', reason: 'Malformed URL', checkedAt };
-  }
-
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    return { status: 'broken', reason: 'Unsupported protocol', checkedAt };
-  }
-
-  const host = parsed.hostname.toLowerCase();
-  if (
-    !host ||
-    host === 'localhost' ||
-    host.endsWith('.localhost') ||
-    host.endsWith('.local') ||
-    host.endsWith('.internal')
-  ) {
-    return { status: 'broken', reason: 'Blocked local host', checkedAt };
-  }
-
-  if (net.isIP(host)) {
-    if (isPrivateOrBlockedIp(host)) {
-      return { status: 'broken', reason: 'Blocked private IP', checkedAt };
-    }
-  } else {
-    try {
-      const lookups = await dns.promises.lookup(host, { all: true });
-      if (!lookups.length || lookups.some((entry) => isPrivateOrBlockedIp(entry.address))) {
-        return { status: 'broken', reason: 'Blocked or unresolved host', checkedAt };
-      }
-    } catch {
-      return { status: 'broken', reason: 'DNS / Domain unreachable', checkedAt };
-    }
-  }
-
-  const probe = async (method: 'HEAD' | 'GET') => {
-    const res = await fetch(normalized, {
+  const probe = async (targetUrl: string, method: 'HEAD' | 'GET', hopTimeoutMs: number) => {
+    const res = await fetch(targetUrl, {
       method,
       redirect: 'manual',
-      signal: AbortSignal.timeout(Math.max(400, timeoutMs)),
+      signal: AbortSignal.timeout(Math.max(400, hopTimeoutMs)),
       headers: {
         'User-Agent':
           'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
@@ -1072,79 +1107,143 @@ export async function checkDestinationUrlHealth(
     return { res, bodySnippet };
   };
 
-  try {
-    let { res, bodySnippet } = await probe('HEAD');
-    if (
-      res.status === 405 ||
-      res.status === 501 ||
-      res.status === 403 ||
-      res.status === 400 ||
-      res.status === 406 ||
-      res.status === 429 ||
-      res.status === 503
-    ) {
-      ({ res, bodySnippet } = await probe('GET'));
-    }
+  let currentUrl = normalized;
+  const visited = new Set<string>([currentUrl]);
+  const maxHops = 3;
 
-    if (res.status >= 200 && res.status < 400) {
+  for (let hop = 0; hop <= maxHops; hop++) {
+    const hostErr = await validatePublicHttpHost(currentUrl);
+    if (hostErr) {
       return {
-        status: 'healthy',
-        reason: `HTTP ${res.status}`,
-        statusCode: res.status,
+        status: 'broken',
+        reason: hop > 0 ? `Redirect target: ${hostErr}` : hostErr,
         checkedAt,
       };
     }
 
-    const cfMitigated = (res.headers.get('cf-mitigated') || '').toLowerCase();
-    const serverHeader = (res.headers.get('server') || '').toLowerCase();
-    const hasChallengeMarker =
-      cfMitigated === 'challenge' ||
-      /cloudflare|ddos-guard|sucuri|akamai|imperva/i.test(serverHeader) ||
-      /just a moment|challenge-platform|cf-chl|ddos-guard|imunify360/i.test(bodySnippet);
+    const hopTimeout = hop === 0 ? timeoutMs : Math.min(timeoutMs, 1400);
+    try {
+      let res: globalThis.Response;
+      let bodySnippet = '';
 
-    // Cloudflare/WAF/Bot-Fight protections return 403/401/406/429 (or 503 JS challenge)
-    // to server-side fetch probes even when the page loads 100% normally in real browsers.
-    if (
-      res.status === 403 ||
-      res.status === 401 ||
-      res.status === 406 ||
-      res.status === 429 ||
-      (res.status === 503 && hasChallengeMarker)
-    ) {
+      try {
+        ({ res, bodySnippet } = await probe(currentUrl, 'HEAD', hopTimeout));
+      } catch (headErr) {
+        // Many servers drop/reset HEAD requests while GET works fine; retry with GET unless timed out
+        if (headErr instanceof Error && headErr.name === 'TimeoutError') {
+          throw headErr;
+        }
+        ({ res, bodySnippet } = await probe(currentUrl, 'GET', hopTimeout));
+      }
+
+      if (
+        res.status === 405 ||
+        res.status === 501 ||
+        res.status === 403 ||
+        res.status === 400 ||
+        res.status === 406 ||
+        res.status === 429 ||
+        res.status === 503
+      ) {
+        ({ res, bodySnippet } = await probe(currentUrl, 'GET', hopTimeout));
+      }
+
+      if (res.status >= 300 && res.status < 400) {
+        const loc = (res.headers.get('location') || '').trim();
+        if (loc && hop < maxHops) {
+          try {
+            const nextUrl = new URL(loc, currentUrl).toString();
+            const safeNext = normalizeUrl(nextUrl);
+            if (safeNext && !visited.has(safeNext)) {
+              visited.add(safeNext);
+              currentUrl = safeNext;
+              continue;
+            }
+          } catch {
+            // malformed redirect Location
+          }
+        }
+        return {
+          status: 'healthy',
+          reason: `HTTP ${res.status}`,
+          statusCode: res.status,
+          checkedAt,
+        };
+      }
+
+      if (res.status >= 200 && res.status < 300) {
+        return {
+          status: 'healthy',
+          reason: `HTTP ${res.status}`,
+          statusCode: res.status,
+          checkedAt,
+        };
+      }
+
+      const cfMitigated = (res.headers.get('cf-mitigated') || '').toLowerCase();
+      const serverHeader = (res.headers.get('server') || '').toLowerCase();
+      const hasChallengeMarker =
+        cfMitigated === 'challenge' ||
+        /cloudflare|ddos-guard|sucuri|akamai|imperva/i.test(serverHeader) ||
+        /just a moment|challenge-platform|cf-chl|ddos-guard|imunify360/i.test(bodySnippet);
+
+      // Cloudflare/WAF/Bot-Fight protections return 403/401/406/429 (or 503 JS challenge)
+      // to server-side fetch probes even when the page loads 100% normally in real browsers.
+      if (
+        res.status === 403 ||
+        res.status === 401 ||
+        res.status === 406 ||
+        res.status === 429 ||
+        (res.status === 503 && hasChallengeMarker)
+      ) {
+        return {
+          status: 'healthy',
+          reason: hasChallengeMarker
+            ? `HTTP ${res.status} (WAF / Bot Shield — Live)`
+            : `HTTP ${res.status} (Protected — Live in Browsers)`,
+          statusCode: res.status,
+          checkedAt,
+        };
+      }
+
+      const reasonMap: Record<number, string> = {
+        404: 'HTTP 404 Not Found',
+        410: 'HTTP 410 Removed',
+        451: 'HTTP 451 Unavailable',
+        500: 'HTTP 500 Server Error',
+        502: 'HTTP 502 Bad Gateway',
+        503: 'HTTP 503 Service Unavailable',
+        504: 'HTTP 504 Gateway Timeout',
+        520: 'HTTP 520 Web Server Error',
+        521: 'HTTP 521 Origin Server Down',
+        522: 'HTTP 522 Origin Timeout',
+        523: 'HTTP 523 Origin Unreachable',
+        524: 'HTTP 524 Origin Timeout',
+        525: 'HTTP 525 SSL Handshake Failed',
+        526: 'HTTP 526 Invalid SSL',
+        530: 'HTTP 530 Origin DNS Error',
+      };
+      const baseReason = reasonMap[res.status] || `HTTP ${res.status} Error`;
       return {
-        status: 'healthy',
-        reason: hasChallengeMarker
-          ? `HTTP ${res.status} (WAF / Bot Shield — Live)`
-          : `HTTP ${res.status} (Protected — Live in Browsers)`,
+        status: 'broken',
+        reason: hop > 0 ? `Redirect → ${baseReason}` : baseReason,
         statusCode: res.status,
         checkedAt,
       };
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.name === 'TimeoutError'
+          ? 'Request Timeout'
+          : 'Connection Failed / Offline';
+      return {
+        status: 'broken',
+        reason: hop > 0 ? `Redirect → ${msg}` : msg,
+        checkedAt,
+      };
     }
-
-    const reasonMap: Record<number, string> = {
-      404: 'HTTP 404 Not Found',
-      410: 'HTTP 410 Removed',
-      451: 'HTTP 451 Unavailable',
-      500: 'HTTP 500 Server Error',
-      502: 'HTTP 502 Bad Gateway',
-      503: 'HTTP 503 Service Unavailable',
-      504: 'HTTP 504 Gateway Timeout',
-      521: 'HTTP 521 Origin Server Down',
-      522: 'HTTP 522 Origin Timeout',
-      523: 'HTTP 523 Origin Unreachable',
-    };
-    return {
-      status: 'broken',
-      reason: reasonMap[res.status] || `HTTP ${res.status} Error`,
-      statusCode: res.status,
-      checkedAt,
-    };
-  } catch (err) {
-    const msg = err instanceof Error && err.name === 'TimeoutError'
-      ? 'Request Timeout'
-      : 'Connection Failed / Offline';
-    return { status: 'broken', reason: msg, checkedAt };
   }
+
+  return { status: 'healthy', reason: 'HTTP 3xx Redirect', checkedAt };
 }
 
 export async function checkUrlsHealthBatch(
@@ -1310,13 +1409,227 @@ function normalizeDatabaseObject(
       ? rawAuto.provider
       : 'none';
 
+  const now = Date.now();
+  const rawUsers = Array.isArray(parsed.users) ? parsed.users : fallback.users;
+  const seenEmails = new Set<string>();
+  const cleanUsers: ServerUser[] = [];
+  for (let i = 0; i < rawUsers.length; i++) {
+    const u = rawUsers[i];
+    if (!u || typeof u.email !== 'string') continue;
+    const cleanEmail = u.email.trim().toLowerCase().slice(0, 120);
+    if (!cleanEmail || seenEmails.has(cleanEmail)) continue;
+    seenEmails.add(cleanEmail);
+    const isAdminUser = u.role === 'admin' || cleanEmail === 'admin';
+    const rawHash = typeof u.passwordHash === 'string' ? u.passwordHash.trim() : '';
+    const validHash = rawHash.includes(':') && rawHash.split(':')[1]?.length > 0
+      ? rawHash
+      : hashPassword(
+          isAdminUser ? process.env.LINKPRO_ADMIN_PASSWORD || 'lol123' : randToken()
+        );
+    const cleanTeamOwner =
+      typeof u.teamOwnerEmail === 'string' && u.teamOwnerEmail.trim()
+        ? u.teamOwnerEmail.trim().toLowerCase().slice(0, 120)
+        : undefined;
+    cleanUsers.push({
+      ...u,
+      id:
+        typeof u.id === 'string' && u.id.trim()
+          ? u.id.trim()
+          : `usr_${now}_${i}_${randId(4)}`,
+      email: isAdminUser ? 'admin' : cleanEmail,
+      passwordHash: validHash,
+      name:
+        typeof u.name === 'string' && u.name.trim()
+          ? u.name.trim().slice(0, 80)
+          : cleanEmail.split('@')[0] || cleanEmail,
+      role: isAdminUser ? 'admin' : 'user',
+      planName:
+        typeof u.planName === 'string' && u.planName.trim()
+          ? u.planName.trim()
+          : isAdminUser
+          ? 'VIP Lifetime Admin'
+          : 'No Active Subscription',
+      planExpiresAt: Number.isFinite(Number(u.planExpiresAt)) ? Number(u.planExpiresAt) : 0,
+      createdAt:
+        Number.isFinite(Number(u.createdAt)) && Number(u.createdAt) > 0
+          ? Number(u.createdAt)
+          : now,
+      isBanned: isAdminUser ? false : Boolean(u.isBanned),
+      sessionToken:
+        typeof u.sessionToken === 'string' && u.sessionToken.trim()
+          ? u.sessionToken.trim()
+          : null,
+      rotateEnabled: u.rotateEnabled !== false,
+      ...(cleanTeamOwner ? { teamOwnerEmail: cleanTeamOwner } : {}),
+    });
+  }
+
+  const rawDomains = Array.isArray(parsed.customDomains)
+    ? parsed.customDomains
+    : fallback.customDomains;
+  const seenDomains = new Set<string>();
+  const cleanDomains: ServerCustomDomain[] = [];
+  for (let i = 0; i < rawDomains.length; i++) {
+    const d = rawDomains[i];
+    if (!d || typeof d.domain !== 'string') continue;
+    const cleanDomain =
+      normalizeCustomDomain(d.domain) || d.domain.trim().toLowerCase().replace(/^https?:\/\//i, '').split(/[/?#:]/)[0];
+    if (!cleanDomain || seenDomains.has(cleanDomain)) continue;
+    seenDomains.add(cleanDomain);
+    const wsOwner =
+      typeof d.workspaceOwner === 'string' && d.workspaceOwner.trim()
+        ? d.workspaceOwner.trim().toLowerCase()
+        : d.isGlobal
+        ? '__global__'
+        : 'admin';
+    cleanDomains.push({
+      ...d,
+      id:
+        typeof d.id === 'string' && d.id.trim()
+          ? d.id.trim()
+          : `dom_${now}_${i}_${randId(4)}`,
+      domain: cleanDomain,
+      workspaceOwner: wsOwner,
+      addedByEmail:
+        typeof d.addedByEmail === 'string' && d.addedByEmail.trim()
+          ? d.addedByEmail.trim().toLowerCase()
+          : 'admin',
+      addedByName:
+        typeof d.addedByName === 'string' && d.addedByName.trim()
+          ? d.addedByName.trim()
+          : 'Admin',
+      isDefault: Boolean(d.isDefault),
+      isGlobal: Boolean(d.isGlobal || wsOwner === '__global__'),
+      previousSubdomains: Array.isArray(d.previousSubdomains)
+        ? d.previousSubdomains.map((s) => String(s || '').trim().toLowerCase()).filter(Boolean)
+        : [],
+      dnsStatus:
+        d.dnsStatus === 'verified' || d.dnsStatus === 'error' ? d.dnsStatus : 'pending',
+      dnsDetail: typeof d.dnsDetail === 'string' ? d.dnsDetail : '',
+      createdAt:
+        Number.isFinite(Number(d.createdAt)) && Number(d.createdAt) > 0
+          ? Number(d.createdAt)
+          : now,
+    });
+  }
+
+  const rawLinks = Array.isArray(parsed.links) ? parsed.links : fallback.links;
+  const seenLinkIds = new Set<string>();
+  const cleanLinks: ServerLink[] = [];
+  for (let i = 0; i < rawLinks.length; i++) {
+    const l = rawLinks[i];
+    if (!l || typeof l.shortKey !== 'string') continue;
+    const cleanSlug = l.shortKey.trim().replace(/^\/+|\/+$/g, '');
+    if (!cleanSlug) continue;
+
+    let linkId =
+      typeof l.id === 'string' && l.id.trim()
+        ? l.id.trim()
+        : `lnk_${now}_${i}_${randId(4)}`;
+    if (seenLinkIds.has(linkId)) {
+      linkId = `lnk_${now}_${i}_${randId(4)}`;
+    }
+    seenLinkIds.add(linkId);
+
+    const rawPool = Array.isArray(l.urlPool)
+      ? l.urlPool.map((u) => normalizeUrl(String(u || ''))).filter(Boolean)
+      : [];
+    const fallbackDestPool =
+      typeof l.destinationUrl === 'string' ? parseMultiUrls(l.destinationUrl) : [];
+    const mergedPool = Array.from(new Set(rawPool.length > 0 ? rawPool : fallbackDestPool));
+    const normalizedDest =
+      (typeof l.destinationUrl === 'string' ? normalizeUrl(l.destinationUrl) : '') ||
+      mergedPool[0] ||
+      '';
+    if (!mergedPool.length && !normalizedDest) continue;
+    const finalPool = mergedPool.length > 0 ? mergedPool : [normalizedDest];
+
+    const cleanUserEmail =
+      typeof l.userEmail === 'string' && l.userEmail.trim()
+        ? l.userEmail.trim().toLowerCase()
+        : 'admin';
+    const cleanWorkspaceOwner =
+      typeof l.workspaceOwner === 'string' && l.workspaceOwner.trim()
+        ? l.workspaceOwner.trim().toLowerCase()
+        : undefined;
+    const cleanOgImage = sanitizeOgImageInput(l.ogImage);
+    const cleanCustomDomain =
+      typeof l.customDomain === 'string' && l.customDomain.trim()
+        ? normalizeCustomDomain(l.customDomain)
+        : '';
+    const cleanGeoRules = sanitizeGeoRules(l.geoRules);
+    const cleanDeviceRules = sanitizeDeviceRules(l.deviceRules);
+    const cleanUtm = sanitizeUtmConfig(l.utmConfig);
+    const cleanWeights = sanitizeUrlWeights(l.urlWeights, finalPool);
+    const cleanBotRedirect =
+      typeof l.botRedirectUrl === 'string' ? normalizeUrl(l.botRedirectUrl) : '';
+
+    cleanLinks.push({
+      ...l,
+      id: linkId,
+      userEmail: cleanUserEmail,
+      userName:
+        typeof l.userName === 'string' && l.userName.trim()
+          ? l.userName.trim()
+          : cleanUserEmail.split('@')[0] || cleanUserEmail,
+      ...(cleanWorkspaceOwner ? { workspaceOwner: cleanWorkspaceOwner } : {}),
+      customDomain: cleanCustomDomain,
+      shortKey: cleanSlug,
+      queryTag:
+        typeof l.queryTag === 'string' && l.queryTag.trim()
+          ? l.queryTag.trim()
+          : deriveDeterministicTag(`${linkId}:${cleanSlug}`),
+      routeMode: l.routeMode === 'live_redirect_tag' ? 'live_redirect_tag' : 'live_redirect',
+      urlPool: finalPool,
+      urlWeights: cleanWeights,
+      urlClickStats:
+        l.urlClickStats && typeof l.urlClickStats === 'object' ? l.urlClickStats : {},
+      rotateItem: l.rotateItem !== false,
+      destinationUrl: normalizedDest || finalPool[0],
+      campaignTag:
+        typeof l.campaignTag === 'string' && l.campaignTag.trim()
+          ? l.campaignTag.trim().slice(0, 40)
+          : 'general',
+      note: typeof l.note === 'string' ? l.note.slice(0, 160) : '',
+      status: typeof l.status === 'string' && l.status.trim() ? l.status : 'ACTIVE',
+      clicks: Math.max(0, Number(l.clicks) || 0),
+      todayClicks: Math.max(0, Number(l.todayClicks) || 0),
+      userTodayDate: typeof l.userTodayDate === 'string' ? l.userTodayDate : todayKey(),
+      adminClicks: Math.max(0, Number(l.adminClicks) || 0),
+      adminTodayShows: Math.max(0, Number(l.adminTodayShows) || 0),
+      adminTodayDate: typeof l.adminTodayDate === 'string' ? l.adminTodayDate : todayKey(),
+      cycleCounter: Math.max(0, Number(l.cycleCounter) || 0),
+      lastCountry: typeof l.lastCountry === 'string' ? l.lastCountry : null,
+      geoRules: cleanGeoRules,
+      deviceRules: cleanDeviceRules,
+      blockBots: l.blockBots !== false,
+      fbBridgeEnabled: Boolean(l.fbBridgeEnabled),
+      inAppBreakout: Boolean(l.inAppBreakout),
+      isImageCard: Boolean(l.isImageCard) || Boolean(cleanOgImage),
+      ...(cleanUtm ? { utmConfig: cleanUtm } : {}),
+      botRedirectUrl: cleanBotRedirect,
+      ogTitle: typeof l.ogTitle === 'string' ? l.ogTitle.trim().slice(0, 100) : '',
+      ogDescription:
+        typeof l.ogDescription === 'string' ? l.ogDescription.trim().slice(0, 220) : '',
+      ogImage: cleanOgImage,
+      botsBlocked: Math.max(0, Number(l.botsBlocked) || 0),
+      brokenUrls: Array.isArray(l.brokenUrls)
+        ? l.brokenUrls.map((u) => String(u || '').trim()).filter(Boolean)
+        : [],
+      createdAt:
+        Number.isFinite(Number(l.createdAt)) && Number(l.createdAt) > 0
+          ? Number(l.createdAt)
+          : now,
+    });
+  }
+
   const normalized: LinkProDatabase = {
-    users: Array.isArray(parsed.users) ? parsed.users.filter((u) => u && typeof u.email === 'string') : fallback.users,
-    links: Array.isArray(parsed.links) ? parsed.links.filter((l) => l && typeof l.shortKey === 'string') : fallback.links,
-    codes: Array.isArray(parsed.codes) ? parsed.codes.filter((c) => c && typeof c.code === 'string') : fallback.codes,
-    customDomains: Array.isArray(parsed.customDomains)
-      ? parsed.customDomains.filter((d) => d && typeof d.domain === 'string')
-      : fallback.customDomains,
+    users: cleanUsers,
+    links: cleanLinks,
+    codes: Array.isArray(parsed.codes)
+      ? parsed.codes.filter((c) => c && typeof c.code === 'string')
+      : fallback.codes,
+    customDomains: cleanDomains,
     adConfig: {
       enabled: rawAdConfig.enabled !== false,
       adUrls: safeUrls,
@@ -1578,12 +1891,68 @@ function createInitialDb(): LinkProDatabase {
 let dbRecoveredFromBackup = false;
 let dbLoadHadCorruptFile = false;
 
+function scoreDatabaseRichness(d: LinkProDatabase | null | undefined): number {
+  if (!d) return -1;
+  const extraUsers = Array.isArray(d.users)
+    ? d.users.filter((u) => u && u.email !== 'admin' && u.role !== 'admin').length
+    : 0;
+  const domainsCount = Array.isArray(d.customDomains) ? d.customDomains.length : 0;
+  const linksCount = Array.isArray(d.links) ? d.links.length : 0;
+  const codesCount = Array.isArray(d.codes) ? d.codes.length : 0;
+  return extraUsers * 1000 + domainsCount * 1000 + linksCount * 100 + codesCount * 5;
+}
+
 function readAndNormalizeDbFile(filePath: string, fallback: LinkProDatabase): LinkProDatabase | null {
   if (!fs.existsSync(filePath)) return null;
   const raw = fs.readFileSync(filePath, 'utf-8').trim();
   if (!raw) return null;
   const parsed = JSON.parse(raw) as Partial<LinkProDatabase>;
   return normalizeDatabaseObject(parsed, fallback);
+}
+
+function collectCandidateDbPaths(): string[] {
+  const paths: string[] = [dbFilePath, dbBackupFilePath, dbSafeFilePath];
+  if (externalMirrorDir) {
+    paths.push(
+      path.join(externalMirrorDir, 'linkpro-db.json'),
+      path.join(externalMirrorDir, 'linkpro-db.bak.json'),
+      path.join(externalMirrorDir, 'linkpro-db.safe.json')
+    );
+  }
+  let thisDir = '';
+  try {
+    thisDir = path.dirname(fileURLToPath(import.meta.url));
+  } catch {
+    thisDir = '';
+  }
+  const extraRoots = [process.cwd(), thisDir, thisDir ? path.dirname(thisDir) : ''].filter(Boolean);
+  for (const root of extraRoots) {
+    paths.push(
+      path.join(root, 'data', 'linkpro-db.json'),
+      path.join(root, 'data', 'linkpro-db.bak.json'),
+      path.join(root, 'data', 'linkpro-db.safe.json')
+    );
+  }
+  const unique: string[] = [];
+  const seen = new Set<string>();
+  for (const p of paths) {
+    const resolved = path.resolve(p);
+    if (!seen.has(resolved)) {
+      seen.add(resolved);
+      unique.push(resolved);
+    }
+  }
+  return unique;
+}
+
+function writeFileAtomicSafe(filePath: string, serialized: string): void {
+  const dir = path.dirname(filePath);
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
+  const tmp = `${filePath}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, serialized, 'utf-8');
+  fs.renameSync(tmp, filePath);
 }
 
 function loadDatabase(): LinkProDatabase {
@@ -1593,11 +1962,9 @@ function loadDatabase(): LinkProDatabase {
     fs.mkdirSync(dir, { recursive: true });
   }
 
+  let primaryLoaded: LinkProDatabase | null = null;
   try {
-    const loaded = readAndNormalizeDbFile(dbFilePath, fallback);
-    if (loaded) {
-      return loaded;
-    }
+    primaryLoaded = readAndNormalizeDbFile(dbFilePath, fallback);
   } catch (err) {
     dbLoadHadCorruptFile = true;
     console.error('Primary LinkPro DB unreadable, attempting backup restore:', err);
@@ -1611,22 +1978,40 @@ function loadDatabase(): LinkProDatabase {
     }
   }
 
-  try {
-    const restored = readAndNormalizeDbFile(dbBackupFilePath, fallback);
-    if (restored) {
+  const primaryScore = scoreDatabaseRichness(primaryLoaded);
+  let bestDb: LinkProDatabase | null = primaryLoaded;
+  let bestScore = primaryScore;
+  let bestPath = primaryLoaded ? path.resolve(dbFilePath) : '';
+
+  const candidates = collectCandidateDbPaths();
+  for (const candPath of candidates) {
+    if (candPath === path.resolve(dbFilePath)) continue;
+    try {
+      const cand = readAndNormalizeDbFile(candPath, fallback);
+      if (!cand) continue;
+      const candScore = scoreDatabaseRichness(cand);
+      // Recover from backup/mirror if primary failed OR if primary was reset empty while backup still holds users/domains/links
+      if (!bestDb || (bestScore <= 15 && candScore > bestScore)) {
+        bestDb = cand;
+        bestScore = candScore;
+        bestPath = candPath;
+      }
+    } catch {
+      // ignore unreadable secondary candidate
+    }
+  }
+
+  if (bestDb) {
+    if (bestPath !== path.resolve(dbFilePath)) {
       dbRecoveredFromBackup = true;
-      console.warn('Restored LinkPro DB cleanly from rolling backup:', dbBackupFilePath);
+      console.warn('Restored LinkPro DB cleanly from persistent backup:', bestPath);
       try {
-        const tmp = `${dbFilePath}.tmp`;
-        fs.writeFileSync(tmp, JSON.stringify(restored, null, 2), 'utf-8');
-        fs.renameSync(tmp, dbFilePath);
+        writeFileAtomicSafe(dbFilePath, JSON.stringify(bestDb, null, 2));
       } catch {
         // ignore write error during boot
       }
-      return restored;
     }
-  } catch (bakErr) {
-    console.error('Backup LinkPro DB unreadable:', bakErr);
+    return bestDb;
   }
 
   if (!dbLoadHadCorruptFile && !fs.existsSync(dbFilePath)) {
@@ -1642,14 +2027,43 @@ const SAFE_BACKUP_MEDIA_RE = /^[a-zA-Z0-9._-]{4,140}\.(?:png|jpe?g|webp|gif)$/i;
 export function collectBackupMediaFiles(): Record<string, string> {
   const out: Record<string, string> = {};
   const dirs = Array.from(
-    new Set([
-      uploadsDir,
-      path.join(appRoot, 'data', 'uploads'),
-      path.join(process.cwd(), 'data', 'uploads'),
-    ])
+    new Set(
+      [
+        uploadsDir,
+        mirrorUploadsDir,
+        path.join(appRoot, 'data', 'uploads'),
+        path.join(process.cwd(), 'data', 'uploads'),
+      ].filter(Boolean)
+    )
   );
   let totalBytes = 0;
-  const maxTotalBytes = 42 * 1024 * 1024;
+  const maxTotalBytes = 56 * 1024 * 1024;
+  const tryAddMediaFile = (fileName: string, dir: string) => {
+    if (out[fileName] || !SAFE_BACKUP_MEDIA_RE.test(fileName)) return;
+    const fullPath = path.join(dir, fileName);
+    if (!fs.existsSync(fullPath)) return;
+    try {
+      const st = fs.statSync(fullPath);
+      if (!st.isFile() || st.size <= 0 || st.size > 6 * 1024 * 1024) return;
+      if (totalBytes + st.size > maxTotalBytes) return;
+      out[fileName] = fs.readFileSync(fullPath).toString('base64');
+      totalBytes += st.size;
+    } catch {
+      // skip unreadable media file
+    }
+  };
+
+  // Prioritize images actively used by generated links so Image Cards never lose thumbnails
+  for (const link of db.links || []) {
+    const img = typeof link.ogImage === 'string' ? link.ogImage.trim() : '';
+    if (!/^\/media\/([a-zA-Z0-9._-]{4,140})$/.test(img)) continue;
+    const fileName = img.replace(/^\/media\//, '');
+    for (const dir of dirs) {
+      if (out[fileName]) break;
+      tryAddMediaFile(fileName, dir);
+    }
+  }
+
   for (const dir of dirs) {
     if (!fs.existsSync(dir)) continue;
     let entries: string[] = [];
@@ -1659,17 +2073,7 @@ export function collectBackupMediaFiles(): Record<string, string> {
       continue;
     }
     for (const fileName of entries) {
-      if (out[fileName] || !SAFE_BACKUP_MEDIA_RE.test(fileName)) continue;
-      const fullPath = path.join(dir, fileName);
-      try {
-        const st = fs.statSync(fullPath);
-        if (!st.isFile() || st.size <= 0 || st.size > 6 * 1024 * 1024) continue;
-        if (totalBytes + st.size > maxTotalBytes) continue;
-        out[fileName] = fs.readFileSync(fullPath).toString('base64');
-        totalBytes += st.size;
-      } catch {
-        // skip unreadable media file
-      }
+      tryAddMediaFile(fileName, dir);
     }
   }
   return out;
@@ -1695,25 +2099,40 @@ export function replaceDatabase(
   }
   const obj = candidate as {
     database?: unknown;
+    data?: unknown;
+    backup?: unknown;
     mediaFiles?: unknown;
   } & Partial<LinkProDatabase>;
   const root =
     obj.database && typeof obj.database === 'object'
       ? (obj.database as Partial<LinkProDatabase>)
+      : obj.data && typeof obj.data === 'object'
+      ? (obj.data as Partial<LinkProDatabase>)
+      : obj.backup && typeof obj.backup === 'object'
+      ? (obj.backup as Partial<LinkProDatabase>)
       : obj;
 
-  if (!Array.isArray(root.users) || !Array.isArray(root.links) || !Array.isArray(root.codes)) {
+  if (!Array.isArray(root.users) || (!Array.isArray(root.links) && !Array.isArray(root.customDomains))) {
     return {
       ok: false,
-      error: 'Backup JSON must include users, links, and codes arrays.',
+      error: 'Backup JSON must include users and links (or customDomains) arrays.',
     };
   }
 
+  const normalizedInput: Partial<LinkProDatabase> = {
+    ...root,
+    links: Array.isArray(root.links) ? root.links : [],
+    codes: Array.isArray(root.codes) ? root.codes : [],
+    customDomains: Array.isArray(root.customDomains) ? root.customDomains : [],
+  };
+
   const fallback = createInitialDb();
-  const nextDb = normalizeDatabaseObject(root, fallback);
+  const nextDb = normalizeDatabaseObject(normalizedInput, fallback);
 
   // Preserve the currently logged-in admin session token so restoring doesn't kick admin out
-  const restoredAdmin = nextDb.users.find((u) => u.role === 'admin' || u.email === 'admin');
+  const restoredAdmin =
+    nextDb.users.find((u) => currentAdminToken && u.sessionToken === currentAdminToken) ||
+    nextDb.users.find((u) => u.role === 'admin' || u.email === 'admin');
   if (restoredAdmin && currentAdminToken) {
     restoredAdmin.sessionToken = currentAdminToken;
   }
@@ -1748,6 +2167,16 @@ export function replaceDatabase(
         const buf = Buffer.from(strippedB64, 'base64');
         if (!buf.length || buf.length > 6 * 1024 * 1024) continue;
         fs.writeFileSync(path.join(uploadsDir, cleanName), buf);
+        if (mirrorUploadsDir) {
+          try {
+            if (!fs.existsSync(mirrorUploadsDir)) {
+              fs.mkdirSync(mirrorUploadsDir, { recursive: true });
+            }
+            fs.writeFileSync(path.join(mirrorUploadsDir, cleanName), buf);
+          } catch {
+            // ignore external mirror write error
+          }
+        }
         restoredMediaCount += 1;
       }
     } catch (mediaErr) {
@@ -1755,7 +2184,7 @@ export function replaceDatabase(
     }
   }
 
-  saveDatabase(db);
+  saveDatabase(db, { allowShrinkBackup: true });
   return {
     ok: true,
     counts: {
@@ -1778,28 +2207,32 @@ export function pushHitLog(entry: ServerHitLog): void {
   }
 }
 
-export function saveDatabase(targetDb: LinkProDatabase = db): void {
+export function saveDatabase(
+  targetDb: LinkProDatabase = db,
+  options?: { allowShrinkBackup?: boolean }
+): void {
   try {
-    const dir = path.dirname(dbFilePath);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
     const serialized = JSON.stringify(targetDb, null, 2);
-    const tmp = `${dbFilePath}.tmp`;
-    fs.writeFileSync(tmp, serialized, 'utf-8');
-    fs.renameSync(tmp, dbFilePath);
+    writeFileAtomicSafe(dbFilePath, serialized);
 
-    // Keep rolling backup whenever DB has meaningful state so restarts never wipe domains/links
     const hasMeaningfulState =
       (Array.isArray(targetDb.customDomains) && targetDb.customDomains.length > 0) ||
       (Array.isArray(targetDb.links) && targetDb.links.length > 0) ||
-      (Array.isArray(targetDb.users) && targetDb.users.length > 1) ||
-      !dbLoadHadCorruptFile ||
-      dbRecoveredFromBackup;
-    if (hasMeaningfulState) {
-      const bakTmp = `${dbBackupFilePath}.tmp`;
-      fs.writeFileSync(bakTmp, serialized, 'utf-8');
-      fs.renameSync(bakTmp, dbBackupFilePath);
+      (Array.isArray(targetDb.users) && targetDb.users.length > 1);
+
+    // Never overwrite existing backups/mirrors with an empty initial DB unless explicitly requested
+    if (hasMeaningfulState || options?.allowShrinkBackup) {
+      writeFileAtomicSafe(dbBackupFilePath, serialized);
+      writeFileAtomicSafe(dbSafeFilePath, serialized);
+      if (externalMirrorDir) {
+        try {
+          writeFileAtomicSafe(path.join(externalMirrorDir, 'linkpro-db.json'), serialized);
+          writeFileAtomicSafe(path.join(externalMirrorDir, 'linkpro-db.bak.json'), serialized);
+          writeFileAtomicSafe(path.join(externalMirrorDir, 'linkpro-db.safe.json'), serialized);
+        } catch {
+          // ignore if external home mirror directory is non-writable
+        }
+      }
     }
   } catch (err) {
     console.error('Failed to save LinkPro DB:', err);

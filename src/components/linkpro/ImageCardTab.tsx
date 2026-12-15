@@ -462,7 +462,7 @@ export const ImageCardTab: React.FC<ImageCardTabProps> = ({
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="image/png,image/jpeg,image/webp,image/gif"
+                accept="image/*"
                 onChange={(e) => {
                   const f = e.target.files?.[0];
                   e.target.value = '';
@@ -509,7 +509,7 @@ export const ImageCardTab: React.FC<ImageCardTabProps> = ({
                       Upload a picture or tap to browse
                     </div>
                     <div className="text-[11.5px] text-slate-400 mt-0.5">
-                      PNG, JPG, WebP or GIF (max 5 MB · 1200×630 recommended)
+                      Any size or format (auto-resized to 1200×630 for FB &amp; WhatsApp Channel)
                     </div>
                   </div>
                 </div>

@@ -27,6 +27,7 @@ import {
   isPlatformSubdomainHost,
   isoDateKey,
   matchesCustomDomainRecord,
+  mirrorUploadsDir,
   normalizeCustomDomain,
   normalizeUrl,
   parseDomainSubmission,
@@ -205,8 +206,8 @@ function extractAuthFailure(
   return {
     ok: false,
     status: 401,
-    code: 'TOKEN_REVOKED',
-    error: 'Session expired or revoked. Please sign in again.',
+    code: 'SESSION_EXPIRED',
+    error: 'Session expired. Please sign in again.',
   };
 }
 
@@ -448,10 +449,13 @@ function isSocialPreviewCrawler(req: Request): boolean {
   const ua = typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'].trim() : '';
   if (!ua) return false;
   if (
-    /facebookexternalhit|facebookcatalog|facebot|meta-externalagent|meta-externalfetcher|twitterbot|linkedinbot|telegrambot|discordbot|slackbot|pinterest|embedly|quora link preview|vkshare|skypeuripreview|applebot|redditbot/i.test(
+    /facebookexternalhit|facebookcatalog|facebookbot|facebot|meta-externalagent|meta-externalfetcher|meta-webindexer|twitterbot|linkedinbot|telegrambot|discordbot|slackbot|pinterest|embedly|quora link preview|vkshare|skypeuripreview|applebot|redditbot/i.test(
       ua
     )
   ) {
+    return true;
+  }
+  if (/^whatsapp\b|whatsapp\//i.test(ua)) {
     return true;
   }
   if (/whatsapp/i.test(ua) && !/chrome\/|safari\/|firefox\/|edg\/|fban\/|fb_iab/i.test(ua)) {
@@ -739,6 +743,20 @@ async function refreshLinkPoolHealthBackground(linkId: string): Promise<void> {
     latest.urlHealth = mergedHealth;
     latest.brokenUrls = nextBroken;
     latest.lastHealthCheckAt = Date.now();
+    const poolUrls =
+      Array.isArray(latest.urlPool) && latest.urlPool.length > 0
+        ? latest.urlPool
+        : [latest.destinationUrl];
+    const firstHealthy = poolUrls.find((u) => mergedHealth[u]?.status !== 'broken');
+    if (firstHealthy && nextBroken.includes(latest.destinationUrl)) {
+      latest.destinationUrl = resolveMainHitUrl(
+        [firstHealthy],
+        latest.routeMode || 'live_redirect',
+        latest.shortKey,
+        latest.clicks || 0,
+        false
+      );
+    }
     saveDatabase();
   } catch (err) {
     console.warn('Background link health sweep error:', err);
@@ -838,6 +856,18 @@ async function runFullHealthSweep(force = false): Promise<{
       l.urlHealth = mergedHealth;
       l.brokenUrls = nextBroken;
       l.lastHealthCheckAt = now;
+      const poolUrls =
+        Array.isArray(l.urlPool) && l.urlPool.length > 0 ? l.urlPool : [l.destinationUrl];
+      const firstHealthy = poolUrls.find((u) => mergedHealth[u]?.status !== 'broken');
+      if (firstHealthy && nextBroken.includes(l.destinationUrl)) {
+        l.destinationUrl = resolveMainHitUrl(
+          [firstHealthy],
+          l.routeMode || 'live_redirect',
+          l.shortKey,
+          l.clicks || 0,
+          false
+        );
+      }
       totalBrokenInstances += nextBroken.length;
     }
 
@@ -1104,36 +1134,49 @@ async function recordLinkHit(link: ServerLink, req: Request) {
       ? link.urlPool
       : [link.destinationUrl];
   const hasMultipleBackups = pool.length > 1;
-  let liveProbesUsed = 0;
+  const BROKEN_RECHECK_MS = 120_000;
+  const HEALTHY_FRESH_MS = 30_000;
+
+  const isRecentlyBroken = (candidate: string): boolean => {
+    const cached = healthMap[candidate];
+    if (cached) {
+      if (cached.status === 'broken') {
+        return now - (cached.checkedAt || 0) < BROKEN_RECHECK_MS;
+      }
+      return false;
+    }
+    return brokenSet.has(candidate);
+  };
+
+  const probeCandidateLive = async (candidate: string, timeoutMs = 1250): Promise<boolean> => {
+    const liveStatus = await checkDestinationUrlHealth(candidate, timeoutMs);
+    healthMap[candidate] = liveStatus;
+    link.lastHealthCheckAt = Date.now();
+    if (liveStatus.status === 'broken') {
+      brokenSet.add(candidate);
+      if (!skippedBroken.includes(candidate)) skippedBroken.push(candidate);
+      return false;
+    }
+    brokenSet.delete(candidate);
+    return true;
+  };
 
   const checkSingleCandidate = async (
     candidate: string,
     allowLiveProbe: boolean
   ): Promise<boolean> => {
-    const cached = healthMap[candidate];
-    if (
-      (cached && cached.status === 'broken') ||
-      (brokenSet.has(candidate) && (!cached || cached.status === 'broken'))
-    ) {
+    if (isRecentlyBroken(candidate)) {
       brokenSet.add(candidate);
       if (!skippedBroken.includes(candidate)) skippedBroken.push(candidate);
       return false;
     }
 
+    const cached = healthMap[candidate];
     if (
       allowLiveProbe &&
-      liveProbesUsed < 5 &&
-      (!cached || now - (cached.checkedAt || 0) >= 45_000)
+      (!cached || cached.status === 'broken' || now - (cached.checkedAt || 0) >= HEALTHY_FRESH_MS)
     ) {
-      liveProbesUsed += 1;
-      const liveStatus = await checkDestinationUrlHealth(candidate, 1200);
-      healthMap[candidate] = liveStatus;
-      link.lastHealthCheckAt = Date.now();
-      if (liveStatus.status === 'broken') {
-        brokenSet.add(candidate);
-        if (!skippedBroken.includes(candidate)) skippedBroken.push(candidate);
-        return false;
-      }
+      return probeCandidateLive(candidate, 1250);
     }
     return true;
   };
@@ -1190,18 +1233,66 @@ async function recordLinkHit(link: ServerLink, req: Request) {
     } else {
       ordered = Array.from({ length: pool.length }, (_, k) => pool[(startIdx + k) % pool.length]);
     }
-    const deferredBrokenCandidates: string[] = [];
 
+    const nonBrokenCandidates: string[] = [];
+    const recentBrokenCandidates: string[] = [];
     for (const candidate of ordered) {
-      if (await checkSingleCandidate(candidate, hasMultipleBackups)) {
-        chosenBaseUrl = candidate;
-        break;
+      if (isRecentlyBroken(candidate)) {
+        brokenSet.add(candidate);
+        if (!skippedBroken.includes(candidate)) skippedBroken.push(candidate);
+        recentBrokenCandidates.push(candidate);
+      } else {
+        nonBrokenCandidates.push(candidate);
       }
-      deferredBrokenCandidates.push(candidate);
     }
 
-    if (!chosenBaseUrl && deferredBrokenCandidates.length > 0) {
-      chosenBaseUrl = deferredBrokenCandidates[0];
+    // Fast path: test primary non-broken candidate first
+    if (nonBrokenCandidates.length > 0) {
+      const first = nonBrokenCandidates[0];
+      if (await checkSingleCandidate(first, hasMultipleBackups)) {
+        chosenBaseUrl = first;
+      }
+    }
+
+    // Failover path: probe remaining candidates in parallel batches of 10 so even large dead pools
+    // immediately fail over to the next working URL without ever stopping early
+    if (!chosenBaseUrl && nonBrokenCandidates.length > 1) {
+      const rest = nonBrokenCandidates.slice(1);
+      const batchSize = 10;
+      for (let i = 0; i < rest.length; i += batchSize) {
+        const slice = rest.slice(i, i + batchSize);
+        const batchResults = await Promise.all(
+          slice.map(async (candidate) => ({
+            candidate,
+            ok: await checkSingleCandidate(candidate, hasMultipleBackups),
+          }))
+        );
+        const firstOk = batchResults.find((r) => r.ok);
+        if (firstOk) {
+          chosenBaseUrl = firstOk.candidate;
+          break;
+        }
+      }
+    }
+
+    // Recovery fallback: if all candidates appeared broken, re-probe broken pool in parallel
+    // in case a temporarily down URL came back online
+    if (!chosenBaseUrl && recentBrokenCandidates.length > 0) {
+      const batchSize = 10;
+      for (let i = 0; i < recentBrokenCandidates.length; i += batchSize) {
+        const slice = recentBrokenCandidates.slice(i, i + batchSize);
+        const recoveryResults = await Promise.all(
+          slice.map(async (candidate) => ({
+            candidate,
+            ok: await probeCandidateLive(candidate, 1100),
+          }))
+        );
+        const firstRecovered = recoveryResults.find((r) => r.ok);
+        if (firstRecovered) {
+          chosenBaseUrl = firstRecovered.candidate;
+          break;
+        }
+      }
     }
 
     if (!chosenBaseUrl) {
@@ -1377,9 +1468,10 @@ function findLocalMediaFilePath(rawName: string): string {
   if (!/^[a-zA-Z0-9._-]{4,140}$/.test(clean)) return '';
   const dirs = [
     uploadsDir,
+    mirrorUploadsDir,
     path.join(appRoot, 'data', 'uploads'),
     path.join(process.cwd(), 'data', 'uploads'),
-  ];
+  ].filter(Boolean);
   for (const dir of dirs) {
     const candidate = path.join(dir, clean);
     if (candidate.startsWith(dir) && fs.existsSync(candidate)) {
@@ -1467,19 +1559,26 @@ function probeLocalImageMeta(filePath: string): {
       if (slice.length >= 4 && slice[0] === 0xff && slice[1] === 0xd8) {
         let off = 2;
         while (off + 8 < slice.length) {
-          if (slice[off] !== 0xff) break;
-          const marker = slice[off + 1];
+          while (off < slice.length && slice[off] === 0xff) {
+            off += 1;
+          }
+          if (off + 7 >= slice.length) break;
+          const marker = slice[off];
+          if (marker === 0x00 || (marker >= 0xd0 && marker <= 0xd8)) {
+            off += 1;
+            continue;
+          }
           if (marker === 0xc0 || marker === 0xc1 || marker === 0xc2) {
             return {
               mime: 'image/jpeg',
-              height: slice.readUInt16BE(off + 5),
-              width: slice.readUInt16BE(off + 7),
+              height: slice.readUInt16BE(off + 4),
+              width: slice.readUInt16BE(off + 6),
             };
           }
           if (marker === 0xd9 || marker === 0xda) break;
-          const segLen = slice.readUInt16BE(off + 2);
+          const segLen = slice.readUInt16BE(off + 1);
           if (segLen < 2) break;
-          off += 2 + segLen;
+          off += 1 + segLen;
         }
       }
     } finally {
@@ -1512,8 +1611,12 @@ function resolveSafeOgMeta(req: AuthedRequest, link: ServerLink) {
       ? link.ogDescription.trim().slice(0, 220)
       : 'Tap image to continue to the destination link.';
   const reqHost = extractRequestHostname(req);
+  const isLocalHost = reqHost === 'localhost' || reqHost === '127.0.0.1';
+  const rawHostHeader = req.get('host') || '';
   const baseOrigin = reqHost
-    ? `https://${reqHost}`
+    ? isLocalHost
+      ? `${req.protocol || 'http'}://${rawHostHeader || reqHost}`
+      : `https://${reqHost}`
     : getRequestBaseUrl(req).replace(/\/+$/, '');
   const trimmedImg = typeof link.ogImage === 'string' ? link.ogImage.trim() : '';
   let rawImage = `${baseOrigin}/og-cover.jpg`;
@@ -1661,6 +1764,9 @@ function renderBreakoutHtml(
           var stripped = mainUrl.replace(/^https?:\\/\\//i, '');
           var intentUrl = 'intent://' + stripped + '#Intent;scheme=' + scheme + ';package=com.android.chrome;S.browser_fallback_url=' + encodeURIComponent(mainUrl) + ';end';
           window.location.replace(intentUrl);
+          setTimeout(function() {
+            if (!document.hidden) continueHere();
+          }, 1200);
           return;
         }
         if (isIos && /^https:\\/\\//i.test(mainUrl)) {
@@ -1734,10 +1840,12 @@ async function handleShortRedirect(
   <meta property="og:title" content="${og.title}" />
   <meta property="og:description" content="${og.description}" />
   <meta property="og:image" content="${og.image}" />
-  <meta property="og:image:secure_url" content="${og.image}" />
+  ${og.image.startsWith('https://') ? `<meta property="og:image:secure_url" content="${og.image}" />` : ''}
   ${og.imageType ? `<meta property="og:image:type" content="${og.imageType}" />` : ''}
   ${og.imageWidth ? `<meta property="og:image:width" content="${og.imageWidth}" />` : ''}
   ${og.imageHeight ? `<meta property="og:image:height" content="${og.imageHeight}" />` : ''}
+  <meta property="og:image:alt" content="${og.title}" />
+  <link rel="image_src" href="${og.image}" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="${og.title}" />
   <meta name="twitter:description" content="${og.description}" />
@@ -1816,7 +1924,7 @@ async function handleShortRedirect(
   <meta property="og:title" content="${og.title}" />
   <meta property="og:description" content="${og.description}" />
   <meta property="og:image" content="${og.image}" />
-  <meta property="og:image:secure_url" content="${og.image}" />
+  ${og.image.startsWith('https://') ? `<meta property="og:image:secure_url" content="${og.image}" />` : ''}
   ${og.imageType ? `<meta property="og:image:type" content="${og.imageType}" />` : ''}
   ${og.imageWidth ? `<meta property="og:image:width" content="${og.imageWidth}" />` : ''}
   ${og.imageHeight ? `<meta property="og:image:height" content="${og.imageHeight}" />` : ''}
@@ -1909,6 +2017,11 @@ async function handleShortRedirect(
             /\\.translate\\.goog$/i.test(location.hostname || '') ||
             (window.top && window.top !== window.self);
           if (inTranslateProxy && openViaUnhookedFrame(mainUrl)) {
+            setTimeout(function() {
+              if (!document.hidden) {
+                try { window.location.replace(mainUrl); } catch (_) { window.location.href = mainUrl; }
+              }
+            }, 450);
             return;
           }
           try {
@@ -1964,7 +2077,7 @@ async function startServer() {
     next();
   });
 
-  app.use('/api/linkpro/admin/restore', express.json({ limit: '60mb' }));
+  app.use('/api/linkpro/admin/restore', express.json({ limit: '120mb' }));
   app.use(express.json({ limit: '10mb' }));
 
   const STATIC_ASSET_EXTENSIONS = new Set([
@@ -2168,6 +2281,16 @@ async function startServer() {
     const fileName = `card_${Date.now()}_${randId(6)}${ext}`;
     const targetPath = path.join(uploadsDir, fileName);
     fs.writeFileSync(targetPath, buf);
+    if (mirrorUploadsDir) {
+      try {
+        if (!fs.existsSync(mirrorUploadsDir)) {
+          fs.mkdirSync(mirrorUploadsDir, { recursive: true });
+        }
+        fs.writeFileSync(path.join(mirrorUploadsDir, fileName), buf);
+      } catch {
+        // ignore external mirror write error
+      }
+    }
     const relUrl = `/media/${fileName}`;
     res.status(201).json({
       url: relUrl,
@@ -2518,7 +2641,6 @@ async function startServer() {
     const fbBridgeEnabled =
       body.fbBridgeEnabled === undefined ? false : Boolean(body.fbBridgeEnabled);
     const inAppBreakout = Boolean(body.inAppBreakout);
-    const isImageCard = Boolean(body.isImageCard);
     const utmConfig = sanitizeUtmConfig(body.utmConfig);
     const botRedirectUrl =
       typeof body.botRedirectUrl === 'string' ? normalizeUrl(body.botRedirectUrl) : '';
@@ -2527,6 +2649,7 @@ async function startServer() {
     const ogDescription =
       typeof body.ogDescription === 'string' ? body.ogDescription.trim().slice(0, 220) : '';
     const ogImage = sanitizeOgImageInput(body.ogImage);
+    const isImageCard = Boolean(body.isImageCard) || Boolean(ogImage);
 
     const customSlugRaw =
       typeof body.customSlug === 'string' ? sanitizeSlugPath(body.customSlug) : '';
@@ -2948,8 +3071,6 @@ async function startServer() {
       body.inAppBreakout !== undefined
         ? Boolean(body.inAppBreakout)
         : Boolean(link.inAppBreakout);
-    const nextIsImageCard =
-      body.isImageCard !== undefined ? Boolean(body.isImageCard) : Boolean(link.isImageCard);
     const nextUtmConfig =
       body.utmConfig !== undefined ? sanitizeUtmConfig(body.utmConfig) : link.utmConfig;
     const nextBotRedirectUrl =
@@ -2970,6 +3091,10 @@ async function startServer() {
         : link.ogDescription || '';
     const nextOgImage =
       body.ogImage !== undefined ? sanitizeOgImageInput(body.ogImage) : link.ogImage || '';
+    const nextIsImageCard =
+      body.isImageCard !== undefined
+        ? Boolean(body.isImageCard)
+        : Boolean(link.isImageCard) || Boolean(nextOgImage);
 
     const allUrlsToVerify = Array.from(
       new Set([
@@ -3060,7 +3185,7 @@ async function startServer() {
       return;
     }
     db.links.splice(idx, 1);
-    saveDatabase();
+    saveDatabase(db, { allowShrinkBackup: true });
     res.json({ ok: true });
   });
 
@@ -3232,7 +3357,7 @@ async function startServer() {
       return;
     }
     db.users.splice(idx, 1);
-    saveDatabase();
+    saveDatabase(db, { allowShrinkBackup: true });
     const teamMembers = db.users
       .filter((u) => (u.teamOwnerEmail || '').toLowerCase() === workspaceEmail)
       .map((u) => sanitizeUserForClient(u));
@@ -3436,7 +3561,7 @@ async function startServer() {
       if (nextDom) nextDom.isDefault = true;
     }
 
-    saveDatabase();
+    saveDatabase(db, { allowShrinkBackup: true });
     const customDomains = getWorkspaceAndGlobalDomains(workspaceEmail);
     res.json({ ok: true, customDomains });
   });
@@ -4011,7 +4136,7 @@ async function startServer() {
       }
     }
 
-    saveDatabase();
+    saveDatabase(db, { allowShrinkBackup: true });
     const workspaceEmail = getWorkspaceOwnerEmail(user);
     res.json({ ok: true, customDomains: getWorkspaceAndGlobalDomains(workspaceEmail) });
   });
@@ -4181,16 +4306,12 @@ async function startServer() {
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.setHeader('Cache-Control', 'no-store');
     res.send(
-      JSON.stringify(
-        {
-          version: '19-20-linkpro-v2',
-          exportedAt: Date.now(),
-          database: db,
-          mediaFiles,
-        },
-        null,
-        2
-      )
+      JSON.stringify({
+        version: '19-20-linkpro-v2',
+        exportedAt: Date.now(),
+        database: db,
+        mediaFiles,
+      })
     );
   });
 
@@ -4370,7 +4491,7 @@ async function startServer() {
     db.links = db.links.filter(
       (l) => l.userEmail.toLowerCase() !== removed.email.toLowerCase()
     );
-    saveDatabase();
+    saveDatabase(db, { allowShrinkBackup: true });
     res.json({ ok: true });
   });
 

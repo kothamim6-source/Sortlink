@@ -704,7 +704,7 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
                           <input
                             ref={ogFileInputRef}
                             type="file"
-                            accept="image/png,image/jpeg,image/webp,image/gif"
+                            accept="image/*"
                             onChange={(e) => void handleOgFileChange(e)}
                             className="hidden"
                           />

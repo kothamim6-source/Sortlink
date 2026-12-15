@@ -71,6 +71,10 @@ import {
   uploadImageAssetApi,
   verifyCustomDomainApi,
 } from './linkpro/api';
+import {
+  isSupportedImageFile,
+  prepareSocialCardImageDataUrl,
+} from './linkpro/imageResize';
 import { daysLeft } from './linkpro/storage';
 import type {
   DeviceRedirectRules,
@@ -377,26 +381,21 @@ export default function App() {
 
   const handleUploadImage = async (file: File): Promise<string | null> => {
     try {
-      const allowed = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/gif'];
-      if (!allowed.includes(file.type.toLowerCase())) {
-        showToast('Please select a PNG, JPG, WebP, or GIF image.', true);
+      if (!isSupportedImageFile(file)) {
+        showToast('Please select a valid image file (PNG, JPG, WebP, GIF, BMP, AVIF).', true);
         return null;
       }
-      if (file.size > 5 * 1024 * 1024) {
-        showToast('Image file size must be 5 MB or less.', true);
+      if (file.size > 25 * 1024 * 1024) {
+        showToast('Image file size must be 25 MB or less.', true);
         return null;
       }
-      const dataUrl = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => {
-          if (typeof reader.result === 'string') resolve(reader.result);
-          else reject(new Error('Could not read file.'));
-        };
-        reader.onerror = () => reject(new Error('Could not read file.'));
-        reader.readAsDataURL(file);
-      });
-      const res = await uploadImageAssetApi(dataUrl, file.name);
-      showToast('Picture uploaded successfully!');
+      const processed = await prepareSocialCardImageDataUrl(file);
+      const res = await uploadImageAssetApi(processed.dataUrl, file.name);
+      showToast(
+        processed.resized
+          ? `Picture auto-resized to ${processed.width}×${processed.height} & uploaded!`
+          : 'Picture uploaded successfully!'
+      );
       return res.url;
     } catch (err) {
       handleApiError(err);
