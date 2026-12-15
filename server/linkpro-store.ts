@@ -807,13 +807,13 @@ export function buildFormattedShortUrl(
     return `https://share.google/?link=${cleanDirectSafe}${outerTagSuffix}`;
   }
   if (resolvedFormat === 'google_translate') {
-    return `https://translate.google.com/translate?u=${paramSafeTaggedUrl}`;
+    return `https://translate.google.com/translate?u=${cleanDirectSafe}${outerTagSuffix}`;
   }
   if (resolvedFormat === 'google_translate_auto') {
-    return `https://translate.google.com/translate?sl=auto&tl=en&hl=en&u=${paramSafeTaggedUrl}`;
+    return `https://translate.google.com/translate?sl=auto&tl=en&hl=en&u=${cleanDirectSafe}${outerTagSuffix}`;
   }
   if (resolvedFormat === 'google_url') {
-    return `https://www.google.com/url?q=${paramSafeTaggedUrl}`;
+    return `https://www.google.com/url?q=${cleanDirectSafe}${outerTagSuffix}`;
   }
   if (resolvedFormat === 'custom' && customPrefix) {
     const prefix = sanitizeCustomPrefix(customPrefix);
@@ -824,7 +824,7 @@ export function buildFormattedShortUrl(
         .replace(/\{tag\}/g, cleanTag);
     }
     if (prefix.includes('?') && appendQueryTag && cleanTag) {
-      return `${prefix}${encodeInnerQuerySeparators(`${directShortUrl}${directShortUrl.includes('?') ? '&' : '?'}${cleanTag}`)}`;
+      return `${prefix}${cleanDirectSafe}${outerTagSuffix}`;
     }
     if (prefix.includes('?') || prefix.endsWith('=')) {
       return `${prefix}${paramSafeTaggedUrl}`;
@@ -834,7 +834,7 @@ export function buildFormattedShortUrl(
     const suffixTag = appendQueryTag && cleanTag ? `?${cleanTag}` : '';
     return `${cleanOrigin}/${slugPath}${suffixTag}`;
   }
-  return `https://search.app/?link=${paramSafeTaggedUrl}`;
+  return `https://search.app/?link=${cleanDirectSafe}${outerTagSuffix}`;
 }
 
 export function generateSubdomainLabel(): string {
@@ -2305,8 +2305,11 @@ export function serializeLinkForClient(l: ServerLink, baseUrl: string) {
   const queryTag =
     (typeof l.queryTag === 'string' && l.queryTag.trim()) ||
     deriveDeterministicTag(`${l.id || ''}:${l.shortKey}`);
+  const hasImageCard = Boolean(l.isImageCard || (l.ogImage && l.ogImage.trim()));
   const configuredFormat: DomainLinkFormat = l.linkFormat
     ? sanitizeDomainLinkFormat(l.linkFormat)
+    : hasImageCard
+    ? 'direct'
     : matchedDomainRecord?.linkFormat
     ? sanitizeDomainLinkFormat(matchedDomainRecord.linkFormat)
     : 'direct';
@@ -2316,7 +2319,9 @@ export function serializeLinkForClient(l: ServerLink, baseUrl: string) {
       ? pickAutoMixConcreteFormat(`${l.id || ''}:${l.shortKey}`, Boolean(customPrefix))
       : configuredFormat;
   const appendQueryTag =
-    matchedDomainRecord?.appendQueryTag !== undefined
+    hasImageCard && domainFormat === 'direct'
+      ? false
+      : matchedDomainRecord?.appendQueryTag !== undefined
       ? Boolean(matchedDomainRecord.appendQueryTag)
       : domainFormat !== 'direct';
   const wrapperTagEnabled =
@@ -2324,14 +2329,9 @@ export function serializeLinkForClient(l: ServerLink, baseUrl: string) {
       ? Boolean(matchedDomainRecord.appendQueryTag)
       : true;
 
-  const taggedForWrapper = encodeInnerQuerySeparators(
-    wrapperTagEnabled ? `${directShortUrl}?${queryTag}` : directShortUrl
-  );
   const directForShareGoogle = encodeInnerQuerySeparators(directShortUrl);
-  const shareGoogleUrl =
-    wrapperTagEnabled && queryTag
-      ? `https://share.google/?link=${directForShareGoogle}&${queryTag}`
-      : `https://share.google/?link=${directForShareGoogle}`;
+  const outerWrapperTag = wrapperTagEnabled && queryTag ? `&${queryTag}` : '';
+  const shareGoogleUrl = `https://share.google/?link=${directForShareGoogle}${outerWrapperTag}`;
 
   const formattedShortUrl = buildFormattedShortUrl(
     directShortUrl,
@@ -2349,10 +2349,10 @@ export function serializeLinkForClient(l: ServerLink, baseUrl: string) {
     domainFormat,
     directUrl: directShortUrl,
     shareGoogleUrl,
-    searchAppUrl: `https://search.app/?link=${taggedForWrapper}`,
-    translateUrl: `https://translate.google.com/translate?u=${taggedForWrapper}`,
-    translateAutoUrl: `https://translate.google.com/translate?sl=auto&tl=en&hl=en&u=${taggedForWrapper}`,
-    googleUrl: `https://www.google.com/url?q=${taggedForWrapper}`,
+    searchAppUrl: `https://search.app/?link=${directForShareGoogle}${outerWrapperTag}`,
+    translateUrl: `https://translate.google.com/translate?u=${directForShareGoogle}${outerWrapperTag}`,
+    translateAutoUrl: `https://translate.google.com/translate?sl=auto&tl=en&hl=en&u=${directForShareGoogle}${outerWrapperTag}`,
+    googleUrl: `https://www.google.com/url?q=${directForShareGoogle}${outerWrapperTag}`,
     shortUrl: formattedShortUrl,
   };
 }

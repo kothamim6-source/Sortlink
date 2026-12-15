@@ -9,7 +9,7 @@ export interface ResizedSocialImageResult {
 
 const TARGET_WIDTH = 1200;
 const TARGET_HEIGHT = 630;
-const MAX_TARGET_BYTES = 380 * 1024;
+const MAX_TARGET_BYTES = 320 * 1024;
 const DIRECT_UPLOAD_FALLBACK_MAX_BYTES = 5 * 1024 * 1024;
 
 function readFileAsDataUrl(file: File): Promise<string> {
@@ -47,17 +47,40 @@ export function isSupportedImageFile(file: File): boolean {
 }
 
 /**
- * Auto-resizes any image dimension or aspect ratio into a crisp 1200x630 JPEG
+ * Auto-resizes any image dimension or aspect ratio into a fast, crisp 1200x630 JPEG
  * optimized for Facebook Comments and WhatsApp Channel rich link previews.
  */
 export async function prepareSocialCardImageDataUrl(
   file: File
 ): Promise<ResizedSocialImageResult> {
-  const objectUrl = URL.createObjectURL(file);
+  let objectUrl = '';
+  let bitmap: ImageBitmap | null = null;
   try {
-    const img = await loadImageElement(objectUrl);
-    const origWidth = img.naturalWidth || img.width || TARGET_WIDTH;
-    const origHeight = img.naturalHeight || img.height || TARGET_HEIGHT;
+    let source: CanvasImageSource;
+    let origWidth = 0;
+    let origHeight = 0;
+
+    if (typeof createImageBitmap === 'function') {
+      try {
+        bitmap = await createImageBitmap(file, {
+          resizeWidth: 1600,
+          resizeQuality: 'medium',
+        });
+        source = bitmap;
+        origWidth = bitmap.width;
+        origHeight = bitmap.height;
+      } catch {
+        bitmap = null;
+      }
+    }
+
+    if (!bitmap) {
+      objectUrl = URL.createObjectURL(file);
+      const img = await loadImageElement(objectUrl);
+      source = img;
+      origWidth = img.naturalWidth || img.width || TARGET_WIDTH;
+      origHeight = img.naturalHeight || img.height || TARGET_HEIGHT;
+    }
 
     if (origWidth <= 0 || origHeight <= 0) {
       throw new Error('Invalid image dimensions.');
@@ -72,14 +95,14 @@ export async function prepareSocialCardImageDataUrl(
     }
 
     ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
+    ctx.imageSmoothingQuality = 'medium';
 
     const srcRatio = origWidth / origHeight;
     const targetRatio = TARGET_WIDTH / TARGET_HEIGHT;
 
     // Landscape photos near 1.91:1 fill the 1200x630 card edge-to-edge cleanly.
-    // Portrait, square, or ultra-wide photos use a blurred ambient background fill
-    // with the full uncropped image centered so faces and text are never cut off.
+    // Portrait, square, or ultra-wide photos use an ultra-fast micro-canvas blurred backdrop
+    // (avoids slow CPU ctx.filter blur on mobile) with the full uncropped image centered.
     if (srcRatio >= 1.45 && srcRatio <= 2.35) {
       let drawW = TARGET_WIDTH;
       let drawH = TARGET_HEIGHT;
@@ -94,47 +117,45 @@ export async function prepareSocialCardImageDataUrl(
       const dy = (TARGET_HEIGHT - drawH) / 2;
       ctx.fillStyle = '#0f172a';
       ctx.fillRect(0, 0, TARGET_WIDTH, TARGET_HEIGHT);
-      ctx.drawImage(img, dx, dy, drawW, drawH);
+      ctx.drawImage(source!, dx, dy, drawW, drawH);
     } else {
-      ctx.fillStyle = '#0f172a';
-      ctx.fillRect(0, 0, TARGET_WIDTH, TARGET_HEIGHT);
-
-      let bgW = TARGET_WIDTH;
-      let bgH = TARGET_HEIGHT;
-      if (srcRatio > targetRatio) {
-        bgH = TARGET_HEIGHT;
-        bgW = bgH * srcRatio;
+      const tinyCanvas = document.createElement('canvas');
+      tinyCanvas.width = 48;
+      tinyCanvas.height = 26;
+      const tinyCtx = tinyCanvas.getContext('2d');
+      if (tinyCtx) {
+        tinyCtx.imageSmoothingEnabled = true;
+        let bgW = 48;
+        let bgH = 26;
+        if (srcRatio > targetRatio) {
+          bgH = 26;
+          bgW = bgH * srcRatio;
+        } else {
+          bgW = 48;
+          bgH = bgW / srcRatio;
+        }
+        tinyCtx.drawImage(source!, (48 - bgW) / 2, (26 - bgH) / 2, bgW, bgH);
+        ctx.drawImage(tinyCanvas, 0, 0, TARGET_WIDTH, TARGET_HEIGHT);
       } else {
-        bgW = TARGET_WIDTH;
-        bgH = bgW / srcRatio;
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(0, 0, TARGET_WIDTH, TARGET_HEIGHT);
       }
-      const bgX = (TARGET_WIDTH - bgW) / 2;
-      const bgY = (TARGET_HEIGHT - bgH) / 2;
 
-      ctx.save();
-      try {
-        ctx.filter = 'blur(26px) brightness(0.62)';
-      } catch {
-        // Ignore if ctx.filter is unsupported
-      }
-      ctx.drawImage(img, bgX - 24, bgY - 24, bgW + 48, bgH + 48);
-      ctx.restore();
-
-      ctx.fillStyle = 'rgba(9, 13, 22, 0.28)';
+      ctx.fillStyle = 'rgba(9, 13, 22, 0.42)';
       ctx.fillRect(0, 0, TARGET_WIDTH, TARGET_HEIGHT);
 
+      ctx.imageSmoothingQuality = 'high';
       const scale = Math.min(TARGET_WIDTH / origWidth, TARGET_HEIGHT / origHeight);
       const fgW = origWidth * scale;
       const fgH = origHeight * scale;
       const fgX = (TARGET_WIDTH - fgW) / 2;
       const fgY = (TARGET_HEIGHT - fgH) / 2;
-      ctx.drawImage(img, fgX, fgY, fgW, fgH);
+      ctx.drawImage(source!, fgX, fgY, fgW, fgH);
     }
 
-    let dataUrl = canvas.toDataURL('image/jpeg', 0.88);
-    for (const q of [0.8, 0.72, 0.64]) {
-      if (estimateBase64Bytes(dataUrl) <= MAX_TARGET_BYTES) break;
-      dataUrl = canvas.toDataURL('image/jpeg', q);
+    let dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+    if (estimateBase64Bytes(dataUrl) > MAX_TARGET_BYTES) {
+      dataUrl = canvas.toDataURL('image/jpeg', 0.68);
     }
 
     return {
@@ -161,6 +182,15 @@ export async function prepareSocialCardImageDataUrl(
     }
     throw err;
   } finally {
-    URL.revokeObjectURL(objectUrl);
+    if (bitmap && typeof bitmap.close === 'function') {
+      try {
+        bitmap.close();
+      } catch {
+        // ignore close error
+      }
+    }
+    if (objectUrl) {
+      URL.revokeObjectURL(objectUrl);
+    }
   }
 }

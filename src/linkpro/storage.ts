@@ -44,13 +44,13 @@ export function buildFormattedLinkPreview(
     return `https://share.google/?link=${cleanDirectSafe}${outerTagSuffix}`;
   }
   if (effectiveFormat === 'google_translate') {
-    return `https://translate.google.com/translate?u=${paramSafeTaggedUrl}`;
+    return `https://translate.google.com/translate?u=${cleanDirectSafe}${outerTagSuffix}`;
   }
   if (effectiveFormat === 'google_translate_auto') {
-    return `https://translate.google.com/translate?sl=auto&tl=en&hl=en&u=${paramSafeTaggedUrl}`;
+    return `https://translate.google.com/translate?sl=auto&tl=en&hl=en&u=${cleanDirectSafe}${outerTagSuffix}`;
   }
   if (effectiveFormat === 'google_url') {
-    return `https://www.google.com/url?q=${paramSafeTaggedUrl}`;
+    return `https://www.google.com/url?q=${cleanDirectSafe}${outerTagSuffix}`;
   }
   if (effectiveFormat === 'custom' && customPrefix?.trim()) {
     const rawPrefix = customPrefix.trim();
@@ -62,7 +62,7 @@ export function buildFormattedLinkPreview(
         .replace(/\{tag\}/g, cleanTag);
     }
     if (prefix.includes('?') && appendQueryTag && cleanTag) {
-      return `${prefix}${encodeInnerQuerySeparatorsClient(`${directShortUrl}${directShortUrl.includes('?') ? '&' : '?'}${cleanTag}`)}`;
+      return `${prefix}${cleanDirectSafe}${outerTagSuffix}`;
     }
     if (prefix.includes('?') || prefix.endsWith('=')) {
       return `${prefix}${paramSafeTaggedUrl}`;
@@ -73,7 +73,7 @@ export function buildFormattedLinkPreview(
     return `${cleanOrigin}/${slugPath}${suffixTag}`;
   }
   if (effectiveFormat === 'search_app') {
-    return `https://search.app/?link=${paramSafeTaggedUrl}`;
+    return `https://search.app/?link=${cleanDirectSafe}${outerTagSuffix}`;
   }
   return taggedDirectUrl;
 }

@@ -146,6 +146,9 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
       const uploaded = await onUploadImage(file);
       if (uploaded) {
         setOgImage(uploaded);
+        if (linkFormatMode !== 'direct' && linkFormatMode !== 'share_google') {
+          handleChangeLinkFormat('direct');
+        }
       }
     } finally {
       setUploadingCardImg(false);
@@ -196,6 +199,13 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
   };
 
   const getPrimaryShareUrl = (item: LinkProLink): string => {
+    const hasImg = Boolean(item.isImageCard || item.ogImage?.trim());
+    if (
+      hasImg &&
+      (linkFormatMode === 'auto' || linkFormatMode === 'auto_mix' || linkFormatMode === 'search_app')
+    ) {
+      return item.directUrl || item.shortUrl;
+    }
     if (linkFormatMode === 'direct') return item.directUrl || item.shortUrl;
     if (linkFormatMode === 'share_google') return item.shareGoogleUrl || item.shortUrl;
     if (linkFormatMode === 'search_app') return item.searchAppUrl || item.shortUrl;
@@ -338,9 +348,14 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
     const slug = previewSlugExample;
     const target = resolveMainHitUrl(singlePoolUrls, routeMode, slug, 0, rotateEnabled);
     const directPreview = `${previewBaseOrigin}/${slug}`;
-    const domFmt: DomainLinkFormat = activePreviewDomainRecord?.linkFormat || 'search_app';
+    const hasImg = Boolean(ogImage.trim());
+    const domFmt: DomainLinkFormat = hasImg
+      ? 'direct'
+      : activePreviewDomainRecord?.linkFormat || 'search_app';
     const domTag =
-      activePreviewDomainRecord?.appendQueryTag !== undefined
+      hasImg && domFmt === 'direct'
+        ? false
+        : activePreviewDomainRecord?.appendQueryTag !== undefined
         ? Boolean(activePreviewDomainRecord.appendQueryTag)
         : domFmt !== 'direct';
     const effectiveFmt: DomainLinkFormat =
@@ -1172,7 +1187,18 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
               <input
                 type="text"
                 value={ogImage}
-                onChange={(e) => setOgImage(e.target.value)}
+                onChange={(e) => {
+                  const nextVal = e.target.value;
+                  setOgImage(nextVal);
+                  if (
+                    nextVal.trim() &&
+                    (linkFormatMode === 'auto' ||
+                      linkFormatMode === 'auto_mix' ||
+                      linkFormatMode === 'search_app')
+                  ) {
+                    handleChangeLinkFormat('direct');
+                  }
+                }}
                 placeholder="Or paste image URL (https://...) — shows on FB comments & WhatsApp Channel"
                 className="flex-1 min-w-[200px] font-mono-code px-3 py-1.5 border border-slate-700 rounded-lg text-[11.5px] bg-[#0f172a] text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500"
               />
@@ -1658,8 +1684,16 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                         {(() => {
                           const primaryShareUrl = getPrimaryShareUrl(item);
                           const altShareUrl = getAltShareUrl(item);
+                          const hasImg = Boolean(item.isImageCard || item.ogImage?.trim());
                           const resolvedFmt: DomainLinkFormat =
-                            linkFormatMode === 'auto' || linkFormatMode === 'auto_mix'
+                            hasImg &&
+                            (linkFormatMode === 'auto' ||
+                              linkFormatMode === 'auto_mix' ||
+                              linkFormatMode === 'search_app')
+                              ? item.domainFormat === 'share_google'
+                                ? 'share_google'
+                                : 'direct'
+                              : linkFormatMode === 'auto' || linkFormatMode === 'auto_mix'
                               ? item.domainFormat || 'direct'
                               : linkFormatMode;
                           const isDirectMode = resolvedFmt === 'direct';

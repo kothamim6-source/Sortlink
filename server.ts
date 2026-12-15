@@ -2719,8 +2719,9 @@ async function startServer() {
           : getEffectiveDomainHost(chosenDomainObj);
       }
 
-      const baseFmt = requestedOutputFormat || chosenDomainObj?.linkFormat;
-      let assignedLinkFormat: DomainLinkFormat | undefined = requestedOutputFormat;
+      const baseFmt = requestedOutputFormat || (isImageCard ? 'direct' : chosenDomainObj?.linkFormat);
+      let assignedLinkFormat: DomainLinkFormat | undefined =
+        requestedOutputFormat || (isImageCard ? 'direct' : undefined);
       if (baseFmt === 'auto_mix') {
         assignedLinkFormat = pickAutoMixConcreteFormat(
           formatStartOffset + formatRotatedCount,
@@ -3157,6 +3158,9 @@ async function startServer() {
     link.fbBridgeEnabled = nextFbBridge;
     link.inAppBreakout = nextInAppBreakout;
     link.isImageCard = nextIsImageCard;
+    if (nextIsImageCard && (!link.linkFormat || link.linkFormat === 'search_app')) {
+      link.linkFormat = 'direct';
+    }
     link.utmConfig = nextUtmConfig;
     link.botRedirectUrl = nextBotRedirectUrl;
     link.ogTitle = nextOgTitle;
