@@ -1618,16 +1618,26 @@ function resolveSafeOgMeta(req: AuthedRequest, link: ServerLink) {
       ? `${req.protocol || 'http'}://${rawHostHeader || reqHost}`
       : `https://${reqHost}`
     : getRequestBaseUrl(req).replace(/\/+$/, '');
+  const mountPrefix = (req as AuthedRequest).baseMountPrefix || '';
+  const originWithMount = `${baseOrigin}${mountPrefix}`;
   const trimmedImg = typeof link.ogImage === 'string' ? link.ogImage.trim() : '';
-  let rawImage = `${baseOrigin}/og-cover.jpg`;
+  let rawImage = `${originWithMount}/og-cover.jpg`;
   let imageType = 'image/jpeg';
   let imageWidth: number | undefined = 1200;
   let imageHeight: number | undefined = 630;
 
-  if (/^\/media\/([a-zA-Z0-9._-]{4,140})$/.test(trimmedImg)) {
-    const fileName = trimmedImg.replace(/^\/media\//, '');
-    rawImage = `${baseOrigin}${trimmedImg}`;
-    const localFile = findLocalMediaFilePath(fileName);
+  const fullMediaMatch = trimmedImg.match(
+    /^https?:\/\/[^/]+(?:\/[^?#]*)?\/media\/([a-zA-Z0-9._-]{4,140})(?:[?#].*)?$/i
+  );
+  const localMediaName = /^\/media\/([a-zA-Z0-9._-]{4,140})$/.test(trimmedImg)
+    ? trimmedImg.replace(/^\/media\//, '')
+    : fullMediaMatch && findLocalMediaFilePath(fullMediaMatch[1])
+    ? fullMediaMatch[1]
+    : '';
+
+  if (localMediaName) {
+    rawImage = `${originWithMount}/media/${localMediaName}`;
+    const localFile = findLocalMediaFilePath(localMediaName);
     if (localFile) {
       const probed = probeLocalImageMeta(localFile);
       imageType = probed.mime;

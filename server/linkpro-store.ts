@@ -2056,8 +2056,10 @@ export function collectBackupMediaFiles(): Record<string, string> {
   // Prioritize images actively used by generated links so Image Cards never lose thumbnails
   for (const link of db.links || []) {
     const img = typeof link.ogImage === 'string' ? link.ogImage.trim() : '';
-    if (!/^\/media\/([a-zA-Z0-9._-]{4,140})$/.test(img)) continue;
-    const fileName = img.replace(/^\/media\//, '');
+    const relMatch = img.match(/^\/media\/([a-zA-Z0-9._-]{4,140})$/);
+    const fullMatch = img.match(/^https?:\/\/[^/]+(?:\/[^?#]*)?\/media\/([a-zA-Z0-9._-]{4,140})(?:[?#].*)?$/i);
+    const fileName = relMatch?.[1] || fullMatch?.[1] || '';
+    if (!fileName) continue;
     for (const dir of dirs) {
       if (out[fileName]) break;
       tryAddMediaFile(fileName, dir);
