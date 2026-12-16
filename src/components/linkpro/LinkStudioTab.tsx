@@ -146,7 +146,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
       const uploaded = await onUploadImage(file);
       if (uploaded) {
         setOgImage(uploaded);
-        if (linkFormatMode !== 'direct' && linkFormatMode !== 'share_google') {
+        if (linkFormatMode !== 'direct') {
           handleChangeLinkFormat('direct');
         }
       }
@@ -1204,7 +1204,8 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                     nextVal.trim() &&
                     (linkFormatMode === 'auto' ||
                       linkFormatMode === 'auto_mix' ||
-                      linkFormatMode === 'search_app')
+                      linkFormatMode === 'search_app' ||
+                      linkFormatMode === 'share_google')
                   ) {
                     handleChangeLinkFormat('direct');
                   }
@@ -1700,9 +1701,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                             (linkFormatMode === 'auto' ||
                               linkFormatMode === 'auto_mix' ||
                               linkFormatMode === 'search_app')
-                              ? item.domainFormat === 'share_google'
-                                ? 'share_google'
-                                : 'direct'
+                              ? 'direct'
                               : linkFormatMode === 'auto' || linkFormatMode === 'auto_mix'
                               ? item.domainFormat || 'direct'
                               : linkFormatMode;

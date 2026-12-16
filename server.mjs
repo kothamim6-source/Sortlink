@@ -27528,7 +27528,7 @@ function isSocialPreviewCrawler(req) {
     return true;
   }
   if (!ua) return false;
-  if (/facebookexternalhit|facebookplatform|facebookcatalog|facebookbot|facebot|meta-external|metainspector|twitterbot|linkedinbot|telegrambot|discordbot|slackbot|pinterest|embedly|quora link preview|vkshare|skypeuripreview|applebot|redditbot|bingpreview|line-poker|viber|zalo|kakaotalk|snapchat|signal/i.test(
+  if (/facebookexternalhit|facebookplatform|facebookcatalog|facebookbot|facebot|fbexternal|meta-external|meta-webindexer|metainspector|instagrambot|twitterbot|linkedinbot|telegrambot|discordbot|slackbot|pinterest|embedly|quora link preview|vkshare|skypeuripreview|applebot|redditbot|bingpreview|line-poker|viber|zalo|kakaotalk|snapchat|signal/i.test(
     ua
   )) {
     return true;
@@ -28438,16 +28438,18 @@ function resolveSafeOgMeta(req, link) {
   );
   const localMediaName = /^\/media\/([a-zA-Z0-9._-]{4,140})$/.test(trimmedImg) ? trimmedImg.replace(/^\/media\//, "") : fullMediaMatch && findLocalMediaFilePath(fullMediaMatch[1]) ? fullMediaMatch[1] : "";
   if (localMediaName) {
-    rawImage = `${originWithMount}/media/${localMediaName}`;
     const localFile = findLocalMediaFilePath(localMediaName);
     if (localFile) {
+      rawImage = `${originWithMount}/media/${localMediaName}`;
       const probed = probeLocalImageMeta(localFile);
       imageType = probed.mime;
       imageWidth = probed.width;
       imageHeight = probed.height;
     } else {
-      imageWidth = void 0;
-      imageHeight = void 0;
+      rawImage = `${originWithMount}/og-cover.jpg`;
+      imageType = "image/jpeg";
+      imageWidth = 1200;
+      imageHeight = 630;
     }
   } else if (/^https?:\/\//i.test(trimmedImg)) {
     rawImage = trimmedImg;

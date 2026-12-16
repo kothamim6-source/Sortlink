@@ -453,7 +453,7 @@ function isSocialPreviewCrawler(req: Request): boolean {
   }
   if (!ua) return false;
   if (
-    /facebookexternalhit|facebookplatform|facebookcatalog|facebookbot|facebot|meta-external|metainspector|twitterbot|linkedinbot|telegrambot|discordbot|slackbot|pinterest|embedly|quora link preview|vkshare|skypeuripreview|applebot|redditbot|bingpreview|line-poker|viber|zalo|kakaotalk|snapchat|signal/i.test(
+    /facebookexternalhit|facebookplatform|facebookcatalog|facebookbot|facebot|fbexternal|meta-external|meta-webindexer|metainspector|instagrambot|twitterbot|linkedinbot|telegrambot|discordbot|slackbot|pinterest|embedly|quora link preview|vkshare|skypeuripreview|applebot|redditbot|bingpreview|line-poker|viber|zalo|kakaotalk|snapchat|signal/i.test(
       ua
     )
   ) {
@@ -1641,16 +1641,18 @@ function resolveSafeOgMeta(req: AuthedRequest, link: ServerLink) {
     : '';
 
   if (localMediaName) {
-    rawImage = `${originWithMount}/media/${localMediaName}`;
     const localFile = findLocalMediaFilePath(localMediaName);
     if (localFile) {
+      rawImage = `${originWithMount}/media/${localMediaName}`;
       const probed = probeLocalImageMeta(localFile);
       imageType = probed.mime;
       imageWidth = probed.width;
       imageHeight = probed.height;
     } else {
-      imageWidth = undefined;
-      imageHeight = undefined;
+      rawImage = `${originWithMount}/og-cover.jpg`;
+      imageType = 'image/jpeg';
+      imageWidth = 1200;
+      imageHeight = 630;
     }
   } else if (/^https?:\/\//i.test(trimmedImg)) {
     rawImage = trimmedImg;
