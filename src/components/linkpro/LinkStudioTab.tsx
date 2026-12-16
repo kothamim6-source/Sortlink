@@ -1,8 +1,9 @@
-import { Image as ImageIcon, UploadCloud, X } from 'lucide-react';
+import { Image as ImageIcon, Lock, UploadCloud, X } from 'lucide-react';
 import React, { useMemo, useRef, useState } from 'react';
 import {
   buildFormattedLinkPreview,
   daysLeft,
+  doesLinkFormatSupportCustomImage,
   fmtDate,
   getDomainFormatBadgeLabel,
   parseMultiUrls,
@@ -140,15 +141,16 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
   const handleStudioImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
+    if (isImageLockedByFormat) {
+      onShowToast('Image upload is locked for Search.app, Google Redirect, and Auto-Mix. Switch to Direct, Share.google, or Translate.', true);
+      return;
+    }
     if (!file || !onUploadImage || uploadingCardImg) return;
     setUploadingCardImg(true);
     try {
       const uploaded = await onUploadImage(file);
       if (uploaded) {
         setOgImage(uploaded);
-        if (linkFormatMode !== 'direct') {
-          handleChangeLinkFormat('direct');
-        }
       }
     } finally {
       setUploadingCardImg(false);
@@ -202,7 +204,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
     const hasImg = Boolean(item.isImageCard || item.ogImage?.trim());
     if (
       hasImg &&
-      (linkFormatMode === 'auto' || linkFormatMode === 'auto_mix' || linkFormatMode === 'search_app')
+      (linkFormatMode === 'auto' || linkFormatMode === 'auto_mix')
     ) {
       return item.directUrl || item.shortUrl;
     }
@@ -336,6 +338,16 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
     return customDomains.find((d) => d.isDefault) || customDomains[0];
   }, [effectiveDomain, customDomains]);
 
+  const resolvedStudioFormat: DomainLinkFormat =
+    linkFormatMode === 'auto'
+      ? activePreviewDomainRecord?.linkFormat || 'direct'
+      : linkFormatMode;
+
+  const isImageLockedByFormat = !doesLinkFormatSupportCustomImage(resolvedStudioFormat);
+  const imageLockReason = isImageLockedByFormat
+    ? `Image is locked for ${getDomainFormatBadgeLabel(resolvedStudioFormat)} because Google/mixed wrappers hide custom photos. Switch to ⚡ Direct, 🔗 Share.google, or 🌐 Translate to attach an image.`
+    : '';
+
   const linkPreviewText = useMemo(() => {
     if (disallowHostDomain && !effectiveDomain) {
       return '⚠ Hosting domain is blocked — Admin must add Global Custom Domains first (or add one in Team & Domains).';
@@ -348,10 +360,9 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
     const slug = previewSlugExample;
     const target = resolveMainHitUrl(singlePoolUrls, routeMode, slug, 0, rotateEnabled);
     const directPreview = `${previewBaseOrigin}/${slug}`;
-    const hasImg = Boolean(ogImage.trim());
-    const domFmt: DomainLinkFormat = hasImg
-      ? 'direct'
-      : activePreviewDomainRecord?.linkFormat || 'direct';
+    const hasImg = !isImageLockedByFormat && Boolean(ogImage.trim());
+    const domFmt: DomainLinkFormat =
+      activePreviewDomainRecord?.linkFormat || 'direct';
     const domTag =
       hasImg && domFmt === 'direct'
         ? false
@@ -385,6 +396,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
     customDomains.length,
     activePreviewDomainRecord,
     ogImage,
+    isImageLockedByFormat,
   ]);
 
   const topGeo = analytics.topCountries[0]?.country || stats.topGeo;
@@ -461,24 +473,19 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
         freshSubdomainPerLink,
         naturalBlogSlug: slugStyle === 'blog',
         deepNewsPath: slugStyle === 'deep_news',
-        outputFormat:
-          ogImage.trim() && (linkFormatMode === 'auto' || linkFormatMode === 'auto_mix')
-            ? 'direct'
-            : linkFormatMode === 'auto'
-            ? undefined
-            : linkFormatMode,
+        outputFormat: linkFormatMode === 'auto' ? undefined : linkFormatMode,
         urlWeights: Object.keys(cleanWeights).length > 0 ? cleanWeights : undefined,
         geoRules,
         deviceRules,
         blockBots,
         fbBridgeEnabled,
         inAppBreakout,
-        isImageCard: Boolean(ogImage.trim()) || undefined,
+        isImageCard: (!isImageLockedByFormat && Boolean(ogImage.trim())) || undefined,
         utmConfig,
         botRedirectUrl,
-        ogTitle,
-        ogDescription,
-        ogImage,
+        ogTitle: isImageLockedByFormat ? '' : ogTitle,
+        ogDescription: isImageLockedByFormat ? '' : ogDescription,
+        ogImage: isImageLockedByFormat ? '' : ogImage,
       });
       if (ok) {
         setDestUrl('');
@@ -1006,10 +1013,9 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                 />
                 {bulkDetectedUrls.length > 0 && (() => {
                   const directPreview = `${previewBaseOrigin}/${previewSlugExample}`;
-                  const hasImg = Boolean(ogImage.trim());
-                  const domFmt: DomainLinkFormat = hasImg
-                    ? 'direct'
-                    : activePreviewDomainRecord?.linkFormat || 'direct';
+                  const hasImg = !isImageLockedByFormat && Boolean(ogImage.trim());
+                  const domFmt: DomainLinkFormat =
+                    activePreviewDomainRecord?.linkFormat || 'direct';
                   const domTag =
                     hasImg && domFmt === 'direct'
                       ? false
@@ -1147,10 +1153,16 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
           )}
 
           {/* Optional Preview Image (FB Comment & WhatsApp Channel Card) */}
-          <div className="mb-3 rounded-xl border border-slate-800 bg-[#0b1120] px-3.5 py-2.5">
+          <div
+            className={`mb-3 rounded-xl border px-3.5 py-2.5 ${
+              isImageLockedByFormat
+                ? 'border-amber-800/70 bg-amber-950/20'
+                : 'border-slate-800 bg-[#0b1120]'
+            }`}
+          >
             <div className="flex flex-wrap items-center gap-2.5">
               <div className="flex items-center gap-2 shrink-0">
-                {ogImage.trim() ? (
+                {!isImageLockedByFormat && ogImage.trim() ? (
                   <div className="w-12 h-7 rounded-md overflow-hidden border border-slate-700 bg-slate-900 shrink-0">
                     <img
                       src={ogImage.trim()}
@@ -1159,11 +1171,13 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                       className="w-full h-full object-cover"
                     />
                   </div>
+                ) : isImageLockedByFormat ? (
+                  <Lock className="w-4 h-4 text-amber-400 shrink-0" />
                 ) : (
                   <ImageIcon className="w-4 h-4 text-indigo-400 shrink-0" />
                 )}
                 <span className="text-[11.5px] font-extrabold text-slate-200 whitespace-nowrap">
-                  Preview Image (Optional):
+                  {isImageLockedByFormat ? 'Preview Image (Locked):' : 'Preview Image (Optional):'}
                 </span>
               </div>
 
@@ -1173,18 +1187,25 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                     ref={studioImgInputRef}
                     type="file"
                     accept="image/*"
+                    disabled={isImageLockedByFormat}
                     onChange={(e) => void handleStudioImageUpload(e)}
                     className="hidden"
                   />
                   <button
                     type="button"
-                    disabled={uploadingCardImg}
+                    disabled={uploadingCardImg || isImageLockedByFormat}
                     onClick={() => studioImgInputRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-indigo-700/70 bg-indigo-950/60 text-indigo-200 font-bold text-[11px] hover:bg-indigo-900/60 cursor-pointer whitespace-nowrap disabled:opacity-60"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-indigo-700/70 bg-indigo-950/60 text-indigo-200 font-bold text-[11px] hover:bg-indigo-900/60 cursor-pointer whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
                   >
-                    <UploadCloud className="w-3.5 h-3.5" />
+                    {isImageLockedByFormat ? (
+                      <Lock className="w-3.5 h-3.5 text-amber-300" />
+                    ) : (
+                      <UploadCloud className="w-3.5 h-3.5" />
+                    )}
                     <span>
-                      {uploadingCardImg
+                      {isImageLockedByFormat
+                        ? 'Locked (Use Direct / Share.google / Translate)'
+                        : uploadingCardImg
                         ? 'Resizing & Uploading...'
                         : ogImage.trim()
                         ? 'Change Image'
@@ -1196,34 +1217,28 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
 
               <input
                 type="text"
-                value={ogImage}
-                onChange={(e) => {
-                  const nextVal = e.target.value;
-                  setOgImage(nextVal);
-                  if (
-                    nextVal.trim() &&
-                    (linkFormatMode === 'auto' ||
-                      linkFormatMode === 'auto_mix' ||
-                      linkFormatMode === 'search_app' ||
-                      linkFormatMode === 'share_google')
-                  ) {
-                    handleChangeLinkFormat('direct');
-                  }
-                }}
-                placeholder="Or paste image URL (https://...) — shows on FB comments & WhatsApp Channel"
-                className="flex-1 min-w-[200px] font-mono-code px-3 py-1.5 border border-slate-700 rounded-lg text-[11.5px] bg-[#0f172a] text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500"
+                disabled={isImageLockedByFormat}
+                value={isImageLockedByFormat ? '' : ogImage}
+                onChange={(e) => setOgImage(e.target.value)}
+                placeholder={
+                  isImageLockedByFormat
+                    ? '🔒 Locked — switch to ⚡ Direct, 🔗 Share.google, or 🌐 Translate to attach an image'
+                    : 'Or paste image URL (https://...) — shows on FB & WhatsApp'
+                }
+                className="flex-1 min-w-[200px] font-mono-code px-3 py-1.5 border border-slate-700 rounded-lg text-[11.5px] bg-[#0f172a] text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed"
               />
 
               <input
                 type="text"
                 maxLength={100}
-                value={ogTitle}
+                disabled={isImageLockedByFormat}
+                value={isImageLockedByFormat ? '' : ogTitle}
                 onChange={(e) => setOgTitle(e.target.value)}
-                placeholder="Optional card headline..."
-                className="w-full sm:w-[210px] px-3 py-1.5 border border-slate-700 rounded-lg text-[11.5px] bg-[#0f172a] text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500"
+                placeholder={isImageLockedByFormat ? 'Locked for this format' : 'Optional card headline...'}
+                className="w-full sm:w-[210px] px-3 py-1.5 border border-slate-700 rounded-lg text-[11.5px] bg-[#0f172a] text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed"
               />
 
-              {ogImage.trim() && (
+              {!isImageLockedByFormat && ogImage.trim() && (
                 <button
                   type="button"
                   onClick={() => setOgImage('')}
@@ -1234,6 +1249,18 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                 </button>
               )}
             </div>
+            {isImageLockedByFormat && (
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-amber-200/95">
+                <span>{imageLockReason}</span>
+                <button
+                  type="button"
+                  onClick={() => handleChangeLinkFormat('direct')}
+                  className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold text-[10.5px] hover:bg-emerald-500 cursor-pointer shrink-0"
+                >
+                  ⚡ Switch to Direct (Unlock Image)
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Optional Geo-Targeting, Device/OS Targeting & Bot Shield */}
@@ -1283,6 +1310,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                   ogImage={ogImage}
                   onChangeOgImage={setOgImage}
                   onUploadOgImage={onUploadImage}
+                  imageLockReason={imageLockReason}
                 />
               </div>
             )}

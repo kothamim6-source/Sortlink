@@ -770,6 +770,10 @@ export function parseDomainSubmission(
   };
 }
 
+export function doesLinkFormatSupportCustomImage(format?: DomainLinkFormat): boolean {
+  return format !== 'search_app' && format !== 'google_url' && format !== 'auto_mix';
+}
+
 function encodeInnerQuerySeparators(rawUrl: string): string {
   return encodeURIComponent(String(rawUrl || '').trim());
 }

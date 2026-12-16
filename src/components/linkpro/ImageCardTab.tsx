@@ -15,6 +15,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   buildFormattedLinkPreview,
   daysLeft,
+  doesLinkFormatSupportCustomImage,
   fmtDate,
   getDomainFormatBadgeLabel,
   parseMultiUrls,
@@ -635,42 +636,46 @@ export const ImageCardTab: React.FC<ImageCardTabProps> = ({
                 [
                   { id: 'direct', label: '⚡ Direct (FB + X Card)', active: 'bg-emerald-600' },
                   { id: 'share_google', label: '🔗 Share.google (FB + X)', active: 'bg-teal-600' },
-                  { id: 'search_app', label: '🔍 Search.app', active: 'bg-violet-600' },
-                  { id: 'auto', label: '✨ Domain Format', active: 'bg-indigo-600' },
-                  { id: 'auto_mix', label: '🎲 Auto-Mix', active: 'bg-pink-600' },
                   { id: 'google_translate_auto', label: '🌐 Translate (sl=auto)', active: 'bg-sky-600' },
                   { id: 'google_translate', label: '🌐 Translate (?u=)', active: 'bg-cyan-700' },
-                  { id: 'google_url', label: '🔗 Google Redirect (Notice)', active: 'bg-amber-600' },
+                  { id: 'auto', label: '✨ Domain Format', active: 'bg-indigo-600' },
+                  { id: 'search_app', label: '🔒 Search.app (No Image)', active: 'bg-violet-600' },
+                  { id: 'auto_mix', label: '🔒 Auto-Mix (No Image)', active: 'bg-pink-600' },
+                  { id: 'google_url', label: '🔒 Google Redirect (No Image)', active: 'bg-amber-600' },
                 ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setOutputMode(opt.id)}
-                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer transition-all ${
-                    outputMode === opt.id
-                      ? `${opt.active} text-white shadow-sm`
-                      : 'text-slate-400 hover:text-slate-100'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
+              ).map((opt) => {
+                const lockedOpt =
+                  opt.id !== 'auto' && !doesLinkFormatSupportCustomImage(opt.id);
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    disabled={lockedOpt}
+                    title={
+                      lockedOpt
+                        ? 'Locked: Google hides custom preview images on this wrapper format'
+                        : opt.label
+                    }
+                    onClick={() => {
+                      if (!lockedOpt) setOutputMode(opt.id);
+                    }}
+                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-all ${
+                      lockedOpt
+                        ? 'opacity-45 cursor-not-allowed text-slate-500 bg-slate-900/60'
+                        : outputMode === opt.id
+                        ? `${opt.active} text-white shadow-sm cursor-pointer`
+                        : 'text-slate-400 hover:text-slate-100 cursor-pointer'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
             </div>
 
-            {outputMode === 'direct' || outputMode === 'share_google' ? (
-              <div className="text-[11px] text-emerald-300/90 bg-emerald-950/40 border border-emerald-800/60 rounded-xl px-3 py-2">
-                ✅ Shows your clickable photo card on <strong>Facebook &amp; X (Twitter)</strong>, Telegram, and WhatsApp (make sure the updated Cloudflare Worker script is active for X).
-              </div>
-            ) : outputMode === 'google_url' ? (
-              <div className="text-[11px] text-amber-200 bg-amber-950/50 border border-amber-800/70 rounded-xl px-3 py-2">
-                ⚠️ Google Redirect (google.com/url?q=) shows Google&apos;s Redirect Notice and hides your photo card on Facebook &amp; X. Use <strong>⚡ Direct</strong> or <strong>🔗 Share.google</strong> for photo previews.
-              </div>
-            ) : (
-              <div className="text-[11px] text-sky-200 bg-sky-950/40 border border-sky-800/60 rounded-xl px-3 py-2">
-                ℹ️ Wrapper domains (Translate / Search.app) may show Google&apos;s own card preview if crawled directly. Copy the <strong>⚡ Direct</strong> or <strong>🔗 Share.google</strong> link whenever you want your custom photo card to appear on Facebook &amp; X.
-              </div>
-            )}
+            <div className="text-[11px] text-emerald-300/90 bg-emerald-950/40 border border-emerald-800/60 rounded-xl px-3 py-2">
+              ✅ Shows your clickable photo card on <strong>Facebook, WhatsApp &amp; X</strong>. Non-image Google wrappers (<strong>Search.app</strong>, <strong>Google Redirect</strong>, <strong>Auto-Mix</strong>) are locked here so your image never disappears.
+            </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div className="inline-flex items-center rounded-xl border border-slate-800 bg-[#0b1120] p-1">

@@ -1,5 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { parseMultiUrls } from '../../linkpro/storage';
+import {
+  doesLinkFormatSupportCustomImage,
+  getDomainFormatBadgeLabel,
+  parseMultiUrls,
+} from '../../linkpro/storage';
 import type {
   DeviceRedirectRules,
   GeoRedirectRule,
@@ -690,35 +694,45 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
             <span className="text-slate-400">{showTargeting ? 'Hide Rules' : 'Configure Rules'}</span>
           </button>
 
-          {showTargeting && (
-            <div className="mt-3">
-              <TargetingRulesPanel
-                geoRules={geoRules}
-                onChangeGeoRules={setGeoRules}
-                deviceRules={deviceRules}
-                onChangeDeviceRules={setDeviceRules}
-                blockBots={blockBots}
-                onChangeBlockBots={setBlockBots}
-                fbBridgeEnabled={fbBridgeEnabled}
-                onChangeFbBridgeEnabled={setFbBridgeEnabled}
-                inAppBreakout={inAppBreakout}
-                onChangeInAppBreakout={setInAppBreakout}
-                utmConfig={utmConfig}
-                onChangeUtmConfig={setUtmConfig}
-                botRedirectUrl={botRedirectUrl}
-                onChangeBotRedirectUrl={setBotRedirectUrl}
-                ogTitle={ogTitle}
-                onChangeOgTitle={setOgTitle}
-                ogDescription={ogDescription}
-                onChangeOgDescription={setOgDescription}
-                ogImage={ogImage}
-                onChangeOgImage={setOgImage}
-                onUploadOgImage={onUploadImage}
-                brokenUrls={link.brokenUrls}
-                urlHealth={link.urlHealth}
-              />
-            </div>
-          )}
+          {showTargeting && (() => {
+            const editDomRec = customDomains.find(
+              (d) => (d.effectiveDomain || d.domain) === (selectedDomain || link.customDomain)
+            );
+            const editFmt = link.domainFormat || link.linkFormat || editDomRec?.linkFormat || 'direct';
+            const editImgLockReason = doesLinkFormatSupportCustomImage(editFmt)
+              ? ''
+              : `Image is locked for ${getDomainFormatBadgeLabel(editFmt)} links (Google hides custom images on this format).`;
+            return (
+              <div className="mt-3">
+                <TargetingRulesPanel
+                  geoRules={geoRules}
+                  onChangeGeoRules={setGeoRules}
+                  deviceRules={deviceRules}
+                  onChangeDeviceRules={setDeviceRules}
+                  blockBots={blockBots}
+                  onChangeBlockBots={setBlockBots}
+                  fbBridgeEnabled={fbBridgeEnabled}
+                  onChangeFbBridgeEnabled={setFbBridgeEnabled}
+                  inAppBreakout={inAppBreakout}
+                  onChangeInAppBreakout={setInAppBreakout}
+                  utmConfig={utmConfig}
+                  onChangeUtmConfig={setUtmConfig}
+                  botRedirectUrl={botRedirectUrl}
+                  onChangeBotRedirectUrl={setBotRedirectUrl}
+                  ogTitle={ogTitle}
+                  onChangeOgTitle={setOgTitle}
+                  ogDescription={ogDescription}
+                  onChangeOgDescription={setOgDescription}
+                  ogImage={ogImage}
+                  onChangeOgImage={setOgImage}
+                  onUploadOgImage={onUploadImage}
+                  imageLockReason={editImgLockReason}
+                  brokenUrls={link.brokenUrls}
+                  urlHealth={link.urlHealth}
+                />
+              </div>
+            );
+          })()}
         </div>
 
         <div className="flex justify-end gap-2">

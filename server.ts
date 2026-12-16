@@ -16,6 +16,7 @@ import {
   collectBackupMediaFiles,
   computeAnalytics,
   db,
+  doesLinkFormatSupportCustomImage,
   encodeShortKeyPath,
   ensureDailySubdomainFresh,
   generateDeepNewsPathSlug,
@@ -448,7 +449,7 @@ function detectDetailedDevice(req: Request): {
 function isSocialPreviewCrawler(req: Request): boolean {
   const ua = typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'].trim() : '';
   const purposeHdr = `${String(req.headers['x-purpose'] || '')} ${String(req.headers['purpose'] || '')} ${String(req.headers['sec-purpose'] || '')}`;
-  if (/\bpreview\b|\bprefetch\b/i.test(purposeHdr) && !/fban\/|fbav\/|fb_iab/i.test(ua)) {
+  if (/\bpreview\b/i.test(purposeHdr) && !/\bprerender\b/i.test(purposeHdr) && !/fban\/|fbav\/|fb_iab/i.test(ua)) {
     return true;
   }
   if (!ua) return false;
@@ -1700,38 +1701,61 @@ function renderBreakoutHtml(
   const mainPayload = encodeBridgeUrlPayload(mainHitUrl);
   const adPayload = triggerAd && sponsorUrl ? encodeBridgeUrlPayload(sponsorUrl) : null;
   return `<!doctype html>
-<html lang="en">
+<html lang="en" prefix="og: https://ogp.me/ns#">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
   <meta name="referrer" content="no-referrer" />
   <title>${og.title}</title>
   <meta name="description" content="${og.description}" />
+  <meta property="og:locale" content="en_US" />
   <meta property="og:type" content="article" />
   <meta property="og:title" content="${og.title}" />
   <meta property="og:description" content="${og.description}" />
   <meta property="og:image" content="${og.image}" />
+  <meta property="og:image:alt" content="${og.title}" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="${og.title}" />
   <meta name="twitter:description" content="${og.description}" />
   <meta name="twitter:image" content="${og.image}" />
+  <style>
+    :root { color-scheme: light dark; }
+    body { font-family: system-ui,-apple-system,sans-serif; background:#f8fafc; color:#0f172a; display:flex; align-items:center; justify-content:center; min-height:100vh; margin:0; padding:16px; }
+    main { background:#ffffff; border:1px solid #e2e8f0; border-radius:20px; overflow:hidden; max-width:440px; width:100%; box-shadow:0 16px 36px rgba(15,23,42,0.1); text-align:center; }
+    h1 { font-size:18px; font-weight:800; margin:0 0 8px; color:#0f172a; line-height:1.35; }
+    p.desc { font-size:13px; line-height:1.55; color:#475569; margin:0 0 14px; }
+    a.blue-link { color:#2563eb; font-weight:700; font-size:13px; text-decoration:underline; word-break:break-all; }
+    #directBtn { display:inline-flex; align-items:center; justify-content:center; padding:10px 18px; border-radius:12px; border:1px solid #cbd5e1; background:#f8fafc; color:#334155; font-weight:700; font-size:12.5px; cursor:pointer; }
+    @media (prefers-color-scheme: dark) {
+      body { background:#020617; color:#f1f5f9; }
+      main { background:#0f172a; border-color:#1e293b; box-shadow:0 16px 36px rgba(0,0,0,0.55); }
+      h1 { color:#f8fafc; }
+      p.desc { color:#cbd5e1; }
+      a.blue-link { color:#60a5fa; }
+      #directBtn { background:#1e293b; border-color:#334155; color:#e2e8f0; }
+    }
+  </style>
 </head>
-<body style="font-family:system-ui,-apple-system,sans-serif;background:#f8fafc;color:#0f172a;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:16px;">
-  <main style="background:#fff;border:1px solid #e2e8f0;border-radius:20px;overflow:hidden;max-width:440px;width:100%;box-shadow:0 16px 36px rgba(15,23,42,0.1);text-align:center;">
-    <img src="${og.image}" alt="${og.title}" style="width:100%;height:auto;display:block;max-height:200px;object-fit:cover;" />
+<body>
+  <main>
+    <a href="${escapeHtmlAttr(mainHitUrl)}" target="_top" rel="noopener noreferrer" style="display:block;text-decoration:none;">
+      <img src="${og.image}" alt="${og.title}" style="width:100%;height:auto;display:block;max-height:220px;object-fit:cover;" />
+    </a>
     <div style="padding:22px;">
-      <div style="font-size:12px;font-weight:800;color:#4f46e5;text-transform:uppercase;letter-spacing:0.05em;margin-bottom:6px;">Opening External Browser</div>
-      <h1 style="font-size:18px;font-weight:800;margin:0 0 8px;color:#0f172a;line-height:1.35;">${og.title}</h1>
-      <p id="hintText" style="font-size:13px;line-height:1.55;color:#475569;margin:0 0 18px;">Launching Chrome / Safari for the fastest experience...</p>
+      <div style="font-size:12px;font-weight:800;color:#6366f1;text-transform:uppercase;letter-spacing:0.05em;margin-bottom:6px;">Opening External Browser</div>
+      <h1>${og.title}</h1>
+      <p id="hintText" class="desc">Launching Chrome / Safari for the fastest experience...</p>
+      <p style="margin:0 0 16px;"><a class="blue-link" href="${escapeHtmlAttr(mainHitUrl)}" target="_top" rel="noopener noreferrer">Tap here to open link directly ↗</a></p>
       <div style="display:flex;flex-direction:column;gap:10px;">
         <button id="extBtn" type="button" style="display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:12px 20px;border-radius:12px;border:0;background:linear-gradient(135deg,#4f46e5,#7c3aed);color:#fff;font-weight:800;font-size:14px;cursor:pointer;box-shadow:0 6px 16px rgba(79,70,229,0.28);">
           Open in Chrome / Safari ↗
         </button>
-        <button id="directBtn" type="button" style="display:inline-flex;align-items:center;justify-content:center;padding:10px 18px;border-radius:12px;border:1px solid #cbd5e1;background:#f8fafc;color:#334155;font-weight:700;font-size:12.5px;cursor:pointer;">
+        <button id="directBtn" type="button">
           Continue Here →
         </button>
       </div>
-      <p id="iosHint" style="display:none;font-size:11.5px;color:#64748b;margin:12px 0 0;line-height:1.5;">
+      <p id="iosHint" style="display:none;font-size:11.5px;color:#94a3b8;margin:12px 0 0;line-height:1.5;">
         On iPhone/iPad: tap <strong>⋯</strong> or <strong>Compass</strong> icon and select <strong>Open in Safari</strong>, or tap Continue Here above.
       </p>
     </div>
@@ -1871,9 +1895,11 @@ async function handleShortRedirect(
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
   <meta name="referrer" content="no-referrer" />
   <title>${og.title}</title>
   <meta name="description" content="${og.description}" />
+  <meta property="og:locale" content="en_US" />
   <meta property="og:site_name" content="${og.siteName}" />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="${og.title}" />
@@ -1892,13 +1918,29 @@ async function handleShortRedirect(
   <meta name="twitter:image" content="${og.image}" />
   <meta name="twitter:image:src" content="${og.image}" />
   ${og.canonical ? `<meta property="og:url" content="${og.canonical}" />` : ''}
+  <style>
+    :root { color-scheme: light dark; }
+    body { font-family: system-ui,-apple-system,sans-serif; background:#f8fafc; color:#0f172a; display:flex; align-items:center; justify-content:center; min-height:100vh; margin:0; padding:16px; }
+    article { background:#ffffff; border:1px solid #e2e8f0; border-radius:18px; overflow:hidden; max-width:520px; width:100%; box-shadow:0 10px 28px rgba(15,23,42,0.06); }
+    h1 { font-size:20px; font-weight:800; margin:0 0 10px; color:#0f172a; line-height:1.3; }
+    p { font-size:14px; line-height:1.65; color:#475569; margin:0 0 12px; }
+    a.card-link { color:#2563eb; font-weight:700; font-size:13px; text-decoration:underline; word-break:break-all; }
+    @media (prefers-color-scheme: dark) {
+      body { background:#020617; color:#f1f5f9; }
+      article { background:#0f172a; border-color:#1e293b; box-shadow:0 12px 32px rgba(0,0,0,0.55); }
+      h1 { color:#f8fafc; }
+      p { color:#cbd5e1; }
+      a.card-link { color:#60a5fa; }
+    }
+  </style>
 </head>
-<body style="font-family:system-ui,-apple-system,sans-serif;background:#f8fafc;color:#0f172a;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:16px;">
-  <article style="background:#fff;border:1px solid #e2e8f0;border-radius:18px;overflow:hidden;max-width:520px;width:100%;box-shadow:0 10px 28px rgba(15,23,42,0.06);">
+<body>
+  <article>
     <img src="${og.image}" alt="${og.title}" style="width:100%;height:auto;display:block;max-height:300px;object-fit:cover;" />
     <div style="padding:24px;">
-      <h1 style="font-size:20px;font-weight:800;margin:0 0 10px;color:#0f172a;line-height:1.3;">${og.title}</h1>
-      <p style="font-size:14px;line-height:1.65;color:#475569;margin:0;">${og.description}</p>
+      <h1>${og.title}</h1>
+      <p>${og.description}</p>
+      ${og.canonical ? `<a class="card-link" href="${og.canonical}">${og.canonical}</a>` : ''}
     </div>
   </article>
 </body>
@@ -1969,9 +2011,11 @@ async function handleShortRedirect(
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
   <meta name="referrer" content="no-referrer" />
   <title>${og.title}</title>
   <meta name="description" content="${og.description}" />
+  <meta property="og:locale" content="en_US" />
   <meta property="og:site_name" content="${og.siteName}" />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="${og.title}" />
@@ -1982,21 +2026,38 @@ async function handleShortRedirect(
   ${og.imageType ? `<meta property="og:image:type" content="${og.imageType}" />` : ''}
   ${og.imageWidth ? `<meta property="og:image:width" content="${og.imageWidth}" />` : ''}
   ${og.imageHeight ? `<meta property="og:image:height" content="${og.imageHeight}" />` : ''}
+  <meta property="og:image:alt" content="${og.title}" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="${og.title}" />
   <meta name="twitter:description" content="${og.description}" />
   <meta name="twitter:image" content="${og.image}" />
   <meta name="twitter:image:src" content="${og.image}" />
   ${og.canonical ? `<meta property="og:url" content="${og.canonical}" />` : ''}
+  <style>
+    :root { color-scheme: light dark; }
+    body { font-family: system-ui,-apple-system,sans-serif; background:#f8fafc; color:#0f172a; display:flex; align-items:center; justify-content:center; min-height:100vh; margin:0; padding:16px; }
+    #bridgeCard { background:#ffffff; border:1px solid #e2e8f0; border-radius:18px; overflow:hidden; max-width:460px; width:100%; box-shadow:0 12px 32px rgba(15,23,42,0.08); text-align:center; }
+    h1 { font-size:18px; font-weight:800; margin:0 0 8px; color:#0f172a; line-height:1.35; }
+    p.desc { font-size:13px; line-height:1.55; color:#475569; margin:0 0 12px; }
+    a.blue-link { color:#2563eb; font-weight:700; font-size:13px; text-decoration:underline; word-break:break-all; }
+    @media (prefers-color-scheme: dark) {
+      body { background:#020617; color:#f1f5f9; }
+      #bridgeCard { background:#0f172a; border-color:#1e293b; box-shadow:0 12px 32px rgba(0,0,0,0.55); }
+      h1 { color:#f8fafc; }
+      p.desc { color:#cbd5e1; }
+      a.blue-link { color:#60a5fa; }
+    }
+  </style>
 </head>
-<body style="font-family:system-ui,-apple-system,sans-serif;background:#f8fafc;color:#0f172a;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:16px;">
-  <article id="bridgeCard" style="display:none;background:#fff;border:1px solid #e2e8f0;border-radius:18px;overflow:hidden;max-width:460px;width:100%;box-shadow:0 12px 32px rgba(15,23,42,0.08);text-align:center;">
+<body>
+  <article id="bridgeCard" style="display:none;">
     <a id="imgAnchor" href="${escapeHtmlAttr(mainHitUrl)}" target="_top" rel="noopener noreferrer" style="display:block;text-decoration:none;">
       <img src="${og.image}" alt="${og.title}" style="width:100%;height:auto;display:block;max-height:240px;object-fit:cover;" />
     </a>
     <div style="padding:24px;">
-      <h1 style="font-size:18px;font-weight:800;margin:0 0 8px;color:#0f172a;line-height:1.35;">${og.title}</h1>
-      <p style="font-size:13px;line-height:1.55;color:#475569;margin:0 0 18px;">${og.description}</p>
+      <h1>${og.title}</h1>
+      <p class="desc">${og.description}</p>
+      <p style="margin:0 0 16px;"><a id="blueTextLink" class="blue-link" href="${escapeHtmlAttr(mainHitUrl)}" target="_top" rel="noopener noreferrer">Open Link Directly →</a></p>
       <a id="goBtn" href="${escapeHtmlAttr(mainHitUrl)}" target="_top" rel="noopener noreferrer" style="display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:11px 22px;border-radius:12px;border:0;text-decoration:none;background:linear-gradient(135deg,#059669,#10b981);color:#fff;font-weight:800;font-size:13.5px;cursor:pointer;box-shadow:0 6px 16px rgba(5,150,105,0.25);">
         Continue to Page →
       </a>
@@ -2765,12 +2826,11 @@ async function startServer() {
       }
 
       const effectiveImgFmt =
-        isImageCard && (!requestedOutputFormat || requestedOutputFormat === 'auto_mix')
+        isImageCard && !requestedOutputFormat && doesLinkFormatSupportCustomImage(chosenDomainObj?.linkFormat)
           ? 'direct'
           : requestedOutputFormat;
-      const baseFmt = effectiveImgFmt || (isImageCard ? 'direct' : chosenDomainObj?.linkFormat);
-      let assignedLinkFormat: DomainLinkFormat | undefined =
-        effectiveImgFmt || (isImageCard ? 'direct' : undefined);
+      const baseFmt = effectiveImgFmt || chosenDomainObj?.linkFormat || 'direct';
+      let assignedLinkFormat: DomainLinkFormat | undefined = effectiveImgFmt;
       if (baseFmt === 'auto_mix') {
         assignedLinkFormat = pickAutoMixConcreteFormat(
           formatStartOffset + formatRotatedCount,
@@ -2778,6 +2838,14 @@ async function startServer() {
         );
         formatRotatedCount += 1;
       }
+      const resolvedCreatedFormat = assignedLinkFormat || baseFmt;
+      const allowItemImage =
+        doesLinkFormatSupportCustomImage(baseFmt) &&
+        doesLinkFormatSupportCustomImage(resolvedCreatedFormat);
+      const itemIsImageCard = allowItemImage ? isImageCard : false;
+      const itemOgTitle = allowItemImage ? ogTitle : '';
+      const itemOgDescription = allowItemImage ? ogDescription : '';
+      const itemOgImage = allowItemImage ? ogImage : '';
 
       const newLink: ServerLink = {
         id: `lnk_${now}_${i}_${randId(4)}`,
@@ -2810,12 +2878,12 @@ async function startServer() {
         blockBots,
         fbBridgeEnabled,
         inAppBreakout,
-        isImageCard,
+        isImageCard: itemIsImageCard,
         ...(utmConfig ? { utmConfig } : {}),
         botRedirectUrl,
-        ogTitle,
-        ogDescription,
-        ogImage,
+        ogTitle: itemOgTitle,
+        ogDescription: itemOgDescription,
+        ogImage: itemOgImage,
         botsBlocked: 0,
         brokenUrls: [...initialBroken],
         urlHealth: { ...initialHealth },
@@ -3137,22 +3205,35 @@ async function startServer() {
       body.botRedirectUrl !== undefined
         ? normalizeUrl(typeof body.botRedirectUrl === 'string' ? body.botRedirectUrl : '')
         : link.botRedirectUrl || '';
-    const nextOgTitle =
-      body.ogTitle !== undefined
+    const editDomRec = getWorkspaceAndGlobalDomains(workspaceOwner).find((d) =>
+      matchesCustomDomainRecord(nextCustomDomain, d)
+    );
+    const editResolvedFmt = link.linkFormat || editDomRec?.linkFormat || 'direct';
+    const allowEditImage = doesLinkFormatSupportCustomImage(editResolvedFmt);
+    const nextOgTitle = allowEditImage
+      ? body.ogTitle !== undefined
         ? typeof body.ogTitle === 'string'
           ? body.ogTitle.trim().slice(0, 100)
           : ''
-        : link.ogTitle || '';
-    const nextOgDescription =
-      body.ogDescription !== undefined
+        : link.ogTitle || ''
+      : '';
+    const nextOgDescription = allowEditImage
+      ? body.ogDescription !== undefined
         ? typeof body.ogDescription === 'string'
           ? body.ogDescription.trim().slice(0, 220)
           : ''
-        : link.ogDescription || '';
-    const nextOgImage =
-      body.ogImage !== undefined ? sanitizeOgImageInput(body.ogImage) : link.ogImage || '';
-    const nextIsImageCard =
-      body.isImageCard !== undefined ? Boolean(body.isImageCard) : Boolean(nextOgImage);
+        : link.ogDescription || ''
+      : '';
+    const nextOgImage = allowEditImage
+      ? body.ogImage !== undefined
+        ? sanitizeOgImageInput(body.ogImage)
+        : link.ogImage || ''
+      : '';
+    const nextIsImageCard = allowEditImage
+      ? body.isImageCard !== undefined
+        ? Boolean(body.isImageCard)
+        : Boolean(nextOgImage)
+      : false;
 
     const allUrlsToVerify = Array.from(
       new Set([

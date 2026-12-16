@@ -8,6 +8,10 @@ function encodeShortKeyPathClient(shortKey: string): string {
     .join('/');
 }
 
+export function doesLinkFormatSupportCustomImage(format?: DomainLinkFormat): boolean {
+  return format !== 'search_app' && format !== 'google_url' && format !== 'auto_mix';
+}
+
 function encodeInnerQuerySeparatorsClient(rawUrl: string): string {
   return encodeURIComponent(String(rawUrl || '').trim());
 }

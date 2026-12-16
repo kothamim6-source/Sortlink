@@ -2,6 +2,7 @@ import {
   AlertTriangle,
   Globe,
   Image as ImageIcon,
+  Lock,
   Monitor,
   Plus,
   Shield,
@@ -138,6 +139,7 @@ interface TargetingRulesPanelProps {
   ogImage?: string;
   onChangeOgImage?: (next: string) => void;
   onUploadOgImage?: (file: File) => Promise<string | null>;
+  imageLockReason?: string;
   brokenUrls?: string[];
   urlHealth?: Record<string, UrlHealthStatus>;
 }
@@ -164,6 +166,7 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
   ogImage = '',
   onChangeOgImage,
   onUploadOgImage,
+  imageLockReason = '',
   brokenUrls = [],
   urlHealth = {},
 }) => {
@@ -669,11 +672,27 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
             )}
 
             {onChangeOgTitle && onChangeOgDescription && onChangeOgImage && (
-              <div className="bg-[#0f172a] border border-slate-800 rounded-xl p-3.5 space-y-2.5">
-                <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-100">
-                  <ImageIcon className="w-3.5 h-3.5 text-indigo-400" />
-                  <span>OpenGraph Safe Card Override (Optional)</span>
+              <div className={`bg-[#0f172a] border rounded-xl p-3.5 space-y-2.5 ${imageLockReason ? 'border-amber-800/70 opacity-85' : 'border-slate-800'}`}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-100">
+                    {imageLockReason ? (
+                      <Lock className="w-3.5 h-3.5 text-amber-400" />
+                    ) : (
+                      <ImageIcon className="w-3.5 h-3.5 text-indigo-400" />
+                    )}
+                    <span>OpenGraph Safe Card Override (Optional)</span>
+                  </div>
+                  {imageLockReason && (
+                    <span className="text-[10.5px] font-bold text-amber-300 bg-amber-950/60 border border-amber-800/70 px-2 py-0.5 rounded-md">
+                      🔒 Locked for current link format
+                    </span>
+                  )}
                 </div>
+                {imageLockReason && (
+                  <div className="text-[11px] text-amber-200 bg-amber-950/40 border border-amber-800/60 rounded-lg px-3 py-2">
+                    {imageLockReason}
+                  </div>
+                )}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                   <div>
                     <label className="block text-[11px] font-medium text-slate-400 mb-1">
@@ -681,10 +700,11 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
                     </label>
                     <input
                       type="text"
-                      value={ogTitle}
+                      disabled={Boolean(imageLockReason)}
+                      value={imageLockReason ? '' : ogTitle}
                       onChange={(e) => onChangeOgTitle(e.target.value)}
-                      placeholder="e.g. 2026 Lifestyle & Daily Tech Tips"
-                      className="w-full px-3 py-2 border border-slate-700 rounded-xl text-xs bg-[#0b1120] text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500"
+                      placeholder={imageLockReason ? 'Locked for Google wrapper links' : 'e.g. 2026 Lifestyle & Daily Tech Tips'}
+                      className="w-full px-3 py-2 border border-slate-700 rounded-xl text-xs bg-[#0b1120] text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed"
                     />
                   </div>
                   <div>
@@ -694,10 +714,11 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
                     <div className="flex items-center gap-1.5">
                       <input
                         type="text"
-                        value={ogImage}
+                        disabled={Boolean(imageLockReason)}
+                        value={imageLockReason ? '' : ogImage}
                         onChange={(e) => onChangeOgImage(e.target.value)}
-                        placeholder="Auto or /media/... or https://..."
-                        className="flex-1 min-w-0 font-mono-code px-3 py-2 border border-slate-700 rounded-xl text-xs bg-[#0b1120] text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500"
+                        placeholder={imageLockReason ? 'Locked — switch to Direct / Share.google / Translate' : 'Auto or /media/... or https://...'}
+                        className="flex-1 min-w-0 font-mono-code px-3 py-2 border border-slate-700 rounded-xl text-xs bg-[#0b1120] text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed"
                       />
                       {onUploadOgImage && (
                         <>
@@ -705,17 +726,18 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
                             ref={ogFileInputRef}
                             type="file"
                             accept="image/*"
+                            disabled={Boolean(imageLockReason)}
                             onChange={(e) => void handleOgFileChange(e)}
                             className="hidden"
                           />
                           <button
                             type="button"
-                            disabled={uploadingOg}
+                            disabled={uploadingOg || Boolean(imageLockReason)}
                             onClick={() => ogFileInputRef.current?.click()}
-                            className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-slate-700 bg-slate-800/80 text-slate-200 font-semibold text-[11px] hover:bg-slate-800 cursor-pointer whitespace-nowrap disabled:opacity-60"
+                            className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-slate-700 bg-slate-800/80 text-slate-200 font-semibold text-[11px] hover:bg-slate-800 cursor-pointer whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
                           >
-                            <UploadCloud className="w-3.5 h-3.5" />
-                            <span>{uploadingOg ? 'Uploading...' : 'Upload'}</span>
+                            {imageLockReason ? <Lock className="w-3.5 h-3.5" /> : <UploadCloud className="w-3.5 h-3.5" />}
+                            <span>{imageLockReason ? 'Locked' : uploadingOg ? 'Uploading...' : 'Upload'}</span>
                           </button>
                         </>
                       )}
@@ -728,10 +750,11 @@ export const TargetingRulesPanel: React.FC<TargetingRulesPanelProps> = ({
                   </label>
                   <input
                     type="text"
-                    value={ogDescription}
+                    disabled={Boolean(imageLockReason)}
+                    value={imageLockReason ? '' : ogDescription}
                     onChange={(e) => onChangeOgDescription(e.target.value)}
-                    placeholder="e.g. Explore helpful insights, guides, and curated resources."
-                    className="w-full px-3 py-2 border border-slate-700 rounded-xl text-xs bg-[#0b1120] text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500"
+                    placeholder={imageLockReason ? 'Locked for Google wrapper links' : 'e.g. Explore helpful insights, guides, and curated resources.'}
+                    className="w-full px-3 py-2 border border-slate-700 rounded-xl text-xs bg-[#0b1120] text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed"
                   />
                 </div>
               </div>
