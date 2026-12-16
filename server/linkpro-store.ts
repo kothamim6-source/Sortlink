@@ -937,7 +937,7 @@ export function generateDeepNewsPathSlug(): string {
 
 export function allocateFreshLinkSubdomainHost(d: ServerCustomDomain): string {
   const base = normalizeCustomDomain(d.domain) || d.domain.toLowerCase();
-  if (!d.dailySubdomainEnabled || isPlatformSubdomainHost(base)) {
+  if (isPlatformSubdomainHost(base)) {
     return getEffectiveDomainHost(d);
   }
   const prefixes = ['blog', 'news', 'post', 'tips', 'read', 'info', 'hub', 'feed', 'note'];

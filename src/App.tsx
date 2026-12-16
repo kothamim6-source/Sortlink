@@ -385,8 +385,8 @@ export default function App() {
         showToast('Please select a valid image file (PNG, JPG, WebP, GIF, BMP, AVIF).', true);
         return null;
       }
-      if (file.size > 25 * 1024 * 1024) {
-        showToast('Image file size must be 25 MB or less.', true);
+      if (file.size > 50 * 1024 * 1024) {
+        showToast('Image file size must be 50 MB or less.', true);
         return null;
       }
       const processed = await prepareSocialCardImageDataUrl(file);

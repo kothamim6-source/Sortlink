@@ -384,6 +384,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
     linkFormatMode,
     customDomains.length,
     activePreviewDomainRecord,
+    ogImage,
   ]);
 
   const topGeo = analytics.topCountries[0]?.country || stats.topGeo;
@@ -460,7 +461,12 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
         freshSubdomainPerLink,
         naturalBlogSlug: slugStyle === 'blog',
         deepNewsPath: slugStyle === 'deep_news',
-        outputFormat: linkFormatMode === 'auto' ? undefined : linkFormatMode,
+        outputFormat:
+          ogImage.trim() && (linkFormatMode === 'auto' || linkFormatMode === 'auto_mix')
+            ? 'direct'
+            : linkFormatMode === 'auto'
+            ? undefined
+            : linkFormatMode,
         urlWeights: Object.keys(cleanWeights).length > 0 ? cleanWeights : undefined,
         geoRules,
         deviceRules,

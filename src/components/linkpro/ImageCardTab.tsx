@@ -183,17 +183,12 @@ export const ImageCardTab: React.FC<ImageCardTabProps> = ({
 
   const previewShareUrl = useMemo(() => {
     const directSample = `https://${previewHostLabel}/${previewSlugPath}`;
-    const domFmt: DomainLinkFormat = activePreviewDomainRecord?.linkFormat || 'direct';
-    const resolvedFmt: DomainLinkFormat = outputMode === 'auto' ? domFmt : outputMode;
-    const domTag =
-      activePreviewDomainRecord?.appendQueryTag !== undefined
-        ? Boolean(activePreviewDomainRecord.appendQueryTag)
-        : domFmt !== 'direct';
+    const resolvedFmt: DomainLinkFormat = outputMode === 'auto' ? 'direct' : outputMode;
     return buildFormattedLinkPreview(
       directSample,
       previewSlugPath,
       resolvedFmt,
-      outputMode === 'auto' ? domTag : resolvedFmt !== 'direct',
+      resolvedFmt !== 'direct',
       'HTTZ2F',
       activePreviewDomainRecord?.customPrefix
     );
@@ -287,8 +282,8 @@ export const ImageCardTab: React.FC<ImageCardTabProps> = ({
         freshSubdomainPerLink,
         naturalBlogSlug: slugStyle === 'blog',
         deepNewsPath: slugStyle === 'deep_news',
-        outputFormat: outputMode === 'auto' ? undefined : outputMode,
-        inAppBreakout: true,
+        outputFormat: outputMode === 'auto' ? 'direct' : outputMode,
+        inAppBreakout: false,
         isImageCard: true,
         ogTitle: cardTitle.trim(),
         ogDescription: '',
@@ -827,9 +822,7 @@ export const ImageCardTab: React.FC<ImageCardTabProps> = ({
               <span className="text-[11px] font-medium text-slate-400">Generated Link Preview</span>
               <span className="text-[10.5px] font-semibold text-indigo-300">
                 {getDomainFormatBadgeLabel(
-                  outputMode === 'auto'
-                    ? activePreviewDomainRecord?.linkFormat || 'direct'
-                    : outputMode
+                  outputMode === 'auto' ? 'direct' : outputMode
                 )}
               </span>
             </div>

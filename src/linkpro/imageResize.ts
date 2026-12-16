@@ -62,13 +62,10 @@ export async function prepareSocialCardImageDataUrl(
 
     if (typeof createImageBitmap === 'function') {
       try {
-        bitmap = await createImageBitmap(file, {
-          resizeWidth: 1600,
-          resizeQuality: 'medium',
-        });
+        bitmap = await createImageBitmap(file);
         source = bitmap;
-        origWidth = bitmap.width;
-        origHeight = bitmap.height;
+        origWidth = bitmap.width || TARGET_WIDTH;
+        origHeight = bitmap.height || TARGET_HEIGHT;
       } catch {
         bitmap = null;
       }
@@ -83,7 +80,8 @@ export async function prepareSocialCardImageDataUrl(
     }
 
     if (origWidth <= 0 || origHeight <= 0) {
-      throw new Error('Invalid image dimensions.');
+      origWidth = TARGET_WIDTH;
+      origHeight = TARGET_HEIGHT;
     }
 
     const canvas = document.createElement('canvas');

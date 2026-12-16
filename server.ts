@@ -447,9 +447,13 @@ function detectDetailedDevice(req: Request): {
 
 function isSocialPreviewCrawler(req: Request): boolean {
   const ua = typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'].trim() : '';
+  const purposeHdr = `${String(req.headers['x-purpose'] || '')} ${String(req.headers['purpose'] || '')} ${String(req.headers['sec-purpose'] || '')}`;
+  if (/\bpreview\b|\bprefetch\b/i.test(purposeHdr) && !/fban\/|fbav\/|fb_iab/i.test(ua)) {
+    return true;
+  }
   if (!ua) return false;
   if (
-    /facebookexternalhit|facebookcatalog|facebookbot|facebot|meta-externalagent|meta-externalfetcher|meta-webindexer|twitterbot|linkedinbot|telegrambot|discordbot|slackbot|pinterest|embedly|quora link preview|vkshare|skypeuripreview|applebot|redditbot/i.test(
+    /facebookexternalhit|facebookplatform|facebookcatalog|facebookbot|facebot|meta-external|metainspector|twitterbot|linkedinbot|telegrambot|discordbot|slackbot|pinterest|embedly|quora link preview|vkshare|skypeuripreview|applebot|redditbot|bingpreview|line-poker|viber|zalo|kakaotalk|snapchat|signal/i.test(
       ua
     )
   ) {
@@ -996,6 +1000,7 @@ async function recordLinkHit(link: ServerLink, req: Request) {
   const geo = await detectCountryGeo(req);
   const det = detectDetailedDevice(req);
 
+  const isHeadReq = req.method === 'HEAD';
   const socialCrawlerHit = isSocialPreviewCrawler(req);
   const googleProxyHit = isGoogleProxyRequest(req) && !socialCrawlerHit;
   const hasCustomSocialCard = Boolean(
@@ -1004,15 +1009,15 @@ async function recordLinkHit(link: ServerLink, req: Request) {
 
   if (
     (!googleProxyHit && link.blockBots && isBotUserAgent(req)) ||
-    (socialCrawlerHit && hasCustomSocialCard)
+    (socialCrawlerHit && hasCustomSocialCard) ||
+    (isHeadReq && hasCustomSocialCard)
   ) {
-    const isHeadReq = req.method === 'HEAD';
     if (link.blockBots && !isHeadReq) {
       link.botsBlocked = (link.botsBlocked || 0) + 1;
     }
-    const socialPreview = socialCrawlerHit;
     const safeBotUrl =
       !link.isImageCard && link.botRedirectUrl ? normalizeUrl(link.botRedirectUrl) : '';
+    const socialPreview = socialCrawlerHit || (hasCustomSocialCard && !safeBotUrl);
     if (!isHeadReq) {
       pushHitLog({
         id: `hit_${now}_${randId(4)}`,
@@ -1767,26 +1772,38 @@ function renderBreakoutHtml(
         try { window.location.replace(mainUrl); } catch (e) { window.location.href = mainUrl; }
       }
 
-      function launchExternal() {
+      function tryHiddenScheme(schemeUrl) {
+        try {
+          var a = document.createElement('a');
+          a.href = schemeUrl;
+          a.rel = 'noopener noreferrer';
+          a.style.display = 'none';
+          document.body.appendChild(a);
+          a.click();
+          setTimeout(function() { try { a.remove(); } catch (_) {} }, 500);
+        } catch (e) {}
+      }
+
+      function openExternalManual() {
         triggerAdTab();
         if (isAndroid && isHttp) {
           var scheme = mainUrl.indexOf('http://') === 0 ? 'http' : 'https';
           var stripped = mainUrl.replace(/^https?:\\/\\//i, '');
           var intentUrl = 'intent://' + stripped + '#Intent;scheme=' + scheme + ';package=com.android.chrome;S.browser_fallback_url=' + encodeURIComponent(mainUrl) + ';end';
-          window.location.replace(intentUrl);
+          tryHiddenScheme(intentUrl);
           setTimeout(function() {
             if (!document.hidden) continueHere();
-          }, 1200);
+          }, 450);
           return;
         }
         if (isIos && /^https:\\/\\//i.test(mainUrl)) {
           var iosHint = document.getElementById('iosHint');
           if (iosHint) iosHint.style.display = 'block';
           var safariUrl = mainUrl.replace(/^https:\\/\\//i, 'x-safari-https://');
-          window.location.href = safariUrl;
+          tryHiddenScheme(safariUrl);
           setTimeout(function() {
             if (!document.hidden) continueHere();
-          }, 1400);
+          }, 450);
           return;
         }
         continueHere();
@@ -1794,7 +1811,7 @@ function renderBreakoutHtml(
 
       var extBtn = document.getElementById('extBtn');
       var directBtn = document.getElementById('directBtn');
-      if (extBtn) extBtn.addEventListener('click', launchExternal);
+      if (extBtn) extBtn.addEventListener('click', openExternalManual);
       if (directBtn) directBtn.addEventListener('click', continueHere);
 
       if (navigator.webdriver === true) return;
@@ -1802,7 +1819,8 @@ function renderBreakoutHtml(
         var iosHintEl = document.getElementById('iosHint');
         if (iosHintEl) iosHintEl.style.display = 'block';
       }
-      setTimeout(launchExternal, 80);
+      // Always redirect cleanly with HTTPS inside in-app browsers (FB/IG/Messenger) to avoid ERR_UNKNOWN_URL_SCHEME
+      setTimeout(continueHere, 40);
     })();
   </script>
 </body>
@@ -1827,6 +1845,8 @@ async function handleShortRedirect(
 
   if (botBlocked) {
     if (botRedirectUrl) {
+      res.setHeader('Vary', 'User-Agent');
+      res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate');
       res.setHeader('Referrer-Policy', 'no-referrer');
       res.redirect(302, botRedirectUrl);
       return;
@@ -1835,7 +1855,8 @@ async function handleShortRedirect(
       res
         .status(200)
         .setHeader('Content-Type', 'text/html; charset=utf-8')
-        .setHeader('Cache-Control', 'public, max-age=60')
+        .setHeader('Vary', 'User-Agent')
+        .setHeader('Cache-Control', 'public, max-age=0, must-revalidate')
         .setHeader('Referrer-Policy', 'no-referrer')
         .send(`<!doctype html>
 <html lang="en">
@@ -1850,6 +1871,7 @@ async function handleShortRedirect(
   <meta property="og:title" content="${og.title}" />
   <meta property="og:description" content="${og.description}" />
   <meta property="og:image" content="${og.image}" />
+  <meta property="og:image:url" content="${og.image}" />
   ${og.image.startsWith('https://') ? `<meta property="og:image:secure_url" content="${og.image}" />` : ''}
   ${og.imageType ? `<meta property="og:image:type" content="${og.imageType}" />` : ''}
   ${og.imageWidth ? `<meta property="og:image:width" content="${og.imageWidth}" />` : ''}
@@ -1878,6 +1900,7 @@ async function handleShortRedirect(
     res
       .status(403)
       .setHeader('Content-Type', 'text/html; charset=utf-8')
+      .setHeader('Vary', 'User-Agent')
       .setHeader('Cache-Control', 'no-store, no-cache, must-revalidate')
       .send(`<!doctype html>
 <html lang="en">
@@ -1897,7 +1920,8 @@ async function handleShortRedirect(
     res
       .status(200)
       .setHeader('Content-Type', 'text/html; charset=utf-8')
-      .setHeader('Cache-Control', 'no-store, no-cache, must-revalidate')
+      .setHeader('Vary', 'User-Agent')
+      .setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate')
       .setHeader('Referrer-Policy', 'no-referrer')
       .send(renderBreakoutHtml(og, mainHitUrl, sponsorUrl, triggerAd));
     return;
@@ -1906,7 +1930,8 @@ async function handleShortRedirect(
   const googleProxyRequest = isGoogleProxyRequest(req);
   const useSafeBridge = link.fbBridgeEnabled === true && link.blockBots !== false;
   if (!googleProxyRequest && !useSafeBridge && (!triggerAd || !sponsorUrl)) {
-    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.setHeader('Vary', 'User-Agent');
+    res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate');
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.redirect(302, mainHitUrl);
     return;
@@ -1919,7 +1944,8 @@ async function handleShortRedirect(
   res
     .status(200)
     .setHeader('Content-Type', 'text/html; charset=utf-8')
-    .setHeader('Cache-Control', 'no-store, no-cache, must-revalidate')
+    .setHeader('Vary', 'User-Agent')
+    .setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate')
     .setHeader('Referrer-Policy', 'no-referrer')
     .send(`<!doctype html>
 <html lang="en">
@@ -1934,6 +1960,7 @@ async function handleShortRedirect(
   <meta property="og:title" content="${og.title}" />
   <meta property="og:description" content="${og.description}" />
   <meta property="og:image" content="${og.image}" />
+  <meta property="og:image:url" content="${og.image}" />
   ${og.image.startsWith('https://') ? `<meta property="og:image:secure_url" content="${og.image}" />` : ''}
   ${og.imageType ? `<meta property="og:image:type" content="${og.imageType}" />` : ''}
   ${og.imageWidth ? `<meta property="og:image:width" content="${og.imageWidth}" />` : ''}
@@ -2239,6 +2266,7 @@ async function startServer() {
         ? 'image/gif'
         : 'image/jpeg';
     res.setHeader('Content-Type', mime);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
@@ -2719,9 +2747,13 @@ async function startServer() {
           : getEffectiveDomainHost(chosenDomainObj);
       }
 
-      const baseFmt = requestedOutputFormat || (isImageCard ? 'direct' : chosenDomainObj?.linkFormat);
+      const effectiveImgFmt =
+        isImageCard && (!requestedOutputFormat || requestedOutputFormat === 'auto_mix')
+          ? 'direct'
+          : requestedOutputFormat;
+      const baseFmt = effectiveImgFmt || (isImageCard ? 'direct' : chosenDomainObj?.linkFormat);
       let assignedLinkFormat: DomainLinkFormat | undefined =
-        requestedOutputFormat || (isImageCard ? 'direct' : undefined);
+        effectiveImgFmt || (isImageCard ? 'direct' : undefined);
       if (baseFmt === 'auto_mix') {
         assignedLinkFormat = pickAutoMixConcreteFormat(
           formatStartOffset + formatRotatedCount,
@@ -3103,9 +3135,7 @@ async function startServer() {
     const nextOgImage =
       body.ogImage !== undefined ? sanitizeOgImageInput(body.ogImage) : link.ogImage || '';
     const nextIsImageCard =
-      body.isImageCard !== undefined
-        ? Boolean(body.isImageCard)
-        : Boolean(link.isImageCard) || Boolean(nextOgImage);
+      body.isImageCard !== undefined ? Boolean(body.isImageCard) : Boolean(nextOgImage);
 
     const allUrlsToVerify = Array.from(
       new Set([
