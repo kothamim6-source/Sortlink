@@ -351,7 +351,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
     const hasImg = Boolean(ogImage.trim());
     const domFmt: DomainLinkFormat = hasImg
       ? 'direct'
-      : activePreviewDomainRecord?.linkFormat || 'search_app';
+      : activePreviewDomainRecord?.linkFormat || 'direct';
     const domTag =
       hasImg && domFmt === 'direct'
         ? false
@@ -1006,10 +1006,14 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                 />
                 {bulkDetectedUrls.length > 0 && (() => {
                   const directPreview = `${previewBaseOrigin}/${previewSlugExample}`;
-                  const domFmt: DomainLinkFormat =
-                    activePreviewDomainRecord?.linkFormat || 'direct';
+                  const hasImg = Boolean(ogImage.trim());
+                  const domFmt: DomainLinkFormat = hasImg
+                    ? 'direct'
+                    : activePreviewDomainRecord?.linkFormat || 'direct';
                   const domTag =
-                    activePreviewDomainRecord?.appendQueryTag !== undefined
+                    hasImg && domFmt === 'direct'
+                      ? false
+                      : activePreviewDomainRecord?.appendQueryTag !== undefined
                       ? Boolean(activePreviewDomainRecord.appendQueryTag)
                       : domFmt !== 'direct';
                   const effectiveFmt: DomainLinkFormat =

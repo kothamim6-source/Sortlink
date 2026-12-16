@@ -476,7 +476,7 @@ export async function deleteTeamMemberApi(
 export async function addCustomDomainApi(
   domain: string,
   isDefault = false,
-  linkFormat: DomainLinkFormat = 'search_app',
+  linkFormat: DomainLinkFormat = 'direct',
   customPrefix = '',
   appendQueryTag = true
 ): Promise<{ domain: LinkProCustomDomain; customDomains: LinkProCustomDomain[] }> {
@@ -540,7 +540,7 @@ export async function adminAddGlobalDomainApi(
   domain: string,
   isDefault = false,
   dailySubdomainEnabled = true,
-  linkFormat: DomainLinkFormat = 'search_app',
+  linkFormat: DomainLinkFormat = 'direct',
   customPrefix = '',
   appendQueryTag = true
 ): Promise<{
@@ -564,7 +564,7 @@ export async function adminAddGlobalDomainApi(
 export async function adminAddGlobalDomainsBulkApi(
   domains: string,
   dailySubdomainEnabled = true,
-  linkFormat: DomainLinkFormat = 'search_app',
+  linkFormat: DomainLinkFormat = 'direct',
   customPrefix = '',
   appendQueryTag = true
 ): Promise<{

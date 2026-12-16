@@ -771,11 +771,7 @@ export function parseDomainSubmission(
 }
 
 function encodeInnerQuerySeparators(rawUrl: string): string {
-  const qIdx = rawUrl.indexOf('?');
-  if (qIdx === -1) return rawUrl;
-  const base = rawUrl.slice(0, qIdx + 1);
-  const query = rawUrl.slice(qIdx + 1).replace(/&/g, '%26');
-  return `${base}${query}`;
+  return encodeURIComponent(String(rawUrl || '').trim());
 }
 
 export function buildFormattedShortUrl(

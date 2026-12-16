@@ -25544,11 +25544,7 @@ function parseDomainSubmission(rawInput, fallbackFormat, fallbackCustomPrefix, f
   };
 }
 function encodeInnerQuerySeparators(rawUrl) {
-  const qIdx = rawUrl.indexOf("?");
-  if (qIdx === -1) return rawUrl;
-  const base = rawUrl.slice(0, qIdx + 1);
-  const query = rawUrl.slice(qIdx + 1).replace(/&/g, "%26");
-  return `${base}${query}`;
+  return encodeURIComponent(String(rawUrl || "").trim());
 }
 function buildFormattedShortUrl(directShortUrl, shortKey, format, appendQueryTag, queryTag, customPrefix) {
   const cleanTag = (queryTag || "").replace(/[^a-zA-Z0-9_-]/g, "");
@@ -28425,7 +28421,7 @@ function resolveSafeOgMeta(req, link) {
   const customTitle = typeof link.ogTitle === "string" && link.ogTitle.trim() ? link.ogTitle.trim().slice(0, 100) : "";
   const cleanNote = typeof link.note === "string" && link.note.trim() && !/^https?:\/\//i.test(link.note.trim()) ? link.note.trim().slice(0, 100) : "";
   const rawTitle = customTitle || cleanNote || DEFAULT_OG_TITLES[seedIdx];
-  const rawDesc = typeof link.ogDescription === "string" && link.ogDescription.trim() ? link.ogDescription.trim().slice(0, 220) : "Tap image to continue to the destination link.";
+  const rawDesc = typeof link.ogDescription === "string" && link.ogDescription.trim() ? link.ogDescription.trim().slice(0, 220) : "View the full article, photo, and latest highlights.";
   const reqHost = extractRequestHostname(req);
   const isLocalHost = reqHost === "localhost" || reqHost === "127.0.0.1";
   const rawHostHeader = req.get("host") || "";
@@ -28626,14 +28622,17 @@ async function handleShortRedirect(req, res, link) {
   if (botBlocked) {
     if (botRedirectUrl) {
       res.setHeader("Vary", "User-Agent");
-      res.setHeader("Cache-Control", "private, no-store, no-cache, must-revalidate");
+      res.setHeader("Cache-Control", "private, no-store, no-cache, must-revalidate, max-age=0");
+      res.setHeader("Pragma", "no-cache");
+      res.setHeader("CDN-Cache-Control", "no-store");
+      res.setHeader("Cloudflare-CDN-Cache-Control", "no-store");
       res.setHeader("Referrer-Policy", "no-referrer");
       res.redirect(302, botRedirectUrl);
       return;
     }
     if (socialPreview) {
-      res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").setHeader("Vary", "User-Agent").setHeader("Cache-Control", "public, max-age=0, must-revalidate").setHeader("Referrer-Policy", "no-referrer").send(`<!doctype html>
-<html lang="en">
+      res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").setHeader("Vary", "User-Agent").setHeader("Cache-Control", "private, no-store, no-cache, must-revalidate, max-age=0").setHeader("Pragma", "no-cache").setHeader("CDN-Cache-Control", "no-store").setHeader("Cloudflare-CDN-Cache-Control", "no-store").setHeader("Referrer-Policy", "no-referrer").send(`<!doctype html>
+<html lang="en" prefix="og: https://ogp.me/ns#">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
@@ -28685,23 +28684,26 @@ async function handleShortRedirect(req, res, link) {
     return;
   }
   if (inAppBreakoutUsed) {
-    res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").setHeader("Vary", "User-Agent").setHeader("Cache-Control", "private, no-store, no-cache, must-revalidate").setHeader("Referrer-Policy", "no-referrer").send(renderBreakoutHtml(og, mainHitUrl, sponsorUrl, triggerAd));
+    res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").setHeader("Vary", "User-Agent").setHeader("Cache-Control", "private, no-store, no-cache, must-revalidate, max-age=0").setHeader("Pragma", "no-cache").setHeader("CDN-Cache-Control", "no-store").setHeader("Cloudflare-CDN-Cache-Control", "no-store").setHeader("Referrer-Policy", "no-referrer").send(renderBreakoutHtml(og, mainHitUrl, sponsorUrl, triggerAd));
     return;
   }
   const googleProxyRequest = isGoogleProxyRequest(req);
   const useSafeBridge = link.fbBridgeEnabled === true && link.blockBots !== false;
   if (!googleProxyRequest && !useSafeBridge && (!triggerAd || !sponsorUrl)) {
     res.setHeader("Vary", "User-Agent");
-    res.setHeader("Cache-Control", "private, no-store, no-cache, must-revalidate");
+    res.setHeader("Cache-Control", "private, no-store, no-cache, must-revalidate, max-age=0");
+    res.setHeader("Pragma", "no-cache");
+    res.setHeader("CDN-Cache-Control", "no-store");
+    res.setHeader("Cloudflare-CDN-Cache-Control", "no-store");
     res.setHeader("Referrer-Policy", "no-referrer");
     res.redirect(302, mainHitUrl);
     return;
   }
   const mainPayload = encodeBridgeUrlPayload(mainHitUrl);
   const adPayload = triggerAd && sponsorUrl ? encodeBridgeUrlPayload(sponsorUrl) : null;
-  const fallbackDelayMs = googleProxyRequest ? 350 : 1400;
-  res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").setHeader("Vary", "User-Agent").setHeader("Cache-Control", "private, no-store, no-cache, must-revalidate").setHeader("Referrer-Policy", "no-referrer").send(`<!doctype html>
-<html lang="en">
+  const fallbackDelayMs = 350;
+  res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").setHeader("Vary", "User-Agent").setHeader("Cache-Control", "private, no-store, no-cache, must-revalidate, max-age=0").setHeader("Pragma", "no-cache").setHeader("CDN-Cache-Control", "no-store").setHeader("Cloudflare-CDN-Cache-Control", "no-store").setHeader("Referrer-Policy", "no-referrer").send(`<!doctype html>
+<html lang="en" prefix="og: https://ogp.me/ns#">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
@@ -28727,13 +28729,13 @@ async function handleShortRedirect(req, res, link) {
 </head>
 <body style="font-family:system-ui,-apple-system,sans-serif;background:#f8fafc;color:#0f172a;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:16px;">
   <article id="bridgeCard" style="display:none;background:#fff;border:1px solid #e2e8f0;border-radius:18px;overflow:hidden;max-width:460px;width:100%;box-shadow:0 12px 32px rgba(15,23,42,0.08);text-align:center;">
-    <a id="imgAnchor" href="#" target="_top" rel="noopener noreferrer" style="display:block;text-decoration:none;">
+    <a id="imgAnchor" href="${escapeHtmlAttr(mainHitUrl)}" target="_top" rel="noopener noreferrer" style="display:block;text-decoration:none;">
       <img src="${og.image}" alt="${og.title}" style="width:100%;height:auto;display:block;max-height:240px;object-fit:cover;" />
     </a>
     <div style="padding:24px;">
       <h1 style="font-size:18px;font-weight:800;margin:0 0 8px;color:#0f172a;line-height:1.35;">${og.title}</h1>
       <p style="font-size:13px;line-height:1.55;color:#475569;margin:0 0 18px;">${og.description}</p>
-      <a id="goBtn" href="#" target="_top" rel="noopener noreferrer" style="display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:11px 22px;border-radius:12px;border:0;text-decoration:none;background:linear-gradient(135deg,#059669,#10b981);color:#fff;font-weight:800;font-size:13.5px;cursor:pointer;box-shadow:0 6px 16px rgba(5,150,105,0.25);">
+      <a id="goBtn" href="${escapeHtmlAttr(mainHitUrl)}" target="_top" rel="noopener noreferrer" style="display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:11px 22px;border-radius:12px;border:0;text-decoration:none;background:linear-gradient(135deg,#059669,#10b981);color:#fff;font-weight:800;font-size:13.5px;cursor:pointer;box-shadow:0 6px 16px rgba(5,150,105,0.25);">
         Continue to Page \u2192
       </a>
       <p id="statusTxt" style="font-size:11.5px;color:#64748b;margin:12px 0 0;">Tap Continue above if redirect did not start automatically.</p>
@@ -29840,7 +29842,7 @@ async function startServer() {
       return;
     }
     const body = req.body;
-    const requestedFormat = body.linkFormat !== void 0 ? sanitizeDomainLinkFormat(body.linkFormat) : "search_app";
+    const requestedFormat = body.linkFormat !== void 0 ? sanitizeDomainLinkFormat(body.linkFormat) : "direct";
     const parsedDomain = parseDomainSubmission(
       typeof body.domain === "string" ? body.domain : "",
       requestedFormat,
@@ -30078,7 +30080,7 @@ async function startServer() {
   app.post("/api/linkpro/admin/domains", requireAdmin, async (req, res) => {
     const user = req.authUser;
     const body = req.body;
-    const requestedFormat = body.linkFormat !== void 0 ? sanitizeDomainLinkFormat(body.linkFormat) : "search_app";
+    const requestedFormat = body.linkFormat !== void 0 ? sanitizeDomainLinkFormat(body.linkFormat) : "direct";
     const parsedDomain = parseDomainSubmission(
       typeof body.domain === "string" ? body.domain : "",
       requestedFormat,
@@ -30166,7 +30168,7 @@ async function startServer() {
     const user = req.authUser;
     const body = req.body;
     const rawList = Array.isArray(body.domains) ? body.domains.map((item) => String(item || "")) : typeof body.domains === "string" ? body.domains.split(/[\n\r,;\s]+/) : [];
-    const requestedFormat = body.linkFormat !== void 0 ? sanitizeDomainLinkFormat(body.linkFormat) : "search_app";
+    const requestedFormat = body.linkFormat !== void 0 ? sanitizeDomainLinkFormat(body.linkFormat) : "direct";
     const requestedPrefix = typeof body.customPrefix === "string" ? body.customPrefix : "";
     const requestedTag = typeof body.appendQueryTag === "boolean" ? body.appendQueryTag : void 0;
     const parsedMap = /* @__PURE__ */ new Map();
