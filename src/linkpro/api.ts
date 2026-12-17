@@ -539,7 +539,7 @@ export async function updateBrandSecurityApi(payload: {
 export async function adminAddGlobalDomainApi(
   domain: string,
   isDefault = false,
-  dailySubdomainEnabled = true,
+  dailySubdomainEnabled = false,
   linkFormat: DomainLinkFormat = 'direct',
   customPrefix = '',
   appendQueryTag = true
@@ -563,7 +563,7 @@ export async function adminAddGlobalDomainApi(
 
 export async function adminAddGlobalDomainsBulkApi(
   domains: string,
-  dailySubdomainEnabled = true,
+  dailySubdomainEnabled = false,
   linkFormat: DomainLinkFormat = 'direct',
   customPrefix = '',
   appendQueryTag = true

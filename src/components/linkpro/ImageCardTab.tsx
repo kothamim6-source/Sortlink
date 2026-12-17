@@ -115,7 +115,7 @@ export const ImageCardTab: React.FC<ImageCardTabProps> = ({
     | 'google_url';
   const [outputMode, setOutputMode] = useState<ImageOutputMode>('direct');
   const [slugStyle, setSlugStyle] = useState<'deep_news' | 'blog' | 'short'>('deep_news');
-  const [freshSubdomainPerLink, setFreshSubdomainPerLink] = useState(true);
+  const [freshSubdomainPerLink, setFreshSubdomainPerLink] = useState(false);
 
   const [previewPlatform, setPreviewPlatform] = useState<'facebook' | 'twitter'>('facebook');
   const [creating, setCreating] = useState(false);

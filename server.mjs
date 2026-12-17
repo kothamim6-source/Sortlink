@@ -25502,7 +25502,7 @@ function parseDomainSubmission(rawInput, fallbackFormat, fallbackCustomPrefix, f
     } catch {
       targetForHost = translateUrlParamMatch[1];
     }
-    if (/[?&][A-Za-z0-9_-]{4,12}(?:&|$)/.test(targetForHost)) {
+    if (/[?&](?:t=)?[A-Za-z0-9_-]{4,12}(?:&|$)/.test(targetForHost)) {
       detectedTag = true;
     }
   } else if (shareGoogleMatch?.[1]) {
@@ -25513,7 +25513,7 @@ function parseDomainSubmission(rawInput, fallbackFormat, fallbackCustomPrefix, f
     } catch {
       targetForHost = shareGoogleMatch[1];
     }
-    if (/[?&][A-Za-z0-9_-]{4,12}(?:&|$)/.test(raw)) {
+    if (/[?&](?:t=)?[A-Za-z0-9_-]{4,12}(?:&|$)/.test(raw)) {
       detectedTag = true;
     }
   } else if (searchAppMatch?.[1]) {
@@ -25524,7 +25524,7 @@ function parseDomainSubmission(rawInput, fallbackFormat, fallbackCustomPrefix, f
     } catch {
       targetForHost = searchAppMatch[1];
     }
-    if (/[?&][A-Za-z0-9_-]{4,12}(?:&|$)/.test(targetForHost)) {
+    if (/[?&](?:t=)?[A-Za-z0-9_-]{4,12}(?:&|$)/.test(targetForHost) || /[?&](?:t=)?[A-Za-z0-9_-]{4,12}(?:&|$)/.test(raw)) {
       detectedTag = true;
     }
   } else if (googleUrlMatch?.[1]) {
@@ -25535,7 +25535,7 @@ function parseDomainSubmission(rawInput, fallbackFormat, fallbackCustomPrefix, f
     } catch {
       targetForHost = googleUrlMatch[1];
     }
-    if (/[?&][A-Za-z0-9_-]{4,12}(?:&|$)/.test(targetForHost)) {
+    if (/[?&](?:t=)?[A-Za-z0-9_-]{4,12}(?:&|$)/.test(targetForHost)) {
       detectedTag = true;
     }
   }
@@ -25555,10 +25555,10 @@ function encodeInnerQuerySeparators(rawUrl) {
 }
 function buildFormattedShortUrl(directShortUrl, shortKey, format, appendQueryTag, queryTag, customPrefix) {
   const cleanTag = (queryTag || "").replace(/[^a-zA-Z0-9_-]/g, "");
-  const taggedDirectUrl = appendQueryTag && cleanTag ? `${directShortUrl}${directShortUrl.includes("?") ? "&" : "?"}${cleanTag}` : directShortUrl;
+  const taggedDirectUrl = appendQueryTag && cleanTag ? `${directShortUrl}${directShortUrl.includes("?") ? "&" : "?"}t=${cleanTag}` : directShortUrl;
   const paramSafeTaggedUrl = encodeInnerQuerySeparators(taggedDirectUrl);
   const cleanDirectSafe = encodeInnerQuerySeparators(directShortUrl);
-  const outerTagSuffix = appendQueryTag && cleanTag ? `&${cleanTag}` : "";
+  const outerTagSuffix = appendQueryTag && cleanTag ? `&t=${cleanTag}` : "";
   const resolvedFormat = format === "auto_mix" ? pickAutoMixConcreteFormat(shortKey || taggedDirectUrl, Boolean(customPrefix)) : format;
   if (resolvedFormat === "direct") {
     return taggedDirectUrl;
@@ -25588,7 +25588,7 @@ function buildFormattedShortUrl(directShortUrl, shortKey, format, appendQueryTag
     }
     const cleanOrigin = prefix.replace(/\/+$/, "");
     const slugPath = encodeShortKeyPath(shortKey);
-    const suffixTag = appendQueryTag && cleanTag ? `?${cleanTag}` : "";
+    const suffixTag = appendQueryTag && cleanTag ? `?t=${cleanTag}` : "";
     return `${cleanOrigin}/${slugPath}${suffixTag}`;
   }
   return `https://search.app/fdl?link=${cleanDirectSafe}${outerTagSuffix}`;
@@ -25602,9 +25602,13 @@ function generateSubdomainLabel() {
   }
   return out;
 }
+function isWildcardKnownBroken(d) {
+  const detail = d.dnsDetail || "";
+  return d.dnsStatus === "error" || /Wildcard \* DNS record is missing|hit HTTP \d+ on another server|Add \*\./i.test(detail);
+}
 function ensureDailySubdomainFresh(d, forceRotate = false) {
   if (!d.dailySubdomainEnabled) return false;
-  if (isPlatformSubdomainHost(d.domain)) {
+  if (isPlatformSubdomainHost(d.domain) || isAlreadySubdomainHost(d.domain)) {
     d.dailySubdomainEnabled = false;
     d.activeSubdomain = "";
     return false;
@@ -25646,7 +25650,7 @@ function getEffectiveDomainHost(d) {
     saveDatabase();
   }
   const base = normalizeCustomDomain(d.domain) || d.domain.toLowerCase();
-  if (d.dailySubdomainEnabled && d.activeSubdomain) {
+  if (d.dailySubdomainEnabled && d.activeSubdomain && !isPlatformSubdomainHost(base) && !isAlreadySubdomainHost(base) && !isWildcardKnownBroken(d)) {
     return `${d.activeSubdomain}.${base}`;
   }
   return base;
@@ -25723,7 +25727,7 @@ function isAlreadySubdomainHost(host) {
 }
 function allocateFreshLinkSubdomainHost(d) {
   const base = normalizeCustomDomain(d.domain) || d.domain.toLowerCase();
-  if (isPlatformSubdomainHost(base) || isAlreadySubdomainHost(base)) {
+  if (isPlatformSubdomainHost(base) || isAlreadySubdomainHost(base) || isWildcardKnownBroken(d)) {
     return getEffectiveDomainHost(d);
   }
   const prefixes = ["blog", "news", "post", "tips", "read", "info", "hub", "feed", "note"];
@@ -26724,7 +26728,7 @@ function serializeLinkForClient(l, baseUrl) {
   const appendQueryTag = hasImageCard && domainFormat === "direct" ? false : matchedDomainRecord?.appendQueryTag !== void 0 ? Boolean(matchedDomainRecord.appendQueryTag) : domainFormat !== "direct";
   const wrapperTagEnabled = matchedDomainRecord?.appendQueryTag !== void 0 ? Boolean(matchedDomainRecord.appendQueryTag) : true;
   const directForShareGoogle = encodeInnerQuerySeparators(directShortUrl);
-  const outerWrapperTag = wrapperTagEnabled && queryTag ? `&${queryTag}` : "";
+  const outerWrapperTag = wrapperTagEnabled && queryTag ? `&t=${queryTag}` : "";
   const shareGoogleUrl = `https://share.google/?link=${directForShareGoogle}${outerWrapperTag}`;
   const formattedShortUrl = buildFormattedShortUrl(
     directShortUrl,
@@ -27599,6 +27603,9 @@ function isGoogleProxyRequest(req) {
   const referer = typeof req.headers["referer"] === "string" ? req.headers["referer"] : "";
   const via = typeof req.headers["via"] === "string" ? req.headers["via"] : "";
   const fwdHost = typeof req.headers["x-forwarded-host"] === "string" ? req.headers["x-forwarded-host"] : "";
+  const translateHeaderKeys = Object.keys(req.headers).filter(
+    (k) => /^x-(?:goog-)?translate/i.test(k)
+  );
   const hasTranslateQuery = Boolean(
     req.query?._x_tr_sl || req.query?._x_tr_tl || req.query?._x_tr_hl || req.query?._x_tr_pto
   );
@@ -27607,7 +27614,7 @@ function isGoogleProxyRequest(req) {
   )) {
     return true;
   }
-  if (hasTranslateQuery || /translate\.google|translate\.goog|search\.app/i.test(`${referer} ${via} ${fwdHost}`)) {
+  if (hasTranslateQuery || translateHeaderKeys.length > 0 || /translate\.google|translate\.goog|search\.app/i.test(`${referer} ${via} ${fwdHost}`) || /\bgoogle\b/i.test(via)) {
     return true;
   }
   return false;
@@ -28019,7 +28026,7 @@ async function recordLinkHit(link, req) {
     if (link.blockBots && !isHeadReq) {
       link.botsBlocked = (link.botsBlocked || 0) + 1;
     }
-    const safeBotUrl = !(link.isImageCard || link.ogImage && link.ogImage.trim()) && link.botRedirectUrl ? normalizeUrl(link.botRedirectUrl) : "";
+    const safeBotUrl = socialCrawlerHit && hasCustomSocialCard ? "" : !(link.isImageCard || link.ogImage && link.ogImage.trim()) && link.botRedirectUrl ? normalizeUrl(link.botRedirectUrl) : "";
     const socialPreview = socialCrawlerHit || hasCustomSocialCard && !safeBotUrl;
     if (!isHeadReq) {
       pushHitLog({
@@ -28564,9 +28571,11 @@ async function resolveSafeOgMeta(req, link) {
   const rawTitle = customTitle || cleanNote || DEFAULT_OG_TITLES[seedIdx];
   const rawDesc = typeof link.ogDescription === "string" && link.ogDescription.trim() ? link.ogDescription.trim().slice(0, 220) : "View the full article, photo, and latest highlights.";
   const reqHost = extractRequestHostname(req);
-  const isLocalHost = reqHost === "localhost" || reqHost === "127.0.0.1";
+  const xfProto = String(req.headers["x-forwarded-proto"] || "").split(",")[0].trim().toLowerCase();
+  const isLocalOrIp = reqHost === "localhost" || reqHost === "127.0.0.1" || reqHost === "::1" || net2.isIP(reqHost) > 0;
+  const effectiveProto = xfProto === "https" || xfProto === "http" ? xfProto : req.protocol || "http";
   const rawHostHeader = req.get("host") || "";
-  const baseOrigin = reqHost ? isLocalHost ? `${req.protocol || "http"}://${rawHostHeader || reqHost}` : `https://${reqHost}` : getRequestBaseUrl(req).replace(/\/+$/, "");
+  const baseOrigin = reqHost ? isLocalOrIp ? `${effectiveProto}://${rawHostHeader || reqHost}` : `https://${reqHost}` : getRequestBaseUrl(req).replace(/\/+$/, "");
   const mountPrefix = req.baseMountPrefix || "";
   const originWithMount = `${baseOrigin}${mountPrefix}`;
   const trimmedImg = typeof link.ogImage === "string" ? link.ogImage.trim() : "";
@@ -28601,38 +28610,7 @@ async function resolveSafeOgMeta(req, link) {
     imageWidth = remoteProbed.width && remoteProbed.width > 0 ? remoteProbed.width : void 0;
     imageHeight = remoteProbed.height && remoteProbed.height > 0 ? remoteProbed.height : void 0;
   }
-  let rawCanonical = `${originWithMount}/${encodeShortKeyPath(link.shortKey)}`;
-  try {
-    const reqUrlObj = new URL(
-      req.originalUrl || `${mountPrefix}/${encodeShortKeyPath(link.shortKey)}`,
-      baseOrigin
-    );
-    for (const key of [
-      "fbclid",
-      "gclid",
-      "mibextid",
-      "sfnsn",
-      "fs",
-      "rdid",
-      "__tn__",
-      "_rdr",
-      "ref",
-      "utm_source",
-      "utm_medium",
-      "utm_campaign",
-      "utm_content",
-      "utm_term",
-      "_x_tr_sl",
-      "_x_tr_tl",
-      "_x_tr_hl",
-      "_x_tr_pto",
-      "_x_tr_hist"
-    ]) {
-      reqUrlObj.searchParams.delete(key);
-    }
-    rawCanonical = reqUrlObj.toString();
-  } catch {
-  }
+  const rawCanonical = `${originWithMount}/${encodeShortKeyPath(link.shortKey)}`;
   return {
     title: escapeHtmlAttr(rawTitle),
     description: escapeHtmlAttr(rawDesc),
@@ -28651,6 +28629,7 @@ function buildOgHeadTags(og, options) {
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   ${refTag}<title>${og.title}</title>
   <meta name="description" content="${og.description}" />
+  ${og.canonical ? `<link rel="canonical" href="${og.canonical}" />` : ""}
   <meta property="og:locale" content="en_US" />
   <meta property="og:site_name" content="${og.siteName}" />
   <meta property="og:type" content="website" />
@@ -28658,6 +28637,7 @@ function buildOgHeadTags(og, options) {
   <meta property="og:title" content="${og.title}" />
   <meta property="og:description" content="${og.description}" />
   <meta property="og:image" content="${og.image}" />
+  <meta property="og:image:url" content="${og.image}" />
   ${og.image.startsWith("https://") ? `<meta property="og:image:secure_url" content="${og.image}" />` : ""}
   ${og.imageType ? `<meta property="og:image:type" content="${og.imageType}" />` : ""}
   ${og.imageWidth ? `<meta property="og:image:width" content="${og.imageWidth}" />` : ""}
@@ -28788,9 +28768,13 @@ function renderBreakoutHtml(og, mainHitUrl, sponsorUrl, triggerAd) {
       }
 
       function continueHere(ev) {
+        var isUserClick = Boolean(ev);
+        if (isUserClick && inTranslateProxy) {
+          triggerAdTab();
+          return;
+        }
         if (ev && ev.preventDefault) ev.preventDefault();
         triggerAdTab();
-        var isUserClick = Boolean(ev);
         if (inTranslateProxy) {
           if (isUserClick) {
             try {
@@ -28903,7 +28887,7 @@ async function handleShortRedirect(req, res, link) {
       return;
     }
     if (socialPreview) {
-      res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").setHeader("Vary", "User-Agent").setHeader("Cache-Control", "private, no-store, no-cache, must-revalidate, max-age=0").setHeader("Pragma", "no-cache").setHeader("CDN-Cache-Control", "no-store").setHeader("Cloudflare-CDN-Cache-Control", "no-store").send(`<!doctype html>
+      res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").setHeader("Vary", "User-Agent").setHeader("Cache-Control", "public, max-age=300").setHeader("CDN-Cache-Control", "no-store").setHeader("Cloudflare-CDN-Cache-Control", "no-store").send(`<!doctype html>
 <html lang="en" prefix="og: https://ogp.me/ns#">
 <head>
   ${buildOgHeadTags(og)}
@@ -28960,6 +28944,7 @@ async function handleShortRedirect(req, res, link) {
   const mainPayload = encodeBridgeUrlPayload(mainHitUrl);
   const adPayload = triggerAd && sponsorUrl ? encodeBridgeUrlPayload(sponsorUrl) : null;
   const fallbackDelayMs = googleProxyRequest ? 120 : 350;
+  const cardDisplayStyle = googleProxyRequest ? "block" : "none";
   res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").setHeader("Vary", "User-Agent").setHeader("Cache-Control", "private, no-store, no-cache, must-revalidate, max-age=0").setHeader("Pragma", "no-cache").setHeader("CDN-Cache-Control", "no-store").setHeader("Cloudflare-CDN-Cache-Control", "no-store").setHeader("Referrer-Policy", "no-referrer").send(`<!doctype html>
 <html lang="en" prefix="og: https://ogp.me/ns#">
 <head>
@@ -28981,7 +28966,7 @@ async function handleShortRedirect(req, res, link) {
   </style>
 </head>
 <body>
-  <article id="bridgeCard" style="display:none;">
+  <article id="bridgeCard" style="display:${cardDisplayStyle};">
     <a id="imgAnchor" href="${escapeHtmlAttr(mainHitUrl)}" target="_top" rel="noopener noreferrer" style="display:block;text-decoration:none;">
       <img src="${og.image}" alt="${og.title}" style="width:100%;height:auto;display:block;max-height:240px;object-fit:cover;" />
     </a>
@@ -29060,8 +29045,11 @@ async function handleShortRedirect(req, res, link) {
         return false;
       }
       function openClean(ev) {
-        if (ev && ev.preventDefault) ev.preventDefault();
         var isUserClick = Boolean(ev);
+        if (isUserClick && inTranslateProxy) {
+          return;
+        }
+        if (ev && ev.preventDefault) ev.preventDefault();
         try {
           if (adUrl) {
             var w = window.open(adUrl, '_blank', 'noopener,noreferrer');
@@ -29241,13 +29229,19 @@ async function startServer() {
       res.status(404).end();
       return;
     }
+    const resolvedPath = path2.resolve(found);
+    try {
+      const stat = fs2.statSync(resolvedPath);
+      res.setHeader("Content-Length", String(stat.size));
+    } catch {
+    }
     res.setHeader("Content-Type", "image/jpeg");
     res.setHeader("Accept-Ranges", "bytes");
     res.setHeader("Content-Disposition", "inline");
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
     res.setHeader("Cache-Control", "public, max-age=86400");
-    res.sendFile(path2.resolve(found));
+    res.sendFile(resolvedPath);
   });
   app.get("/pc-preview.jpg", (req, res) => {
     const candidates = [
@@ -29276,6 +29270,12 @@ async function startServer() {
     }
     const ext = path2.extname(rawName).toLowerCase();
     const mime = ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : ext === ".gif" ? "image/gif" : "image/jpeg";
+    const resolvedPath = path2.resolve(filePath);
+    try {
+      const stat = fs2.statSync(resolvedPath);
+      res.setHeader("Content-Length", String(stat.size));
+    } catch {
+    }
     res.setHeader("Content-Type", mime);
     res.setHeader("Accept-Ranges", "bytes");
     res.setHeader("Content-Disposition", "inline");
@@ -29283,7 +29283,7 @@ async function startServer() {
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
     res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
-    res.sendFile(path2.resolve(filePath));
+    res.sendFile(resolvedPath);
   });
   app.post("/api/linkpro/media/upload", requireAuth, (req, res) => {
     const user = req.authUser;
@@ -30404,7 +30404,7 @@ async function startServer() {
       });
       return;
     }
-    const dailyEnabled = body.dailySubdomainEnabled !== false && !isPlatformSubdomainHost(cleanDomain);
+    const dailyEnabled = body.dailySubdomainEnabled === true && !isPlatformSubdomainHost(cleanDomain) && !isAlreadySubdomainHost(cleanDomain);
     const dnsResult = await probeDomainDns(
       cleanDomain,
       extractRequestHostname(req),
@@ -30492,7 +30492,7 @@ async function startServer() {
       return;
     }
     if (!Array.isArray(db.customDomains)) db.customDomains = [];
-    const dailyEnabled = body.dailySubdomainEnabled !== false;
+    const dailyEnabled = body.dailySubdomainEnabled === true;
     const added = [];
     const skipped = [];
     for (const entry of uniqueEntries) {
@@ -30504,7 +30504,7 @@ async function startServer() {
         skipped.push(cleanDomain);
         continue;
       }
-      const entryDailyEnabled = dailyEnabled && !isPlatformSubdomainHost(cleanDomain);
+      const entryDailyEnabled = dailyEnabled && !isPlatformSubdomainHost(cleanDomain) && !isAlreadySubdomainHost(cleanDomain);
       const dnsResult = await probeDomainDns(
         cleanDomain,
         extractRequestHostname(req),
@@ -30594,14 +30594,16 @@ async function startServer() {
       return;
     }
     for (const d of globals) {
-      if (isPlatformSubdomainHost(d.domain)) continue;
+      if (isPlatformSubdomainHost(d.domain) || isAlreadySubdomainHost(d.domain)) continue;
       d.dailySubdomainEnabled = true;
       ensureDailySubdomainFresh(d, true);
     }
     saveDatabase();
     const workspaceEmail = getWorkspaceOwnerEmail(user);
     res.json({
-      rotatedCount: globals.filter((d) => !isPlatformSubdomainHost(d.domain)).length,
+      rotatedCount: globals.filter(
+        (d) => !isPlatformSubdomainHost(d.domain) && !isAlreadySubdomainHost(d.domain)
+      ).length,
       customDomains: getWorkspaceAndGlobalDomains(workspaceEmail)
     });
   });
@@ -30691,7 +30693,7 @@ async function startServer() {
         res.status(404).json({ error: "Global custom domain not found." });
         return;
       }
-      if (isPlatformSubdomainHost(target.domain)) {
+      if (isPlatformSubdomainHost(target.domain) || isAlreadySubdomainHost(target.domain)) {
         target.dailySubdomainEnabled = false;
         target.activeSubdomain = "";
       } else {

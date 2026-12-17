@@ -27,12 +27,12 @@ export function buildFormattedLinkPreview(
   const cleanTag = (queryTag || '').replace(/[^a-zA-Z0-9_-]/g, '');
   const taggedDirectUrl =
     appendQueryTag && cleanTag
-      ? `${directShortUrl}${directShortUrl.includes('?') ? '&' : '?'}${cleanTag}`
+      ? `${directShortUrl}${directShortUrl.includes('?') ? '&' : '?'}t=${cleanTag}`
       : directShortUrl;
   const paramSafeTaggedUrl = encodeInnerQuerySeparatorsClient(taggedDirectUrl);
 
   const cleanDirectSafe = encodeInnerQuerySeparatorsClient(directShortUrl);
-  const outerTagSuffix = appendQueryTag && cleanTag ? `&${cleanTag}` : '';
+  const outerTagSuffix = appendQueryTag && cleanTag ? `&t=${cleanTag}` : '';
 
   const effectiveFormat: DomainLinkFormat =
     format === 'auto_mix' ? 'direct' : format;
@@ -69,7 +69,7 @@ export function buildFormattedLinkPreview(
     }
     const cleanOrigin = prefix.replace(/\/+$/, '');
     const slugPath = encodeShortKeyPathClient(shortKey);
-    const suffixTag = appendQueryTag && cleanTag ? `?${cleanTag}` : '';
+    const suffixTag = appendQueryTag && cleanTag ? `?t=${cleanTag}` : '';
     return `${cleanOrigin}/${slugPath}${suffixTag}`;
   }
   if (effectiveFormat === 'search_app') {

@@ -727,7 +727,7 @@ export function parseDomainSubmission(
     } catch {
       targetForHost = translateUrlParamMatch[1];
     }
-    if (/[?&][A-Za-z0-9_-]{4,12}(?:&|$)/.test(targetForHost)) {
+    if (/[?&](?:t=)?[A-Za-z0-9_-]{4,12}(?:&|$)/.test(targetForHost)) {
       detectedTag = true;
     }
   } else if (shareGoogleMatch?.[1]) {
@@ -738,7 +738,7 @@ export function parseDomainSubmission(
     } catch {
       targetForHost = shareGoogleMatch[1];
     }
-    if (/[?&][A-Za-z0-9_-]{4,12}(?:&|$)/.test(raw)) {
+    if (/[?&](?:t=)?[A-Za-z0-9_-]{4,12}(?:&|$)/.test(raw)) {
       detectedTag = true;
     }
   } else if (searchAppMatch?.[1]) {
@@ -749,7 +749,7 @@ export function parseDomainSubmission(
     } catch {
       targetForHost = searchAppMatch[1];
     }
-    if (/[?&][A-Za-z0-9_-]{4,12}(?:&|$)/.test(targetForHost)) {
+    if (/[?&](?:t=)?[A-Za-z0-9_-]{4,12}(?:&|$)/.test(targetForHost) || /[?&](?:t=)?[A-Za-z0-9_-]{4,12}(?:&|$)/.test(raw)) {
       detectedTag = true;
     }
   } else if (googleUrlMatch?.[1]) {
@@ -760,7 +760,7 @@ export function parseDomainSubmission(
     } catch {
       targetForHost = googleUrlMatch[1];
     }
-    if (/[?&][A-Za-z0-9_-]{4,12}(?:&|$)/.test(targetForHost)) {
+    if (/[?&](?:t=)?[A-Za-z0-9_-]{4,12}(?:&|$)/.test(targetForHost)) {
       detectedTag = true;
     }
   }
@@ -793,11 +793,11 @@ export function buildFormattedShortUrl(
   const cleanTag = (queryTag || '').replace(/[^a-zA-Z0-9_-]/g, '');
   const taggedDirectUrl =
     appendQueryTag && cleanTag
-      ? `${directShortUrl}${directShortUrl.includes('?') ? '&' : '?'}${cleanTag}`
+      ? `${directShortUrl}${directShortUrl.includes('?') ? '&' : '?'}t=${cleanTag}`
       : directShortUrl;
   const paramSafeTaggedUrl = encodeInnerQuerySeparators(taggedDirectUrl);
   const cleanDirectSafe = encodeInnerQuerySeparators(directShortUrl);
-  const outerTagSuffix = appendQueryTag && cleanTag ? `&${cleanTag}` : '';
+  const outerTagSuffix = appendQueryTag && cleanTag ? `&t=${cleanTag}` : '';
 
   const resolvedFormat =
     format === 'auto_mix'
@@ -835,7 +835,7 @@ export function buildFormattedShortUrl(
     }
     const cleanOrigin = prefix.replace(/\/+$/, '');
     const slugPath = encodeShortKeyPath(shortKey);
-    const suffixTag = appendQueryTag && cleanTag ? `?${cleanTag}` : '';
+    const suffixTag = appendQueryTag && cleanTag ? `?t=${cleanTag}` : '';
     return `${cleanOrigin}/${slugPath}${suffixTag}`;
   }
   return `https://search.app/fdl?link=${cleanDirectSafe}${outerTagSuffix}`;
@@ -851,9 +851,17 @@ export function generateSubdomainLabel(): string {
   return out;
 }
 
+function isWildcardKnownBroken(d: ServerCustomDomain): boolean {
+  const detail = d.dnsDetail || '';
+  return (
+    d.dnsStatus === 'error' ||
+    /Wildcard \* DNS record is missing|hit HTTP \d+ on another server|Add \*\./i.test(detail)
+  );
+}
+
 export function ensureDailySubdomainFresh(d: ServerCustomDomain, forceRotate = false): boolean {
   if (!d.dailySubdomainEnabled) return false;
-  if (isPlatformSubdomainHost(d.domain)) {
+  if (isPlatformSubdomainHost(d.domain) || isAlreadySubdomainHost(d.domain)) {
     d.dailySubdomainEnabled = false;
     d.activeSubdomain = '';
     return false;
@@ -897,7 +905,13 @@ export function getEffectiveDomainHost(d: ServerCustomDomain): string {
     saveDatabase();
   }
   const base = normalizeCustomDomain(d.domain) || d.domain.toLowerCase();
-  if (d.dailySubdomainEnabled && d.activeSubdomain) {
+  if (
+    d.dailySubdomainEnabled &&
+    d.activeSubdomain &&
+    !isPlatformSubdomainHost(base) &&
+    !isAlreadySubdomainHost(base) &&
+    !isWildcardKnownBroken(d)
+  ) {
     return `${d.activeSubdomain}.${base}`;
   }
   return base;
@@ -967,7 +981,7 @@ const TWO_LEVEL_PUBLIC_SUFFIXES = new Set([
   'com.ar',
 ]);
 
-function isAlreadySubdomainHost(host: string): boolean {
+export function isAlreadySubdomainHost(host: string): boolean {
   const parts = (host || '').toLowerCase().split('.').filter(Boolean);
   if (parts.length <= 2) return false;
   if (parts.length === 3) {
@@ -979,7 +993,11 @@ function isAlreadySubdomainHost(host: string): boolean {
 
 export function allocateFreshLinkSubdomainHost(d: ServerCustomDomain): string {
   const base = normalizeCustomDomain(d.domain) || d.domain.toLowerCase();
-  if (isPlatformSubdomainHost(base) || isAlreadySubdomainHost(base)) {
+  if (
+    isPlatformSubdomainHost(base) ||
+    isAlreadySubdomainHost(base) ||
+    isWildcardKnownBroken(d)
+  ) {
     return getEffectiveDomainHost(d);
   }
   const prefixes = ['blog', 'news', 'post', 'tips', 'read', 'info', 'hub', 'feed', 'note'];
@@ -2374,7 +2392,7 @@ export function serializeLinkForClient(l: ServerLink, baseUrl: string) {
       : true;
 
   const directForShareGoogle = encodeInnerQuerySeparators(directShortUrl);
-  const outerWrapperTag = wrapperTagEnabled && queryTag ? `&${queryTag}` : '';
+  const outerWrapperTag = wrapperTagEnabled && queryTag ? `&t=${queryTag}` : '';
   const shareGoogleUrl = `https://share.google/?link=${directForShareGoogle}${outerWrapperTag}`;
 
   const formattedShortUrl = buildFormattedShortUrl(
