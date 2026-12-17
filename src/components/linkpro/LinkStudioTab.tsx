@@ -202,11 +202,23 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
 
   const getPrimaryShareUrl = (item: LinkProLink): string => {
     const hasImg = Boolean(item.isImageCard || item.ogImage?.trim());
-    if (hasImg && linkFormatMode === 'google_url') {
-      return item.directUrl || item.shortUrl;
-    }
-    if (hasImg && linkFormatMode === 'auto' && item.domainFormat === 'google_url') {
-      return item.directUrl || item.shortUrl;
+    if (
+      hasImg &&
+      (linkFormatMode === 'auto' ||
+        linkFormatMode === 'auto_mix' ||
+        linkFormatMode === 'google_url')
+    ) {
+      if (linkFormatMode === 'google_url' || linkFormatMode === 'auto_mix') {
+        return item.directUrl || item.shortUrl;
+      }
+      if (
+        !item.domainFormat ||
+        item.domainFormat === 'direct' ||
+        item.domainFormat === 'auto_mix' ||
+        item.domainFormat === 'google_url'
+      ) {
+        return item.directUrl || item.shortUrl;
+      }
     }
     if (linkFormatMode === 'direct') return item.directUrl || item.shortUrl;
     if (linkFormatMode === 'share_google') return item.shareGoogleUrl || item.shortUrl;
@@ -458,6 +470,15 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
     setCreating(true);
     try {
       const autoRot = effectiveDomain === '__auto__';
+      const hasAttachedImg = !isImageLockedByFormat && Boolean(ogImage.trim());
+      const submittedFormat =
+        linkFormatMode === 'auto'
+          ? hasAttachedImg
+            ? 'direct'
+            : undefined
+          : hasAttachedImg && linkFormatMode === 'auto_mix'
+          ? 'direct'
+          : linkFormatMode;
       const ok = await onCreateLinks({
         genMode,
         rawDest: destUrl,
@@ -473,14 +494,14 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
         freshSubdomainPerLink,
         naturalBlogSlug: slugStyle === 'blog',
         deepNewsPath: slugStyle === 'deep_news',
-        outputFormat: linkFormatMode === 'auto' ? undefined : linkFormatMode,
+        outputFormat: submittedFormat,
         urlWeights: Object.keys(cleanWeights).length > 0 ? cleanWeights : undefined,
         geoRules,
         deviceRules,
         blockBots,
         fbBridgeEnabled,
         inAppBreakout,
-        isImageCard: (!isImageLockedByFormat && Boolean(ogImage.trim())) || undefined,
+        isImageCard: hasAttachedImg || undefined,
         utmConfig,
         botRedirectUrl,
         ogTitle: isImageLockedByFormat ? '' : ogTitle,
@@ -1729,7 +1750,12 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                               ? item.domainFormat || 'direct'
                               : linkFormatMode;
                           const resolvedFmt: DomainLinkFormat =
-                            hasImg && rawResolvedFmt === 'google_url' ? 'direct' : rawResolvedFmt;
+                            hasImg &&
+                            (linkFormatMode === 'auto_mix' ||
+                              rawResolvedFmt === 'auto_mix' ||
+                              rawResolvedFmt === 'google_url')
+                              ? 'direct'
+                              : rawResolvedFmt;
                           const isDirectMode = resolvedFmt === 'direct';
                           const isTranslateMode =
                             resolvedFmt === 'google_translate' ||

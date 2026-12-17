@@ -939,9 +939,47 @@ export function generateDeepNewsPathSlug(): string {
   return `${sec}/${yr}/${mo}/${generateNaturalBlogSlug()}`;
 }
 
+const TWO_LEVEL_PUBLIC_SUFFIXES = new Set([
+  'co.uk',
+  'org.uk',
+  'me.uk',
+  'ac.uk',
+  'com.bd',
+  'net.bd',
+  'org.bd',
+  'edu.bd',
+  'gov.bd',
+  'com.au',
+  'net.au',
+  'org.au',
+  'com.br',
+  'com.pk',
+  'co.in',
+  'net.in',
+  'org.in',
+  'co.jp',
+  'co.za',
+  'com.ng',
+  'com.sg',
+  'com.my',
+  'com.tr',
+  'com.mx',
+  'com.ar',
+]);
+
+function isAlreadySubdomainHost(host: string): boolean {
+  const parts = (host || '').toLowerCase().split('.').filter(Boolean);
+  if (parts.length <= 2) return false;
+  if (parts.length === 3) {
+    const lastTwo = `${parts[1]}.${parts[2]}`;
+    return !TWO_LEVEL_PUBLIC_SUFFIXES.has(lastTwo);
+  }
+  return true;
+}
+
 export function allocateFreshLinkSubdomainHost(d: ServerCustomDomain): string {
   const base = normalizeCustomDomain(d.domain) || d.domain.toLowerCase();
-  if (isPlatformSubdomainHost(base)) {
+  if (isPlatformSubdomainHost(base) || isAlreadySubdomainHost(base)) {
     return getEffectiveDomainHost(d);
   }
   const prefixes = ['blog', 'news', 'post', 'tips', 'read', 'info', 'hub', 'feed', 'note'];
@@ -2319,7 +2357,9 @@ export function serializeLinkForClient(l: ServerLink, baseUrl: string) {
     : 'direct';
   const customPrefix = matchedDomainRecord?.customPrefix || '';
   const domainFormat: DomainLinkFormat =
-    configuredFormat === 'auto_mix'
+    hasImageCard && (configuredFormat === 'auto_mix' || configuredFormat === 'google_url')
+      ? 'direct'
+      : configuredFormat === 'auto_mix'
       ? pickAutoMixConcreteFormat(`${l.id || ''}:${l.shortKey}`, Boolean(customPrefix))
       : configuredFormat;
   const appendQueryTag =

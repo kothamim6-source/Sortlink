@@ -184,7 +184,10 @@ export const ImageCardTab: React.FC<ImageCardTabProps> = ({
 
   const previewShareUrl = useMemo(() => {
     const directSample = `https://${previewHostLabel}/${previewSlugPath}`;
-    const resolvedFmt: DomainLinkFormat = outputMode === 'auto' ? 'direct' : outputMode;
+    const resolvedFmt: DomainLinkFormat =
+      outputMode === 'auto' || outputMode === 'auto_mix' || outputMode === 'google_url'
+        ? 'direct'
+        : outputMode;
     return buildFormattedLinkPreview(
       directSample,
       previewSlugPath,
@@ -196,15 +199,16 @@ export const ImageCardTab: React.FC<ImageCardTabProps> = ({
   }, [previewHostLabel, previewSlugPath, activePreviewDomainRecord, outputMode]);
 
   const getShareUrlByMode = (item: LinkProLink): string => {
-    if (outputMode === 'direct') return item.directUrl || item.shortUrl;
+    if (outputMode === 'direct' || outputMode === 'auto' || outputMode === 'auto_mix' || outputMode === 'google_url') {
+      return item.directUrl || item.shortUrl;
+    }
     if (outputMode === 'share_google') return item.shareGoogleUrl || item.shortUrl;
     if (outputMode === 'search_app') return item.searchAppUrl || item.shortUrl;
     if (outputMode === 'google_translate') return item.translateUrl || item.shortUrl;
     if (outputMode === 'google_translate_auto') {
       return item.translateAutoUrl || item.translateUrl || item.shortUrl;
     }
-    if (outputMode === 'google_url') return item.googleUrl || item.shortUrl;
-    return item.shortUrl;
+    return item.directUrl || item.shortUrl;
   };
 
   const detectedDestUrls = useMemo(() => parseMultiUrls(destInput), [destInput]);
@@ -283,7 +287,10 @@ export const ImageCardTab: React.FC<ImageCardTabProps> = ({
         freshSubdomainPerLink,
         naturalBlogSlug: slugStyle === 'blog',
         deepNewsPath: slugStyle === 'deep_news',
-        outputFormat: outputMode === 'auto' ? 'direct' : outputMode,
+        outputFormat:
+          outputMode === 'auto' || outputMode === 'auto_mix' || outputMode === 'google_url'
+            ? 'direct'
+            : outputMode,
         inAppBreakout: false,
         isImageCard: true,
         ogTitle: cardTitle.trim(),
@@ -674,7 +681,10 @@ export const ImageCardTab: React.FC<ImageCardTabProps> = ({
             </div>
 
             <div className="text-[11px] text-emerald-300/90 bg-emerald-950/40 border border-emerald-800/60 rounded-xl px-3 py-2">
-              ✅ Shows your clickable photo card on <strong>Facebook PC, Mobile, WhatsApp &amp; X</strong> across <strong>Direct, Share.google, Search.app, Translate &amp; Auto-Mix</strong>. Only <strong>Google Redirect</strong> stays locked because it shows Google&apos;s notice page.
+              ✅ For <strong>100% Facebook PC + Mobile Photo Card Previews</strong>, always share the{' '}
+              <strong>⚡ Direct (FB Direct)</strong> URL. Google wrappers (<strong>Share.google</strong>,{' '}
+              <strong>Search.app</strong>, <strong>Translate</strong>) redirect cleanly on click, while Google
+              domains hide custom images on social previews.
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
