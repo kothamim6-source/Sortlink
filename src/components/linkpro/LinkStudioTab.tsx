@@ -242,18 +242,23 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
 
   const disallowHostDomain = brandSecurity?.disallowHostDomainForLinks !== false;
 
+  const usableDomains = useMemo(() => {
+    const healthy = customDomains.filter((d) => d.dnsStatus !== 'error');
+    return healthy.length > 0 ? healthy : customDomains;
+  }, [customDomains]);
+
   const defaultWorkspaceDomain = useMemo(() => {
-    if (customDomains.length >= 2) return '__auto__';
-    const wsDefault = customDomains.find((d) => !d.isGlobal && d.isDefault);
+    if (usableDomains.length >= 2) return '__auto__';
+    const wsDefault = usableDomains.find((d) => !d.isGlobal && d.isDefault);
     if (wsDefault) return wsDefault.effectiveDomain || wsDefault.domain;
-    const globalDefault = customDomains.find((d) => d.isGlobal && d.isDefault);
+    const globalDefault = usableDomains.find((d) => d.isGlobal && d.isDefault);
     if (globalDefault) return globalDefault.effectiveDomain || globalDefault.domain;
     if (disallowHostDomain) {
-      const first = customDomains[0];
+      const first = usableDomains[0];
       return first ? first.effectiveDomain || first.domain : '';
     }
     return '';
-  }, [customDomains, disallowHostDomain]);
+  }, [usableDomains, disallowHostDomain]);
 
   const effectiveDomain = useMemo(() => {
     const chosen = domainDirty ? selectedDomain : defaultWorkspaceDomain;
@@ -318,7 +323,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
 
   const previewBaseOrigin = useMemo(() => {
     if (effectiveDomain === '__auto__') {
-      const first = customDomains[0];
+      const first = usableDomains[0];
       const host = first ? first.effectiveDomain || first.domain : '';
       return host ? `https://${host}` : typeof window !== 'undefined' ? window.location.origin : '';
     }
@@ -327,7 +332,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
       : typeof window !== 'undefined'
       ? window.location.origin
       : '';
-  }, [effectiveDomain, customDomains]);
+  }, [effectiveDomain, usableDomains]);
 
   const previewSlugExample = useMemo(() => {
     const cleanCustom = customSlug
@@ -343,12 +348,12 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
   }, [customSlug, slugStyle, fallbackPreviewSlug]);
 
   const activePreviewDomainRecord = useMemo(() => {
-    if (effectiveDomain === '__auto__') return customDomains[0];
+    if (effectiveDomain === '__auto__') return usableDomains[0];
     if (effectiveDomain) {
       return customDomains.find((d) => (d.effectiveDomain || d.domain) === effectiveDomain);
     }
-    return customDomains.find((d) => d.isDefault) || customDomains[0];
-  }, [effectiveDomain, customDomains]);
+    return usableDomains.find((d) => d.isDefault) || usableDomains[0];
+  }, [effectiveDomain, usableDomains, customDomains]);
 
   const resolvedStudioFormat: DomainLinkFormat =
     linkFormatMode === 'auto'
@@ -804,7 +809,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                 className="min-w-[190px] px-3 py-2.5 border border-emerald-700/60 rounded-xl text-[12.5px] font-bold bg-[#0b1120] text-emerald-300 outline-none focus:border-emerald-500 transition-all"
               >
                 {customDomains.length > 0 && (
-                  <option value="__auto__">🎲 Auto-Rotate All Domains ({customDomains.length})</option>
+                  <option value="__auto__">🎲 Auto-Rotate Working Domains ({usableDomains.length})</option>
                 )}
                 {!disallowHostDomain && <option value="">Default Server Domain</option>}
                 {disallowHostDomain && customDomains.length === 0 && (
@@ -818,7 +823,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                       {dom.dailySubdomainEnabled ? ' [Daily Auto]' : ''}
                       {dom.isGlobal ? ' [Global]' : ''}
                       {dom.isDefault ? ' (Default)' : ''}
-                      {dom.dnsStatus === 'verified' ? ' ✓' : ''}
+                      {dom.dnsStatus === 'verified' ? ' ✓' : dom.dnsStatus === 'error' ? ' ⚠ DNS Error' : ''}
                     </option>
                   );
                 })}

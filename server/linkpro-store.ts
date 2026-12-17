@@ -855,7 +855,9 @@ function isWildcardKnownBroken(d: ServerCustomDomain): boolean {
   const detail = d.dnsDetail || '';
   return (
     d.dnsStatus === 'error' ||
-    /Wildcard \* DNS record is missing|hit HTTP \d+ on another server|Add \*\./i.test(detail)
+    /Wildcard \* DNS record is missing|hit HTTP \d+ on another server|Add \*\.\S+|unreachable|TLS\/proxy error|Error 1016|HTTP 530/i.test(
+      detail
+    )
   );
 }
 

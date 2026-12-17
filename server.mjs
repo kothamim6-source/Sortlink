@@ -25604,7 +25604,9 @@ function generateSubdomainLabel() {
 }
 function isWildcardKnownBroken(d) {
   const detail = d.dnsDetail || "";
-  return d.dnsStatus === "error" || /Wildcard \* DNS record is missing|hit HTTP \d+ on another server|Add \*\./i.test(detail);
+  return d.dnsStatus === "error" || /Wildcard \* DNS record is missing|hit HTTP \d+ on another server|Add \*\.\S+|unreachable|TLS\/proxy error|Error 1016|HTTP 530/i.test(
+    detail
+  );
 }
 function ensureDailySubdomainFresh(d, forceRotate = false) {
   if (!d.dailySubdomainEnabled) return false;
@@ -27681,10 +27683,14 @@ async function probeEndpointHealth(host) {
       if (resp.ok && parsed?.ok === true && parsed?.service === "19-20-linkpro") {
         return { reachable: true, verifiedApp: true, status: resp.status };
       }
+      const isCloudflare1016 = resp.status === 530 || /error\s*1016|origin dns error/i.test(text);
+      const isCloudflare1000 = resp.status === 403 && /prohibited ip|errorcode:\s*1000/i.test(text);
       return {
         reachable: true,
         verifiedApp: false,
-        status: resp.status
+        status: resp.status,
+        isCloudflare1016,
+        isCloudflare1000
       };
     } catch (err) {
       if (proto === "http") {
@@ -27760,6 +27766,18 @@ async function probeDomainDns(domain, expectedOriginHost, requireWildcard = fals
       };
     }
     if (rootHttp.reachable && !rootHttp.verifiedApp) {
+      if (rootHttp.status === 530 || rootHttp.isCloudflare1016) {
+        return {
+          dnsStatus: "error",
+          dnsDetail: `Cloudflare Error 1016 / HTTP 530 Origin DNS Error (${dnsSummary}) \u2014 Point Cloudflare DNS to an A record with your hosting server IP (not a cross-domain CNAME) and add ${domain} as an Alias/Addon domain in cPanel.`
+        };
+      }
+      if (rootHttp.isCloudflare1000) {
+        return {
+          dnsStatus: "error",
+          dnsDetail: `Cloudflare Error 1000: DNS points to prohibited Cloudflare IP (${dnsSummary}) \u2014 Change the DNS record in Cloudflare to your hosting server IPv4 A record instead of pointing to a Cloudflare IP/CNAME.`
+        };
+      }
       return {
         dnsStatus: "error",
         dnsDetail: `DNS resolves (${dnsSummary}), but HTTP ${rootHttp.status || "response"} is from another server/parking page \u2014 NOT connected to this app.`
@@ -27973,13 +27991,15 @@ function getWorkspaceAndGlobalDomains(workspaceEmail) {
 }
 function pickDefaultDomainForWorkspace(workspaceEmail) {
   const available = getWorkspaceAndGlobalDomains(workspaceEmail);
-  const wsDefault = available.find((d) => !isGlobalCustomDomain(d) && d.isDefault);
+  const nonError = available.filter((d) => d.dnsStatus !== "error");
+  const pool = nonError.length > 0 ? nonError : available;
+  const wsDefault = pool.find((d) => !isGlobalCustomDomain(d) && d.isDefault);
   if (wsDefault) return wsDefault.effectiveDomain;
-  const globalDefault = available.find((d) => isGlobalCustomDomain(d) && d.isDefault);
+  const globalDefault = pool.find((d) => isGlobalCustomDomain(d) && d.isDefault);
   if (globalDefault) return globalDefault.effectiveDomain;
-  const firstGlobal = available.find((d) => isGlobalCustomDomain(d));
+  const firstGlobal = pool.find((d) => isGlobalCustomDomain(d));
   if (firstGlobal) return firstGlobal.effectiveDomain;
-  const firstWs = available[0];
+  const firstWs = pool[0];
   return firstWs ? firstWs.effectiveDomain : "";
 }
 function isPrimaryConsoleHost(hostname) {
@@ -29541,9 +29561,11 @@ async function startServer() {
     }
     const workspaceOwner = getWorkspaceOwnerEmail(user);
     const availableDomains = getWorkspaceAndGlobalDomains(workspaceOwner);
+    const nonErrorDomains = availableDomains.filter((d) => d.dnsStatus !== "error");
+    const rotationDomains = nonErrorDomains.length > 0 ? nonErrorDomains : availableDomains;
     const rawRequestedDomain = typeof body.customDomain === "string" ? body.customDomain.trim() : "";
     const requestedDomain = rawRequestedDomain && rawRequestedDomain !== "__auto__" ? normalizeCustomDomain(rawRequestedDomain) : "";
-    const autoRotateDomain = Boolean(body.autoRotateDomain) || rawRequestedDomain === "__auto__" || !requestedDomain && Boolean(db.brandSecurity?.disallowHostDomainForLinks) && availableDomains.length >= 2;
+    const autoRotateDomain = Boolean(body.autoRotateDomain) || rawRequestedDomain === "__auto__" || !requestedDomain && Boolean(db.brandSecurity?.disallowHostDomainForLinks) && rotationDomains.length >= 2;
     const freshSubdomainPerLink = Boolean(body.freshSubdomainPerLink);
     const naturalBlogSlug = Boolean(body.naturalBlogSlug);
     const deepNewsPath = Boolean(body.deepNewsPath);
@@ -29551,7 +29573,7 @@ async function startServer() {
     let fixedDomainRecord;
     let resolvedDomain = "";
     if (autoRotateDomain) {
-      if (!availableDomains.length && db.brandSecurity?.disallowHostDomainForLinks) {
+      if (!rotationDomains.length && db.brandSecurity?.disallowHostDomainForLinks) {
         res.status(400).json({
           error: "No Custom Domains available to auto-rotate. Add a Global Custom Domain in Admin Panel first."
         });
@@ -29612,7 +29634,7 @@ async function startServer() {
     const today = todayKey();
     const rotateOn = user.rotateEnabled !== false;
     const created = [];
-    const domainStartOffset = autoRotateDomain && availableDomains.length > 0 ? Math.max(0, Number(db.domainRotationIndex || 0)) % availableDomains.length : 0;
+    const domainStartOffset = autoRotateDomain && rotationDomains.length > 0 ? Math.max(0, Number(db.domainRotationIndex || 0)) % rotationDomains.length : 0;
     const formatStartOffset = Math.max(0, Number(db.formatRotationIndex || 0));
     let formatRotatedCount = 0;
     for (let i = 0; i < countToCreate; i++) {
@@ -29620,8 +29642,8 @@ async function startServer() {
       const slug = buildUniqueSlug(baseDesired);
       const mainTarget = resolveMainHitUrl(activePool, routeMode, slug, i, rotateOn);
       let chosenDomainObj = fixedDomainRecord;
-      if (autoRotateDomain && availableDomains.length > 0) {
-        chosenDomainObj = availableDomains[(domainStartOffset + i) % availableDomains.length];
+      if (autoRotateDomain && rotationDomains.length > 0) {
+        chosenDomainObj = rotationDomains[(domainStartOffset + i) % rotationDomains.length];
       }
       let itemDomainHost = resolvedDomain;
       if (chosenDomainObj) {
@@ -29688,8 +29710,8 @@ async function startServer() {
       };
       created.push(newLink);
     }
-    if (autoRotateDomain && availableDomains.length > 0) {
-      db.domainRotationIndex = (domainStartOffset + countToCreate) % availableDomains.length;
+    if (autoRotateDomain && rotationDomains.length > 0) {
+      db.domainRotationIndex = (domainStartOffset + countToCreate) % rotationDomains.length;
     }
     if (formatRotatedCount > 0) {
       db.formatRotationIndex = formatStartOffset + formatRotatedCount;

@@ -132,18 +132,23 @@ export const ImageCardTab: React.FC<ImageCardTabProps> = ({
   const dLeft = daysLeft(user.planExpiresAt);
   const isVipLocked = user.role !== 'admin' && dLeft <= 0;
 
+  const usableDomains = useMemo(() => {
+    const healthy = customDomains.filter((d) => d.dnsStatus !== 'error');
+    return healthy.length > 0 ? healthy : customDomains;
+  }, [customDomains]);
+
   const defaultWorkspaceDomain = useMemo(() => {
-    if (customDomains.length >= 2) return '__auto__';
-    const wsDefault = customDomains.find((d) => !d.isGlobal && d.isDefault);
+    if (usableDomains.length >= 2) return '__auto__';
+    const wsDefault = usableDomains.find((d) => !d.isGlobal && d.isDefault);
     if (wsDefault) return wsDefault.effectiveDomain || wsDefault.domain;
-    const globalDefault = customDomains.find((d) => d.isGlobal && d.isDefault);
+    const globalDefault = usableDomains.find((d) => d.isGlobal && d.isDefault);
     if (globalDefault) return globalDefault.effectiveDomain || globalDefault.domain;
     if (disallowHostDomain) {
-      const first = customDomains[0];
+      const first = usableDomains[0];
       return first ? first.effectiveDomain || first.domain : '';
     }
     return '';
-  }, [customDomains, disallowHostDomain]);
+  }, [usableDomains, disallowHostDomain]);
 
   const effectiveDomain = useMemo(() => {
     const chosen = domainDirty ? selectedDomain : defaultWorkspaceDomain;
@@ -157,22 +162,22 @@ export const ImageCardTab: React.FC<ImageCardTabProps> = ({
   const activePreviewDomainRecord = useMemo(() => {
     if (effectiveDomain === '__auto__' || !effectiveDomain) {
       return (
-        customDomains.find((d) => !d.isGlobal && d.isDefault) ||
-        customDomains.find((d) => d.isGlobal && d.isDefault) ||
-        customDomains[0]
+        usableDomains.find((d) => !d.isGlobal && d.isDefault) ||
+        usableDomains.find((d) => d.isGlobal && d.isDefault) ||
+        usableDomains[0]
       );
     }
     return customDomains.find((d) => (d.effectiveDomain || d.domain) === effectiveDomain);
-  }, [effectiveDomain, customDomains]);
+  }, [effectiveDomain, usableDomains, customDomains]);
 
   const previewHostLabel = useMemo(() => {
     if (effectiveDomain === '__auto__') {
-      const first = customDomains[0];
+      const first = usableDomains[0];
       return first ? first.effectiveDomain || first.domain : window.location.host;
     }
     if (effectiveDomain) return effectiveDomain;
     return typeof window !== 'undefined' ? window.location.host : 'your-domain.com';
-  }, [effectiveDomain, customDomains]);
+  }, [effectiveDomain, usableDomains]);
 
   const previewSlugPath = useMemo(() => {
     const clean = customSlug.trim().replace(/^\/+|\/+$/g, '');
@@ -598,7 +603,7 @@ export const ImageCardTab: React.FC<ImageCardTabProps> = ({
               >
                 {customDomains.length > 0 && (
                   <option value="__auto__">
-                    Auto-Rotate Added Domains ({customDomains.length})
+                    Auto-Rotate Working Domains ({usableDomains.length})
                   </option>
                 )}
                 {!disallowHostDomain && <option value="">Default Server Domain</option>}
@@ -612,6 +617,7 @@ export const ImageCardTab: React.FC<ImageCardTabProps> = ({
                       {hostVal}
                       {dom.dailySubdomainEnabled ? ' (Daily)' : ''}
                       {dom.isDefault ? ' · Default' : ''}
+                      {dom.dnsStatus === 'error' ? ' · DNS Error' : ''}
                     </option>
                   );
                 })}
