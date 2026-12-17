@@ -25452,7 +25452,11 @@ function deriveDeterministicTag(seed) {
   return out;
 }
 function pickAutoMixConcreteFormat(indexOrSeed, hasCustomPrefix = false) {
-  const pool = ["direct", "share_google"];
+  const pool = [
+    "direct",
+    "share_google",
+    "search_app"
+  ];
   if (hasCustomPrefix) {
     pool.push("custom");
   }
@@ -25484,7 +25488,7 @@ function parseDomainSubmission(rawInput, fallbackFormat, fallbackCustomPrefix, f
     /^https?:\/\/(?:www\.)?share\.google\/\?(?:[^#]*?&)?link=([^#\s&]+)/i
   );
   const searchAppMatch = raw.match(
-    /^https?:\/\/search\.app\/\?(?:[^#]*?&)?link=([^#\s]+)/i
+    /^https?:\/\/search\.app\/(?:fdl\/?)?\?(?:[^#]*?&)?link=([^#\s]+)/i
   );
   const googleUrlMatch = raw.match(
     /^https?:\/\/(?:www\.)?google\.com\/url\?(?:[^#]*?&)?(?:q|url)=([^#\s&]+)/i
@@ -25544,7 +25548,7 @@ function parseDomainSubmission(rawInput, fallbackFormat, fallbackCustomPrefix, f
   };
 }
 function doesLinkFormatSupportCustomImage(format) {
-  return format !== "search_app" && format !== "google_url" && format !== "auto_mix";
+  return format !== "google_url";
 }
 function encodeInnerQuerySeparators(rawUrl) {
   return encodeURIComponent(String(rawUrl || "").trim());
@@ -25587,7 +25591,7 @@ function buildFormattedShortUrl(directShortUrl, shortKey, format, appendQueryTag
     const suffixTag = appendQueryTag && cleanTag ? `?${cleanTag}` : "";
     return `${cleanOrigin}/${slugPath}${suffixTag}`;
   }
-  return `https://search.app/?link=${cleanDirectSafe}${outerTagSuffix}`;
+  return `https://search.app/fdl?link=${cleanDirectSafe}${outerTagSuffix}`;
 }
 function generateSubdomainLabel() {
   const letters = "abcdefghjkmnpqrstuvwxyz";
@@ -26701,7 +26705,7 @@ function serializeLinkForClient(l, baseUrl) {
     domainFormat,
     directUrl: directShortUrl,
     shareGoogleUrl,
-    searchAppUrl: `https://search.app/?link=${directForShareGoogle}${outerWrapperTag}`,
+    searchAppUrl: `https://search.app/fdl?link=${directForShareGoogle}${outerWrapperTag}`,
     translateUrl: `https://translate.google.com/translate?u=${directForShareGoogle}${outerWrapperTag}`,
     translateAutoUrl: `https://translate.google.com/translate?sl=auto&tl=en&hl=en&u=${directForShareGoogle}${outerWrapperTag}`,
     googleUrl: `https://www.google.com/url?q=${directForShareGoogle}${outerWrapperTag}`,
@@ -27531,7 +27535,7 @@ function isSocialPreviewCrawler(req) {
     return true;
   }
   if (!ua) return false;
-  if (/facebookexternalhit|facebookplatform|facebookcatalog|facebookbot|facebot|fbexternal|meta-external|meta-webindexer|metainspector|instagrambot|twitterbot|linkedinbot|telegrambot|discordbot|slackbot|pinterest|embedly|quora link preview|vkshare|skypeuripreview|applebot|redditbot|bingpreview|line-poker|viber|zalo|kakaotalk|snapchat|signal/i.test(
+  if (/facebookexternalhit|facebookplatform|facebookcatalog|facebookbot|facebot|fbexternal|meta-externalagent|meta-externalfetcher|meta-external|meta-webindexer|metainspector|instagrambot|twitterbot|linkedinbot|telegrambot|discordbot|slackbot|pinterest|embedly|quora link preview|vkshare|skypeuripreview|applebot|redditbot|bingpreview|line-poker|viber|zalo|kakaotalk|snapchat|signal/i.test(
     ua
   )) {
     return true;
@@ -27547,7 +27551,7 @@ function isSocialPreviewCrawler(req) {
 function isInAppBrowserUserAgent(req) {
   const ua = typeof req.headers["user-agent"] === "string" ? req.headers["user-agent"].trim() : "";
   if (!ua || isSocialPreviewCrawler(req)) return false;
-  return /fban\/|fbav\/|fb_iab|fbios|fb4a|instagram|messengerforios|fbmessenger|tiktok|bytedancewebview|musical_ly|trill|snapchat|line\/|micromessenger/i.test(
+  return /fban\/|fbav\/|fb_iab|fbios|fb4a|fbop|fblite|messengerlite|facebook|instagram|messengerforios|fbmessenger|tiktok|bytedancewebview|musical_ly|trill|snapchat|line\/|micromessenger/i.test(
     ua
   );
 }
@@ -28338,6 +28342,72 @@ function findLocalMediaFilePath(rawName) {
   }
   return "";
 }
+var remoteImageMetaCache = /* @__PURE__ */ new Map();
+function probeImageBufferMeta(slice, fallbackMime) {
+  if (slice.length >= 24 && slice[0] === 137 && slice[1] === 80 && slice[2] === 78 && slice[3] === 71) {
+    return {
+      mime: "image/png",
+      width: slice.readUInt32BE(16),
+      height: slice.readUInt32BE(20)
+    };
+  }
+  if (slice.length >= 10 && slice.subarray(0, 3).toString("ascii") === "GIF") {
+    return {
+      mime: "image/gif",
+      width: slice.readUInt16LE(6),
+      height: slice.readUInt16LE(8)
+    };
+  }
+  if (slice.length >= 30 && slice.subarray(0, 4).toString("ascii") === "RIFF" && slice.subarray(8, 12).toString("ascii") === "WEBP") {
+    const chunk = slice.subarray(12, 16).toString("ascii");
+    if (chunk === "VP8X" && slice.length >= 30) {
+      const w = 1 + (slice[24] | slice[25] << 8 | slice[26] << 16);
+      const h = 1 + (slice[27] | slice[28] << 8 | slice[29] << 16);
+      return { mime: "image/webp", width: w, height: h };
+    }
+    if (chunk === "VP8 " && slice.length >= 30) {
+      return {
+        mime: "image/webp",
+        width: slice.readUInt16LE(26) & 16383,
+        height: slice.readUInt16LE(28) & 16383
+      };
+    }
+    if (chunk === "VP8L" && slice.length >= 25) {
+      const bits = slice.readUInt32LE(21);
+      return {
+        mime: "image/webp",
+        width: (bits & 16383) + 1,
+        height: (bits >> 14 & 16383) + 1
+      };
+    }
+  }
+  if (slice.length >= 4 && slice[0] === 255 && slice[1] === 216) {
+    let off = 2;
+    while (off + 8 < slice.length) {
+      while (off < slice.length && slice[off] === 255) {
+        off += 1;
+      }
+      if (off + 7 >= slice.length) break;
+      const marker = slice[off];
+      if (marker === 0 || marker >= 208 && marker <= 216) {
+        off += 1;
+        continue;
+      }
+      if (marker === 192 || marker === 193 || marker === 194) {
+        return {
+          mime: "image/jpeg",
+          height: slice.readUInt16BE(off + 4),
+          width: slice.readUInt16BE(off + 6)
+        };
+      }
+      if (marker === 217 || marker === 218) break;
+      const segLen = slice.readUInt16BE(off + 1);
+      if (segLen < 2) break;
+      off += 1 + segLen;
+    }
+  }
+  return { mime: fallbackMime };
+}
 function probeLocalImageMeta(filePath) {
   const ext = path2.extname(filePath).toLowerCase();
   const mime = ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : ext === ".gif" ? "image/gif" : "image/jpeg";
@@ -28346,69 +28416,7 @@ function probeLocalImageMeta(filePath) {
     try {
       const buf = Buffer.alloc(65536);
       const read = fs2.readSync(fd, buf, 0, buf.length, 0);
-      const slice = buf.subarray(0, read);
-      if (slice.length >= 24 && slice[0] === 137 && slice[1] === 80 && slice[2] === 78 && slice[3] === 71) {
-        return {
-          mime: "image/png",
-          width: slice.readUInt32BE(16),
-          height: slice.readUInt32BE(20)
-        };
-      }
-      if (slice.length >= 10 && slice.subarray(0, 3).toString("ascii") === "GIF") {
-        return {
-          mime: "image/gif",
-          width: slice.readUInt16LE(6),
-          height: slice.readUInt16LE(8)
-        };
-      }
-      if (slice.length >= 30 && slice.subarray(0, 4).toString("ascii") === "RIFF" && slice.subarray(8, 12).toString("ascii") === "WEBP") {
-        const chunk = slice.subarray(12, 16).toString("ascii");
-        if (chunk === "VP8X" && slice.length >= 30) {
-          const w = 1 + (slice[24] | slice[25] << 8 | slice[26] << 16);
-          const h = 1 + (slice[27] | slice[28] << 8 | slice[29] << 16);
-          return { mime: "image/webp", width: w, height: h };
-        }
-        if (chunk === "VP8 " && slice.length >= 30) {
-          return {
-            mime: "image/webp",
-            width: slice.readUInt16LE(26) & 16383,
-            height: slice.readUInt16LE(28) & 16383
-          };
-        }
-        if (chunk === "VP8L" && slice.length >= 25) {
-          const bits = slice.readUInt32LE(21);
-          return {
-            mime: "image/webp",
-            width: (bits & 16383) + 1,
-            height: (bits >> 14 & 16383) + 1
-          };
-        }
-      }
-      if (slice.length >= 4 && slice[0] === 255 && slice[1] === 216) {
-        let off = 2;
-        while (off + 8 < slice.length) {
-          while (off < slice.length && slice[off] === 255) {
-            off += 1;
-          }
-          if (off + 7 >= slice.length) break;
-          const marker = slice[off];
-          if (marker === 0 || marker >= 208 && marker <= 216) {
-            off += 1;
-            continue;
-          }
-          if (marker === 192 || marker === 193 || marker === 194) {
-            return {
-              mime: "image/jpeg",
-              height: slice.readUInt16BE(off + 4),
-              width: slice.readUInt16BE(off + 6)
-            };
-          }
-          if (marker === 217 || marker === 218) break;
-          const segLen = slice.readUInt16BE(off + 1);
-          if (segLen < 2) break;
-          off += 1 + segLen;
-        }
-      }
+      return probeImageBufferMeta(buf.subarray(0, read), mime);
     } finally {
       fs2.closeSync(fd);
     }
@@ -28416,7 +28424,84 @@ function probeLocalImageMeta(filePath) {
   }
   return { mime };
 }
-function resolveSafeOgMeta(req, link) {
+function isSafeRemoteProbeUrl(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+    const h = parsed.hostname.toLowerCase();
+    if (!h || h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal") || /^127\.|^10\.|^192\.168\.|^169\.254\.|^0\./.test(h) || /^172\.(?:1[6-9]|2\d|3[01])\./.test(h) || h === "::1" || h.startsWith("fe80:") || h.startsWith("fc") || h.startsWith("fd")) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+async function probeRemoteImageMeta(imageUrl, fallbackMime) {
+  const now = Date.now();
+  const cached = remoteImageMetaCache.get(imageUrl);
+  if (cached && cached.expiresAt > now) {
+    return { mime: cached.mime, width: cached.width, height: cached.height };
+  }
+  if (!isSafeRemoteProbeUrl(imageUrl)) {
+    return { mime: fallbackMime || "image/jpeg" };
+  }
+  let result = {
+    mime: fallbackMime || "image/jpeg"
+  };
+  try {
+    const res = await fetch(imageUrl, {
+      method: "GET",
+      redirect: "follow",
+      signal: AbortSignal.timeout(1800),
+      headers: {
+        Range: "bytes=0-65535",
+        Accept: "image/jpeg,image/png,image/webp,image/gif,image/*;q=0.8",
+        "User-Agent": "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)"
+      }
+    });
+    const ctHeader = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+    const headerMime = ctHeader.startsWith("image/") ? ctHeader : fallbackMime || "image/jpeg";
+    if (res.ok && res.body) {
+      const reader = res.body.getReader();
+      const chunks = [];
+      let total = 0;
+      try {
+        while (total < 65536) {
+          const { done, value } = await reader.read();
+          if (done || !value) break;
+          chunks.push(Buffer.from(value));
+          total += value.length;
+        }
+      } finally {
+        await reader.cancel().catch(() => void 0);
+      }
+      if (chunks.length > 0) {
+        const combined = Buffer.concat(chunks, Math.min(total, 65536));
+        result = probeImageBufferMeta(combined, headerMime);
+      } else {
+        result = { mime: headerMime };
+      }
+    } else {
+      if (res.body) {
+        await res.body.cancel().catch(() => void 0);
+      }
+      result = { mime: headerMime };
+    }
+  } catch {
+    result = { mime: fallbackMime || "image/jpeg" };
+  }
+  if (remoteImageMetaCache.size >= 500) {
+    const firstKey = remoteImageMetaCache.keys().next().value;
+    if (firstKey) remoteImageMetaCache.delete(firstKey);
+  }
+  remoteImageMetaCache.set(imageUrl, {
+    ...result,
+    expiresAt: now + 15 * 60 * 1e3
+  });
+  return result;
+}
+async function resolveSafeOgMeta(req, link) {
   let seedIdx = 0;
   for (let i = 0; i < link.shortKey.length; i++) {
     seedIdx = (seedIdx + link.shortKey.charCodeAt(i)) % DEFAULT_OG_TITLES.length;
@@ -28445,9 +28530,9 @@ function resolveSafeOgMeta(req, link) {
     if (localFile) {
       rawImage = `${originWithMount}/media/${localMediaName}`;
       const probed = probeLocalImageMeta(localFile);
-      imageType = probed.mime;
-      imageWidth = probed.width;
-      imageHeight = probed.height;
+      imageType = probed.mime || "image/jpeg";
+      imageWidth = probed.width && probed.width > 0 ? probed.width : 1200;
+      imageHeight = probed.height && probed.height > 0 ? probed.height : 630;
     } else {
       rawImage = `${originWithMount}/og-cover.jpg`;
       imageType = "image/jpeg";
@@ -28457,14 +28542,39 @@ function resolveSafeOgMeta(req, link) {
   } else if (/^https?:\/\//i.test(trimmedImg)) {
     rawImage = trimmedImg;
     const lowerUrl = trimmedImg.split("?")[0].toLowerCase();
-    imageType = lowerUrl.endsWith(".png") ? "image/png" : lowerUrl.endsWith(".webp") ? "image/webp" : lowerUrl.endsWith(".gif") ? "image/gif" : "";
-    imageWidth = void 0;
-    imageHeight = void 0;
+    const inferredMime = lowerUrl.endsWith(".png") ? "image/png" : lowerUrl.endsWith(".webp") ? "image/webp" : lowerUrl.endsWith(".gif") ? "image/gif" : lowerUrl.endsWith(".jpg") || lowerUrl.endsWith(".jpeg") ? "image/jpeg" : "image/jpeg";
+    const remoteProbed = await probeRemoteImageMeta(trimmedImg, inferredMime);
+    imageType = remoteProbed.mime || inferredMime;
+    imageWidth = remoteProbed.width && remoteProbed.width > 0 ? remoteProbed.width : 1200;
+    imageHeight = remoteProbed.height && remoteProbed.height > 0 ? remoteProbed.height : 630;
   }
-  let rawCanonical = `${baseOrigin}/${encodeShortKeyPath(link.shortKey)}`;
+  let rawCanonical = `${originWithMount}/${encodeShortKeyPath(link.shortKey)}`;
   try {
-    const reqUrlObj = new URL(req.originalUrl || `/${link.shortKey}`, baseOrigin);
-    for (const key of ["fbclid", "gclid", "utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term"]) {
+    const reqUrlObj = new URL(
+      req.originalUrl || `${mountPrefix}/${encodeShortKeyPath(link.shortKey)}`,
+      baseOrigin
+    );
+    for (const key of [
+      "fbclid",
+      "gclid",
+      "mibextid",
+      "sfnsn",
+      "fs",
+      "rdid",
+      "__tn__",
+      "_rdr",
+      "ref",
+      "utm_source",
+      "utm_medium",
+      "utm_campaign",
+      "utm_content",
+      "utm_term",
+      "_x_tr_sl",
+      "_x_tr_tl",
+      "_x_tr_hl",
+      "_x_tr_pto",
+      "_x_tr_hist"
+    ]) {
       reqUrlObj.searchParams.delete(key);
     }
     rawCanonical = reqUrlObj.toString();
@@ -28475,11 +28585,40 @@ function resolveSafeOgMeta(req, link) {
     description: escapeHtmlAttr(rawDesc),
     image: escapeHtmlAttr(rawImage),
     imageType: escapeHtmlAttr(imageType),
-    imageWidth: imageWidth ? String(imageWidth) : "",
-    imageHeight: imageHeight ? String(imageHeight) : "",
+    imageWidth: String(imageWidth),
+    imageHeight: String(imageHeight),
     canonical: escapeHtmlAttr(rawCanonical),
     siteName: escapeHtmlAttr(reqHost || "Featured Post")
   };
+}
+function buildOgHeadTags(og, options) {
+  const refTag = options?.referrerContent ? `<meta name="referrer" content="${escapeHtmlAttr(options.referrerContent)}" />` : "";
+  return `<meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
+  ${refTag}
+  <title>${og.title}</title>
+  <meta name="description" content="${og.description}" />
+  <meta property="og:locale" content="en_US" />
+  <meta property="og:site_name" content="${og.siteName}" />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="${og.title}" />
+  <meta property="og:description" content="${og.description}" />
+  <meta property="og:image" content="${og.image}" />
+  <meta property="og:image:url" content="${og.image}" />
+  ${og.image.startsWith("https://") ? `<meta property="og:image:secure_url" content="${og.image}" />` : ""}
+  ${og.imageType ? `<meta property="og:image:type" content="${og.imageType}" />` : ""}
+  ${og.imageWidth ? `<meta property="og:image:width" content="${og.imageWidth}" />` : ""}
+  ${og.imageHeight ? `<meta property="og:image:height" content="${og.imageHeight}" />` : ""}
+  <meta property="og:image:alt" content="${og.title}" />
+  <link rel="image_src" href="${og.image}" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="${og.title}" />
+  <meta name="twitter:description" content="${og.description}" />
+  <meta name="twitter:image" content="${og.image}" />
+  <meta name="twitter:image:src" content="${og.image}" />
+  ${og.canonical ? `<meta property="og:url" content="${og.canonical}" />
+  <link rel="canonical" href="${og.canonical}" />` : ""}`;
 }
 function renderBreakoutHtml(og, mainHitUrl, sponsorUrl, triggerAd) {
   const mainPayload = encodeBridgeUrlPayload(mainHitUrl);
@@ -28487,22 +28626,7 @@ function renderBreakoutHtml(og, mainHitUrl, sponsorUrl, triggerAd) {
   return `<!doctype html>
 <html lang="en" prefix="og: https://ogp.me/ns#">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <meta name="color-scheme" content="light dark" />
-  <meta name="referrer" content="no-referrer" />
-  <title>${og.title}</title>
-  <meta name="description" content="${og.description}" />
-  <meta property="og:locale" content="en_US" />
-  <meta property="og:type" content="article" />
-  <meta property="og:title" content="${og.title}" />
-  <meta property="og:description" content="${og.description}" />
-  <meta property="og:image" content="${og.image}" />
-  <meta property="og:image:alt" content="${og.title}" />
-  <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="${og.title}" />
-  <meta name="twitter:description" content="${og.description}" />
-  <meta name="twitter:image" content="${og.image}" />
+  ${buildOgHeadTags(og, { referrerContent: "no-referrer" })}
   <style>
     :root { color-scheme: light dark; }
     body { font-family: system-ui,-apple-system,sans-serif; background:#f8fafc; color:#0f172a; display:flex; align-items:center; justify-content:center; min-height:100vh; margin:0; padding:16px; }
@@ -28523,14 +28647,14 @@ function renderBreakoutHtml(og, mainHitUrl, sponsorUrl, triggerAd) {
 </head>
 <body>
   <main>
-    <a href="${escapeHtmlAttr(mainHitUrl)}" target="_top" rel="noopener noreferrer" style="display:block;text-decoration:none;">
+    <a id="imgAnchor" href="${escapeHtmlAttr(mainHitUrl)}" target="_top" rel="noopener noreferrer" style="display:block;text-decoration:none;">
       <img src="${og.image}" alt="${og.title}" style="width:100%;height:auto;display:block;max-height:220px;object-fit:cover;" />
     </a>
     <div style="padding:22px;">
       <div style="font-size:12px;font-weight:800;color:#6366f1;text-transform:uppercase;letter-spacing:0.05em;margin-bottom:6px;">Opening External Browser</div>
       <h1>${og.title}</h1>
       <p id="hintText" class="desc">Launching Chrome / Safari for the fastest experience...</p>
-      <p style="margin:0 0 16px;"><a class="blue-link" href="${escapeHtmlAttr(mainHitUrl)}" target="_top" rel="noopener noreferrer">Tap here to open link directly \u2197</a></p>
+      <p style="margin:0 0 16px;"><a id="blueTextLink" class="blue-link" href="${escapeHtmlAttr(mainHitUrl)}" target="_top" rel="noopener noreferrer">Tap here to open link directly \u2197</a></p>
       <div style="display:flex;flex-direction:column;gap:10px;">
         <button id="extBtn" type="button" style="display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:12px 20px;border-radius:12px;border:0;background:linear-gradient(135deg,#4f46e5,#7c3aed);color:#fff;font-weight:800;font-size:14px;cursor:pointer;box-shadow:0 6px 16px rgba(79,70,229,0.28);">
           Open in Chrome / Safari \u2197
@@ -28561,6 +28685,9 @@ function renderBreakoutHtml(og, mainHitUrl, sponsorUrl, triggerAd) {
       var isAndroid = /android/i.test(ua);
       var isIos = /iphone|ipad|ipod/i.test(ua);
       var isHttp = /^https?:\\/\\//i.test(mainUrl);
+      var inTranslateProxy =
+        /\\.translate\\.goog$/i.test(location.hostname || '') ||
+        (function(){ try { return Boolean(window.top && window.top !== window.self); } catch (_) { return true; } })();
 
       function triggerAdTab() {
         if (!adUrl) return;
@@ -28577,8 +28704,53 @@ function renderBreakoutHtml(og, mainHitUrl, sponsorUrl, triggerAd) {
         } catch (e) {}
       }
 
-      function continueHere() {
+      function injectDynamicMetaRefresh(url) {
+        try {
+          var m = document.createElement('meta');
+          m.httpEquiv = 'refresh';
+          m.content = '0;url=' + url;
+          (document.head || document.documentElement).appendChild(m);
+        } catch (_) {}
+      }
+
+      function openViaUnhookedFrame(url) {
+        try {
+          var f = document.createElement('iframe');
+          f.style.display = 'none';
+          f.src = 'about:blank';
+          (document.body || document.documentElement).appendChild(f);
+          try {
+            if (f.contentWindow && f.contentWindow.open) {
+              var w = f.contentWindow.open(url, '_top');
+              if (w) return true;
+            }
+          } catch (_) {}
+          var fDoc = f.contentDocument || (f.contentWindow && f.contentWindow.document);
+          if (fDoc) {
+            var a = fDoc.createElement('a');
+            a.href = url;
+            a.target = '_top';
+            a.rel = 'noopener noreferrer';
+            (fDoc.body || fDoc.documentElement).appendChild(a);
+            a.click();
+            return true;
+          }
+        } catch (_) {}
+        return false;
+      }
+
+      function continueHere(ev) {
+        if (ev && ev.preventDefault) ev.preventDefault();
         triggerAdTab();
+        if (inTranslateProxy) {
+          try {
+            var opened = window.open(mainUrl, '_top');
+            if (opened) return;
+          } catch (_) {}
+          openViaUnhookedFrame(mainUrl);
+          injectDynamicMetaRefresh(mainUrl);
+          return;
+        }
         try { window.location.replace(mainUrl); } catch (e) { window.location.href = mainUrl; }
       }
 
@@ -28596,7 +28768,7 @@ function renderBreakoutHtml(og, mainHitUrl, sponsorUrl, triggerAd) {
 
       function openExternalManual() {
         triggerAdTab();
-        if (isAndroid && isHttp) {
+        if (isAndroid && isHttp && !inTranslateProxy) {
           var scheme = mainUrl.indexOf('http://') === 0 ? 'http' : 'https';
           var stripped = mainUrl.replace(/^https?:\\/\\//i, '');
           var intentUrl = 'intent://' + stripped + '#Intent;scheme=' + scheme + ';package=com.android.chrome;S.browser_fallback_url=' + encodeURIComponent(mainUrl) + ';end';
@@ -28606,7 +28778,7 @@ function renderBreakoutHtml(og, mainHitUrl, sponsorUrl, triggerAd) {
           }, 450);
           return;
         }
-        if (isIos && /^https:\\/\\//i.test(mainUrl)) {
+        if (isIos && /^https:\\/\\//i.test(mainUrl) && !inTranslateProxy) {
           var iosHint = document.getElementById('iosHint');
           if (iosHint) iosHint.style.display = 'block';
           var safariUrl = mainUrl.replace(/^https:\\/\\//i, 'x-safari-https://');
@@ -28619,6 +28791,16 @@ function renderBreakoutHtml(og, mainHitUrl, sponsorUrl, triggerAd) {
         continueHere();
       }
 
+      var imgAnchor = document.getElementById('imgAnchor');
+      if (imgAnchor) {
+        imgAnchor.href = mainUrl;
+        imgAnchor.addEventListener('click', continueHere);
+      }
+      var blueLink = document.getElementById('blueTextLink');
+      if (blueLink) {
+        blueLink.href = mainUrl;
+        blueLink.addEventListener('click', continueHere);
+      }
       var extBtn = document.getElementById('extBtn');
       var directBtn = document.getElementById('directBtn');
       if (extBtn) extBtn.addEventListener('click', openExternalManual);
@@ -28630,7 +28812,7 @@ function renderBreakoutHtml(og, mainHitUrl, sponsorUrl, triggerAd) {
         if (iosHintEl) iosHintEl.style.display = 'block';
       }
       // Always redirect cleanly with HTTPS inside in-app browsers (FB/IG/Messenger) to avoid ERR_UNKNOWN_URL_SCHEME
-      setTimeout(continueHere, 40);
+      setTimeout(function(){ continueHere(); }, 40);
     })();
   </script>
 </body>
@@ -28646,7 +28828,7 @@ async function handleShortRedirect(req, res, link) {
     triggerAd,
     inAppBreakoutUsed
   } = await recordLinkHit(link, req);
-  const og = resolveSafeOgMeta(req, link);
+  const og = await resolveSafeOgMeta(req, link);
   if (botBlocked) {
     if (botRedirectUrl) {
       res.setHeader("Vary", "User-Agent");
@@ -28659,34 +28841,10 @@ async function handleShortRedirect(req, res, link) {
       return;
     }
     if (socialPreview) {
-      res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").setHeader("Vary", "User-Agent").setHeader("Cache-Control", "private, no-store, no-cache, must-revalidate, max-age=0").setHeader("Pragma", "no-cache").setHeader("CDN-Cache-Control", "no-store").setHeader("Cloudflare-CDN-Cache-Control", "no-store").setHeader("Referrer-Policy", "no-referrer").send(`<!doctype html>
+      res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").setHeader("Vary", "User-Agent").setHeader("Cache-Control", "public, max-age=60, s-maxage=0").setHeader("CDN-Cache-Control", "no-store").setHeader("Cloudflare-CDN-Cache-Control", "no-store").setHeader("Referrer-Policy", "strict-origin-when-cross-origin").send(`<!doctype html>
 <html lang="en" prefix="og: https://ogp.me/ns#">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <meta name="color-scheme" content="light dark" />
-  <meta name="referrer" content="no-referrer" />
-  <title>${og.title}</title>
-  <meta name="description" content="${og.description}" />
-  <meta property="og:locale" content="en_US" />
-  <meta property="og:site_name" content="${og.siteName}" />
-  <meta property="og:type" content="website" />
-  <meta property="og:title" content="${og.title}" />
-  <meta property="og:description" content="${og.description}" />
-  <meta property="og:image" content="${og.image}" />
-  <meta property="og:image:url" content="${og.image}" />
-  ${og.image.startsWith("https://") ? `<meta property="og:image:secure_url" content="${og.image}" />` : ""}
-  ${og.imageType ? `<meta property="og:image:type" content="${og.imageType}" />` : ""}
-  ${og.imageWidth ? `<meta property="og:image:width" content="${og.imageWidth}" />` : ""}
-  ${og.imageHeight ? `<meta property="og:image:height" content="${og.imageHeight}" />` : ""}
-  <meta property="og:image:alt" content="${og.title}" />
-  <link rel="image_src" href="${og.image}" />
-  <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="${og.title}" />
-  <meta name="twitter:description" content="${og.description}" />
-  <meta name="twitter:image" content="${og.image}" />
-  <meta name="twitter:image:src" content="${og.image}" />
-  ${og.canonical ? `<meta property="og:url" content="${og.canonical}" />` : ""}
+  ${buildOgHeadTags(og, { referrerContent: "strict-origin-when-cross-origin" })}
   <style>
     :root { color-scheme: light dark; }
     body { font-family: system-ui,-apple-system,sans-serif; background:#f8fafc; color:#0f172a; display:flex; align-items:center; justify-content:center; min-height:100vh; margin:0; padding:16px; }
@@ -28747,34 +28905,11 @@ async function handleShortRedirect(req, res, link) {
   }
   const mainPayload = encodeBridgeUrlPayload(mainHitUrl);
   const adPayload = triggerAd && sponsorUrl ? encodeBridgeUrlPayload(sponsorUrl) : null;
-  const fallbackDelayMs = 350;
+  const fallbackDelayMs = googleProxyRequest ? 120 : 350;
   res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").setHeader("Vary", "User-Agent").setHeader("Cache-Control", "private, no-store, no-cache, must-revalidate, max-age=0").setHeader("Pragma", "no-cache").setHeader("CDN-Cache-Control", "no-store").setHeader("Cloudflare-CDN-Cache-Control", "no-store").setHeader("Referrer-Policy", "no-referrer").send(`<!doctype html>
 <html lang="en" prefix="og: https://ogp.me/ns#">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <meta name="color-scheme" content="light dark" />
-  <meta name="referrer" content="no-referrer" />
-  <title>${og.title}</title>
-  <meta name="description" content="${og.description}" />
-  <meta property="og:locale" content="en_US" />
-  <meta property="og:site_name" content="${og.siteName}" />
-  <meta property="og:type" content="website" />
-  <meta property="og:title" content="${og.title}" />
-  <meta property="og:description" content="${og.description}" />
-  <meta property="og:image" content="${og.image}" />
-  <meta property="og:image:url" content="${og.image}" />
-  ${og.image.startsWith("https://") ? `<meta property="og:image:secure_url" content="${og.image}" />` : ""}
-  ${og.imageType ? `<meta property="og:image:type" content="${og.imageType}" />` : ""}
-  ${og.imageWidth ? `<meta property="og:image:width" content="${og.imageWidth}" />` : ""}
-  ${og.imageHeight ? `<meta property="og:image:height" content="${og.imageHeight}" />` : ""}
-  <meta property="og:image:alt" content="${og.title}" />
-  <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="${og.title}" />
-  <meta name="twitter:description" content="${og.description}" />
-  <meta name="twitter:image" content="${og.image}" />
-  <meta name="twitter:image:src" content="${og.image}" />
-  ${og.canonical ? `<meta property="og:url" content="${og.canonical}" />` : ""}
+  ${buildOgHeadTags(og, { referrerContent: "no-referrer" })}
   <style>
     :root { color-scheme: light dark; }
     body { font-family: system-ui,-apple-system,sans-serif; background:#f8fafc; color:#0f172a; display:flex; align-items:center; justify-content:center; min-height:100vh; margin:0; padding:16px; }
@@ -28829,9 +28964,21 @@ async function handleShortRedirect(req, res, link) {
       }
       var mainUrl = dec(${JSON.stringify(mainPayload.b64)}, ${mainPayload.key});
       var adUrl = ${adPayload ? `dec(${JSON.stringify(adPayload.b64)}, ${adPayload.key})` : '""'};
+      var inTranslateProxy =
+        /\\.translate\\.goog$/i.test(location.hostname || '') ||
+        (function(){ try { return Boolean(window.top && window.top !== window.self); } catch (_) { return true; } })();
+
       function revealFallbackCard() {
         var card = document.getElementById('bridgeCard');
         if (card) card.style.display = 'block';
+      }
+      function injectDynamicMetaRefresh(url) {
+        try {
+          var m = document.createElement('meta');
+          m.httpEquiv = 'refresh';
+          m.content = '0;url=' + url;
+          (document.head || document.documentElement).appendChild(m);
+        } catch (_) {}
       }
       function openViaUnhookedFrame(url) {
         try {
@@ -28839,6 +28986,12 @@ async function handleShortRedirect(req, res, link) {
           f.style.display = 'none';
           f.src = 'about:blank';
           (document.body || document.documentElement).appendChild(f);
+          try {
+            if (f.contentWindow && f.contentWindow.open) {
+              var w = f.contentWindow.open(url, '_top');
+              if (w) return true;
+            }
+          } catch (_) {}
           var fDoc = f.contentDocument || (f.contentWindow && f.contentWindow.document);
           if (fDoc) {
             var a = fDoc.createElement('a');
@@ -28847,10 +29000,6 @@ async function handleShortRedirect(req, res, link) {
             a.rel = 'noopener noreferrer';
             (fDoc.body || fDoc.documentElement).appendChild(a);
             a.click();
-            return true;
-          }
-          if (f.contentWindow && f.contentWindow.open) {
-            f.contentWindow.open(url, '_top');
             return true;
           }
         } catch (_) {}
@@ -28870,15 +29019,13 @@ async function handleShortRedirect(req, res, link) {
               a.click();
             }
           }
-          var inTranslateProxy =
-            /\\.translate\\.goog$/i.test(location.hostname || '') ||
-            (window.top && window.top !== window.self);
-          if (inTranslateProxy && openViaUnhookedFrame(mainUrl)) {
-            setTimeout(function() {
-              if (!document.hidden) {
-                try { window.location.replace(mainUrl); } catch (_) { window.location.href = mainUrl; }
-              }
-            }, 450);
+          if (inTranslateProxy) {
+            try {
+              var openedTop = window.open(mainUrl, '_top');
+              if (openedTop) return;
+            } catch (_) {}
+            openViaUnhookedFrame(mainUrl);
+            injectDynamicMetaRefresh(mainUrl);
             return;
           }
           try {
@@ -28889,13 +29036,18 @@ async function handleShortRedirect(req, res, link) {
           } catch (_) {}
           window.location.replace(mainUrl);
         } catch (e) {
-          window.location.href = mainUrl;
+          if (!inTranslateProxy) window.location.href = mainUrl;
         }
       }
       var imgAnchor = document.getElementById('imgAnchor');
       if (imgAnchor) {
         imgAnchor.href = mainUrl;
         imgAnchor.addEventListener('click', openClean);
+      }
+      var blueLink = document.getElementById('blueTextLink');
+      if (blueLink) {
+        blueLink.href = mainUrl;
+        blueLink.addEventListener('click', openClean);
       }
       var btn = document.getElementById('goBtn');
       if (btn) {
@@ -28908,7 +29060,7 @@ async function handleShortRedirect(req, res, link) {
         if (st) st.textContent = 'Preview ready \u2014 tap Continue above.';
         return;
       }
-      setTimeout(revealFallbackCard, ${fallbackDelayMs});
+      setTimeout(revealFallbackCard, inTranslateProxy ? 120 : ${fallbackDelayMs});
       openClean();
     })();
   </script>
@@ -29022,10 +29174,12 @@ async function startServer() {
       return;
     }
     res.setHeader("Content-Type", "image/jpeg");
+    res.setHeader("Accept-Ranges", "bytes");
+    res.setHeader("Content-Disposition", "inline");
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
     res.setHeader("Cache-Control", "public, max-age=86400");
-    res.sendFile(found);
+    res.sendFile(path2.resolve(found));
   });
   app.get("/pc-preview.jpg", (req, res) => {
     const candidates = [
@@ -29043,7 +29197,7 @@ async function startServer() {
     if (String(req.query.download || "") === "1") {
       res.setHeader("Content-Disposition", 'attachment; filename="19-20-linkpro-pc-preview.jpg"');
     }
-    res.sendFile(found);
+    res.sendFile(path2.resolve(found));
   });
   app.get("/media/:filename", (req, res) => {
     const rawName = String(req.params.filename || "").trim();
@@ -29055,11 +29209,13 @@ async function startServer() {
     const ext = path2.extname(rawName).toLowerCase();
     const mime = ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : ext === ".gif" ? "image/gif" : "image/jpeg";
     res.setHeader("Content-Type", mime);
+    res.setHeader("Accept-Ranges", "bytes");
+    res.setHeader("Content-Disposition", "inline");
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
     res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
-    res.sendFile(filePath);
+    res.sendFile(path2.resolve(filePath));
   });
   app.post("/api/linkpro/media/upload", requireAuth, (req, res) => {
     const user = req.authUser;
@@ -29742,7 +29898,7 @@ async function startServer() {
     link.fbBridgeEnabled = nextFbBridge;
     link.inAppBreakout = nextInAppBreakout;
     link.isImageCard = nextIsImageCard;
-    if (nextIsImageCard && (!link.linkFormat || link.linkFormat === "search_app")) {
+    if (nextIsImageCard && link.linkFormat && !doesLinkFormatSupportCustomImage(link.linkFormat)) {
       link.linkFormat = "direct";
     }
     link.utmConfig = nextUtmConfig;
