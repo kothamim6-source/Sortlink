@@ -379,7 +379,10 @@ async function lookupCountryByIp(ip: string): Promise<{ code: string; label: str
   return null;
 }
 
-async function detectCountryGeo(req: Request): Promise<{ code: string; label: string }> {
+async function detectCountryGeo(
+  req: Request,
+  options?: { skipExternalLookup?: boolean }
+): Promise<{ code: string; label: string }> {
   const headerVal =
     (typeof req.headers['cf-ipcountry'] === 'string' && req.headers['cf-ipcountry']) ||
     (typeof req.headers['x-vercel-ip-country'] === 'string' && req.headers['x-vercel-ip-country']) ||
@@ -394,6 +397,10 @@ async function detectCountryGeo(req: Request): Promise<{ code: string; label: st
   const cc = headerVal.trim().toUpperCase();
   if (/^[A-Z]{2}$/.test(cc) && cc !== 'XX' && cc !== 'T1' && cc !== 'ZZ') {
     return { code: cc, label: formatCountryCode(cc) };
+  }
+
+  if (options?.skipExternalLookup) {
+    return { code: '', label: 'Direct / Unknown 🌐' };
   }
 
   const publicIp = extractClientPublicIp(req);
@@ -455,7 +462,7 @@ function isSocialPreviewCrawler(req: Request): boolean {
   }
   if (!ua) return false;
   if (
-    /facebookexternalhit|facebookplatform|facebookcatalog|facebookbot|facebot|fbexternal|facebook(?:crawler|fetcher|scraper|preview)|meta-externalagent|meta-externalfetcher|meta-external|meta-webindexer|metainspector|meta-crawler|visionutils|instagrambot|threadsbot|twitterbot|linkedinbot|telegrambot|discordbot|slackbot|pinterest|embedly|quora link preview|vkshare|skypeuripreview|applebot|redditbot|bingpreview|line-poker|viber|zalo|kakaotalk|snapchat|signal/i.test(
+    /facebookexternalhit|facebookplatform|facebookcatalog|facebookbot|facebot|fbexternal|adsbot-facebook|facebook-domain-verification|facebook(?:crawler|fetcher|scraper|preview)|meta-externalagent|meta-externalfetcher|meta-externalads|meta-external|meta-webindexer|metainspector|meta-crawler|externalhit|visionutils|instagrambot|threadsbot|twitterbot|linkedinbot|telegrambot|discordbot|slackbot|pinterest|embedly|quora link preview|vkshare|skypeuripreview|applebot|redditbot|bingpreview|line-poker|viber|zalo|kakaotalk|snapchat|signal/i.test(
       ua
     )
   ) {
@@ -467,7 +474,7 @@ function isSocialPreviewCrawler(req: Request): boolean {
   if (/whatsapp/i.test(ua) && !/chrome\/|safari\/|firefox\/|edg\/|fban\/|fb_iab/i.test(ua)) {
     return true;
   }
-  if (/\b(facebook|meta)\b/i.test(ua) && !/mozilla\/|chrome\/|safari\/|firefox\/|edg\/|fban\/|fbav\/|fb_iab|fb4a|fbios/i.test(ua)) {
+  if (/\b(facebook|meta)\b/i.test(ua) && !/chrome\/|safari\/|firefox\/|edg\/|fban\/|fbav\/|fb_iab|fb4a|fbios|messenger/i.test(ua)) {
     return true;
   }
   return false;
@@ -1013,15 +1020,18 @@ async function recordLinkHit(link: ServerLink, req: Request) {
     db.adConfig.todayAdShows = 0;
   }
 
-  const geo = await detectCountryGeo(req);
-  const det = detectDetailedDevice(req);
-
   const isHeadReq = req.method === 'HEAD';
   const socialCrawlerHit = isSocialPreviewCrawler(req);
   const googleProxyHit = isGoogleProxyRequest(req) && !socialCrawlerHit;
+  const botHit = !googleProxyHit && isBotUserAgent(req);
   const hasCustomSocialCard = Boolean(
     link.isImageCard || (link.ogImage && link.ogImage.trim()) || (link.ogTitle && link.ogTitle.trim())
   );
+
+  const geo = await detectCountryGeo(req, {
+    skipExternalLookup: isHeadReq || socialCrawlerHit || (link.blockBots && botHit),
+  });
+  const det = detectDetailedDevice(req);
 
   if (
     (!googleProxyHit && link.blockBots && isBotUserAgent(req)) ||
@@ -1626,7 +1636,7 @@ function probeLocalImageMeta(filePath: string): {
   try {
     const fd = fs.openSync(filePath, 'r');
     try {
-      const buf = Buffer.alloc(65536);
+      const buf = Buffer.alloc(262144);
       const read = fs.readSync(fd, buf, 0, buf.length, 0);
       return probeImageBufferMeta(buf.subarray(0, read), mime);
     } finally {
@@ -1680,16 +1690,22 @@ async function probeRemoteImageMeta(
   let result: { mime: string; width?: number; height?: number } = {
     mime: fallbackMime || 'image/jpeg',
   };
-  const attemptProbe = async (ua: string): Promise<{ ok: boolean; meta: { mime: string; width?: number; height?: number } }> => {
+  const attemptProbe = async (
+    ua: string,
+    useRange = true
+  ): Promise<{ ok: boolean; meta: { mime: string; width?: number; height?: number } }> => {
+    const headers: Record<string, string> = {
+      Accept: 'image/jpeg,image/png,image/webp,image/gif,image/*;q=0.8',
+      'User-Agent': ua,
+    };
+    if (useRange) {
+      headers.Range = 'bytes=0-131071';
+    }
     const res = await fetch(imageUrl, {
       method: 'GET',
       redirect: 'follow',
-      signal: AbortSignal.timeout(2400),
-      headers: {
-        Range: 'bytes=0-131071',
-        Accept: 'image/jpeg,image/png,image/webp,image/gif,image/*;q=0.8',
-        'User-Agent': ua,
-      },
+      signal: AbortSignal.timeout(1800),
+      headers,
     });
     const ctHeader = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
     const headerMime = ctHeader.startsWith('image/') ? ctHeader : fallbackMime || 'image/jpeg';
@@ -1720,12 +1736,15 @@ async function probeRemoteImageMeta(
   };
 
   try {
-    let probeRes = await attemptProbe(
-      'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)'
-    );
+    const fbUa = 'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)';
+    let probeRes = await attemptProbe(fbUa, true);
+    if (!probeRes.ok) {
+      probeRes = await attemptProbe(fbUa, false);
+    }
     if (!probeRes.ok) {
       probeRes = await attemptProbe(
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36'
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        false
       );
     }
     result = probeRes.meta;
@@ -2130,9 +2149,11 @@ async function handleShortRedirect(
         .status(200)
         .setHeader('Content-Type', 'text/html; charset=utf-8')
         .setHeader('Vary', 'User-Agent')
-        .setHeader('Cache-Control', 'public, max-age=300')
+        .setHeader('Cache-Control', 'public, max-age=1800')
+        .setHeader('Last-Modified', new Date(link.createdAt || Date.now()).toUTCString())
         .setHeader('CDN-Cache-Control', 'no-store')
         .setHeader('Cloudflare-CDN-Cache-Control', 'no-store')
+        .setHeader('X-LiteSpeed-Cache-Control', 'no-cache')
         .send(`<!doctype html>
 <html lang="en" prefix="og: https://ogp.me/ns#">
 <head>
