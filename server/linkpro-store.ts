@@ -657,7 +657,11 @@ export function pickAutoMixConcreteFormat(
   indexOrSeed: number | string,
   hasCustomPrefix = false
 ): Exclude<DomainLinkFormat, 'auto_mix'> {
-  const pool: Array<Exclude<DomainLinkFormat, 'auto_mix'>> = ['direct', 'share_google'];
+  const pool: Array<Exclude<DomainLinkFormat, 'auto_mix'>> = [
+    'direct',
+    'share_google',
+    'search_app',
+  ];
   if (hasCustomPrefix) {
     pool.push('custom');
   }
@@ -706,7 +710,7 @@ export function parseDomainSubmission(
     /^https?:\/\/(?:www\.)?share\.google\/\?(?:[^#]*?&)?link=([^#\s&]+)/i
   );
   const searchAppMatch = raw.match(
-    /^https?:\/\/search\.app\/\?(?:[^#]*?&)?link=([^#\s]+)/i
+    /^https?:\/\/search\.app\/(?:fdl\/?)?\?(?:[^#]*?&)?link=([^#\s]+)/i
   );
   const googleUrlMatch = raw.match(
     /^https?:\/\/(?:www\.)?google\.com\/url\?(?:[^#]*?&)?(?:q|url)=([^#\s&]+)/i
@@ -771,7 +775,7 @@ export function parseDomainSubmission(
 }
 
 export function doesLinkFormatSupportCustomImage(format?: DomainLinkFormat): boolean {
-  return format !== 'search_app' && format !== 'google_url' && format !== 'auto_mix';
+  return format !== 'google_url';
 }
 
 function encodeInnerQuerySeparators(rawUrl: string): string {
@@ -834,7 +838,7 @@ export function buildFormattedShortUrl(
     const suffixTag = appendQueryTag && cleanTag ? `?${cleanTag}` : '';
     return `${cleanOrigin}/${slugPath}${suffixTag}`;
   }
-  return `https://search.app/?link=${cleanDirectSafe}${outerTagSuffix}`;
+  return `https://search.app/fdl?link=${cleanDirectSafe}${outerTagSuffix}`;
 }
 
 export function generateSubdomainLabel(): string {
@@ -2349,7 +2353,7 @@ export function serializeLinkForClient(l: ServerLink, baseUrl: string) {
     domainFormat,
     directUrl: directShortUrl,
     shareGoogleUrl,
-    searchAppUrl: `https://search.app/?link=${directForShareGoogle}${outerWrapperTag}`,
+    searchAppUrl: `https://search.app/fdl?link=${directForShareGoogle}${outerWrapperTag}`,
     translateUrl: `https://translate.google.com/translate?u=${directForShareGoogle}${outerWrapperTag}`,
     translateAutoUrl: `https://translate.google.com/translate?sl=auto&tl=en&hl=en&u=${directForShareGoogle}${outerWrapperTag}`,
     googleUrl: `https://www.google.com/url?q=${directForShareGoogle}${outerWrapperTag}`,

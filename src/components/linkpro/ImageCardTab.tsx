@@ -636,11 +636,11 @@ export const ImageCardTab: React.FC<ImageCardTabProps> = ({
                 [
                   { id: 'direct', label: '⚡ Direct (FB + X Card)', active: 'bg-emerald-600' },
                   { id: 'share_google', label: '🔗 Share.google (FB + X)', active: 'bg-teal-600' },
+                  { id: 'search_app', label: '🔍 Search.app (FB + X)', active: 'bg-violet-600' },
                   { id: 'google_translate_auto', label: '🌐 Translate (sl=auto)', active: 'bg-sky-600' },
                   { id: 'google_translate', label: '🌐 Translate (?u=)', active: 'bg-cyan-700' },
+                  { id: 'auto_mix', label: '🎲 Auto-Mix (FB + X)', active: 'bg-pink-600' },
                   { id: 'auto', label: '✨ Domain Format', active: 'bg-indigo-600' },
-                  { id: 'search_app', label: '🔒 Search.app (No Image)', active: 'bg-violet-600' },
-                  { id: 'auto_mix', label: '🔒 Auto-Mix (No Image)', active: 'bg-pink-600' },
                   { id: 'google_url', label: '🔒 Google Redirect (No Image)', active: 'bg-amber-600' },
                 ] as const
               ).map((opt) => {
@@ -674,7 +674,7 @@ export const ImageCardTab: React.FC<ImageCardTabProps> = ({
             </div>
 
             <div className="text-[11px] text-emerald-300/90 bg-emerald-950/40 border border-emerald-800/60 rounded-xl px-3 py-2">
-              ✅ Shows your clickable photo card on <strong>Facebook, WhatsApp &amp; X</strong>. Non-image Google wrappers (<strong>Search.app</strong>, <strong>Google Redirect</strong>, <strong>Auto-Mix</strong>) are locked here so your image never disappears.
+              ✅ Shows your clickable photo card on <strong>Facebook PC, Mobile, WhatsApp &amp; X</strong> across <strong>Direct, Share.google, Search.app, Translate &amp; Auto-Mix</strong>. Only <strong>Google Redirect</strong> stays locked because it shows Google&apos;s notice page.
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">

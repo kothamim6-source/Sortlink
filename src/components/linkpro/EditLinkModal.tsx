@@ -701,7 +701,7 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
             const editFmt = link.domainFormat || link.linkFormat || editDomRec?.linkFormat || 'direct';
             const editImgLockReason = doesLinkFormatSupportCustomImage(editFmt)
               ? ''
-              : `Image is locked for ${getDomainFormatBadgeLabel(editFmt)} links (Google hides custom images on this format).`;
+              : `Image is locked for ${getDomainFormatBadgeLabel(editFmt)} links (Google shows a Redirect Notice page and hides custom images on this format).`;
             return (
               <div className="mt-3">
                 <TargetingRulesPanel

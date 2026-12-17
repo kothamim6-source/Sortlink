@@ -9,7 +9,7 @@ function encodeShortKeyPathClient(shortKey: string): string {
 }
 
 export function doesLinkFormatSupportCustomImage(format?: DomainLinkFormat): boolean {
-  return format !== 'search_app' && format !== 'google_url' && format !== 'auto_mix';
+  return format !== 'google_url';
 }
 
 function encodeInnerQuerySeparatorsClient(rawUrl: string): string {
@@ -73,7 +73,7 @@ export function buildFormattedLinkPreview(
     return `${cleanOrigin}/${slugPath}${suffixTag}`;
   }
   if (effectiveFormat === 'search_app') {
-    return `https://search.app/?link=${cleanDirectSafe}${outerTagSuffix}`;
+    return `https://search.app/fdl?link=${cleanDirectSafe}${outerTagSuffix}`;
   }
   return taggedDirectUrl;
 }

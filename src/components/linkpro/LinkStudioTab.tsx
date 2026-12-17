@@ -202,10 +202,10 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
 
   const getPrimaryShareUrl = (item: LinkProLink): string => {
     const hasImg = Boolean(item.isImageCard || item.ogImage?.trim());
-    if (
-      hasImg &&
-      (linkFormatMode === 'auto' || linkFormatMode === 'auto_mix')
-    ) {
+    if (hasImg && linkFormatMode === 'google_url') {
+      return item.directUrl || item.shortUrl;
+    }
+    if (hasImg && linkFormatMode === 'auto' && item.domainFormat === 'google_url') {
       return item.directUrl || item.shortUrl;
     }
     if (linkFormatMode === 'direct') return item.directUrl || item.shortUrl;
@@ -345,7 +345,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
 
   const isImageLockedByFormat = !doesLinkFormatSupportCustomImage(resolvedStudioFormat);
   const imageLockReason = isImageLockedByFormat
-    ? `Image is locked for ${getDomainFormatBadgeLabel(resolvedStudioFormat)} because Google/mixed wrappers hide custom photos. Switch to ⚡ Direct, 🔗 Share.google, or 🌐 Translate to attach an image.`
+    ? `Image is locked for ${getDomainFormatBadgeLabel(resolvedStudioFormat)} because Google shows a Redirect Notice page without image previews. Switch to ⚡ Direct, 🔗 Share.google, 🔍 Search.app, or 🌐 Translate to attach an image.`
     : '';
 
   const linkPreviewText = useMemo(() => {
@@ -1204,7 +1204,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                     )}
                     <span>
                       {isImageLockedByFormat
-                        ? 'Locked (Use Direct / Share.google / Translate)'
+                        ? 'Locked (Use Direct / Share.google / Search.app / Translate)'
                         : uploadingCardImg
                         ? 'Resizing & Uploading...'
                         : ogImage.trim()
@@ -1222,7 +1222,7 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                 onChange={(e) => setOgImage(e.target.value)}
                 placeholder={
                   isImageLockedByFormat
-                    ? '🔒 Locked — switch to ⚡ Direct, 🔗 Share.google, or 🌐 Translate to attach an image'
+                    ? '🔒 Locked — switch to Direct, Share.google, Search.app, or Translate to attach an image'
                     : 'Or paste image URL (https://...) — shows on FB & WhatsApp'
                 }
                 className="flex-1 min-w-[200px] font-mono-code px-3 py-1.5 border border-slate-700 rounded-lg text-[11.5px] bg-[#0f172a] text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed"
@@ -1724,15 +1724,12 @@ export const LinkStudioTab: React.FC<LinkStudioTabProps> = ({
                           const primaryShareUrl = getPrimaryShareUrl(item);
                           const altShareUrl = getAltShareUrl(item);
                           const hasImg = Boolean(item.isImageCard || item.ogImage?.trim());
-                          const resolvedFmt: DomainLinkFormat =
-                            hasImg &&
-                            (linkFormatMode === 'auto' ||
-                              linkFormatMode === 'auto_mix' ||
-                              linkFormatMode === 'search_app')
-                              ? 'direct'
-                              : linkFormatMode === 'auto' || linkFormatMode === 'auto_mix'
+                          const rawResolvedFmt: DomainLinkFormat =
+                            linkFormatMode === 'auto' || linkFormatMode === 'auto_mix'
                               ? item.domainFormat || 'direct'
                               : linkFormatMode;
+                          const resolvedFmt: DomainLinkFormat =
+                            hasImg && rawResolvedFmt === 'google_url' ? 'direct' : rawResolvedFmt;
                           const isDirectMode = resolvedFmt === 'direct';
                           const isTranslateMode =
                             resolvedFmt === 'google_translate' ||

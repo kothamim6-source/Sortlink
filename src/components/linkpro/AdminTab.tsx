@@ -1097,7 +1097,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                 required
                 value={globalDomainInput}
                 onChange={(e) => setGlobalDomainInput(e.target.value)}
-                placeholder={'Paste domain(s) or full formatted links (one per line):\nurlshorty.app\nhttps://share.google/?link=https://notes.theurl.ink/vs/kQGyz38lH6u6&ORaPms\nhttps://search.app/?link=https://domain1.xyz'}
+                placeholder={'Paste domain(s) or full formatted links (one per line):\nurlshorty.app\nhttps://share.google/?link=https://notes.theurl.ink/vs/kQGyz38lH6u6&ORaPms\nhttps://search.app/fdl?link=https://domain1.xyz'}
                 className="flex-1 min-w-[230px] font-mono-code px-3.5 py-2.5 border border-slate-700 rounded-xl text-[13px] bg-[#0f172a] text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500 resize-y"
               />
               <button
@@ -1156,7 +1156,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                   type="text"
                   value={globalCustomPrefix}
                   onChange={(e) => setGlobalCustomPrefix(e.target.value)}
-                  placeholder="Custom prefix e.g. https://search.app/?link= or https://translate.google.com/translate?u="
+                  placeholder="Custom prefix e.g. https://search.app/fdl?link= or https://translate.google.com/translate?u="
                   className="w-full font-mono-code px-3 py-2 border border-slate-700 rounded-xl text-xs bg-[#0f172a] text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500"
                 />
               </div>
@@ -1170,7 +1170,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                     globalDomainInput
                       .trim()
                       .split(/[\n\r,;\s]+/)[0]
-                      ?.replace(/^https?:\/\/(?:translate\.google\.com\/translate\?(?:[^#]*?&)?u=|(?:www\.)?share\.google\/\?(?:[^#]*?&)?link=|search\.app\/\?(?:[^#]*?&)?link=|(?:www\.)?google\.com\/url\?(?:[^#]*?&)?(?:q|url)=)/i, '')
+                      ?.replace(/^https?:\/\/(?:translate\.google\.com\/translate\?(?:[^#]*?&)?u=|(?:www\.)?share\.google\/\?(?:[^#]*?&)?link=|search\.app\/(?:fdl\/?)?\?(?:[^#]*?&)?link=|(?:www\.)?google\.com\/url\?(?:[^#]*?&)?(?:q|url)=)/i, '')
                       .replace(/^https?:\/\//i, '')
                       .split(/[/?#&]/)[0] || 'urlshorty.app'
                   }/xdsah1`,
@@ -1463,7 +1463,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                                 [dom.id]: e.target.value,
                               }))
                             }
-                            placeholder="https://my-worker.workers.dev or https://search.app/?link="
+                            placeholder="https://my-worker.workers.dev or https://search.app/fdl?link="
                             className="flex-1 min-w-[220px] font-mono-code px-2.5 py-1.5 rounded-lg border border-indigo-800/70 bg-[#0f172a] text-slate-100 placeholder:text-slate-500 text-[11px] outline-none focus:border-indigo-500"
                           />
                           <button

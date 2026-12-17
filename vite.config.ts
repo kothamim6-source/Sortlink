@@ -58,7 +58,9 @@ export default defineConfig(() => {
           navigateFallbackDenylist: [
             /^\/api\//,
             /^\/r\//,
+            /^\/media\//,
             /^\/manifest\.webmanifest$/,
+            /^\/[^/]+\/[^/]+/,
             /^\/[a-zA-Z0-9_-]+$/,
           ],
           runtimeCaching: [

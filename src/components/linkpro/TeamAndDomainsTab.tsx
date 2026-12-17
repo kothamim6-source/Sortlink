@@ -336,7 +336,7 @@ export const TeamAndDomainsTab: React.FC<TeamAndDomainsTabProps> = ({
                   type="text"
                   value={domainCustomPrefix}
                   onChange={(e) => setDomainCustomPrefix(e.target.value)}
-                  placeholder="Custom prefix e.g. https://search.app/?link= or https://translate.google.com/translate?u="
+                  placeholder="Custom prefix e.g. https://search.app/fdl?link= or https://translate.google.com/translate?u="
                   className="w-full font-mono-code px-3 py-2 border border-slate-700 rounded-xl text-xs bg-[#0f172a] text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500"
                 />
               )}
@@ -348,7 +348,7 @@ export const TeamAndDomainsTab: React.FC<TeamAndDomainsTabProps> = ({
                     `https://${
                       domainInput
                         .trim()
-                        .replace(/^https?:\/\/(?:translate\.google\.com\/translate\?(?:[^#]*?&)?u=|(?:www\.)?share\.google\/\?(?:[^#]*?&)?link=|search\.app\/\?(?:[^#]*?&)?link=|(?:www\.)?google\.com\/url\?(?:[^#]*?&)?(?:q|url)=)/i, '')
+                        .replace(/^https?:\/\/(?:translate\.google\.com\/translate\?(?:[^#]*?&)?u=|(?:www\.)?share\.google\/\?(?:[^#]*?&)?link=|search\.app\/(?:fdl\/?)?\?(?:[^#]*?&)?link=|(?:www\.)?google\.com\/url\?(?:[^#]*?&)?(?:q|url)=)/i, '')
                         .replace(/^https?:\/\//i, '')
                         .split(/[/?#&]/)[0] || 'urlshorty.app'
                     }/xdsah1`,
@@ -531,7 +531,7 @@ export const TeamAndDomainsTab: React.FC<TeamAndDomainsTabProps> = ({
                                   [dom.id]: e.target.value,
                                 }))
                               }
-                              placeholder="https://my-worker.workers.dev or https://search.app/?link="
+                              placeholder="https://my-worker.workers.dev or https://search.app/fdl?link="
                               className="flex-1 min-w-[220px] font-mono-code px-2.5 py-1.5 rounded-lg border border-indigo-800/70 bg-[#0f172a] text-slate-100 placeholder:text-slate-500 text-[11px] outline-none focus:border-indigo-500"
                             />
                             <button
